@@ -162,4 +162,33 @@ describe('QRLBlock', () => {
     assert.strictEqual(block.transactions.length, 1)
     assert.strictEqual(block.receipts.length, 1)
   })
+
+  it('changes trie roots when transaction or receipt order changes', async () => {
+    const firstTx = tx()
+    const secondTx = new txQrl.QRLDynamicFeeTransaction({
+      chainId: 1n,
+      nonce: 1n,
+      gasTipCap: 0n,
+      gasFeeCap: 0n,
+      gasLimit: 100n,
+      to: address(2),
+    })
+    const firstReceipt = receipt()
+    const secondReceipt = new qrl.QRLReceipt({
+      txHash: new Uint8Array(32).fill(9),
+      from: address(2),
+      to: address(3),
+      status: 1,
+      gasUsed: 4n,
+      cumulativeGasUsed: 8n,
+    })
+
+    const txRoot = await qrl.genQRLTransactionsRoot([firstTx, secondTx])
+    const reversedTxRoot = await qrl.genQRLTransactionsRoot([secondTx, firstTx])
+    const receiptRoot = await qrl.genQRLReceiptsRoot([firstReceipt, secondReceipt])
+    const reversedReceiptRoot = await qrl.genQRLReceiptsRoot([secondReceipt, firstReceipt])
+
+    assert.notStrictEqual(bytesToHex(txRoot), bytesToHex(reversedTxRoot))
+    assert.notStrictEqual(bytesToHex(receiptRoot), bytesToHex(reversedReceiptRoot))
+  })
 })

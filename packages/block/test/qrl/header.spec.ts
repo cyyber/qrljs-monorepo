@@ -63,4 +63,43 @@ describe('QRLBlockHeader', () => {
     assert.throws(() => new qrl.QRLBlockHeader({ withdrawalsRoot: new Uint8Array(31) }))
     assert.throws(() => new qrl.QRLBlockHeader({ number: -1n }))
   })
+
+  it('defensively copies byte fields from constructor inputs', () => {
+    const parentHash = new Uint8Array(32).fill(1)
+    const transactionsRoot = new Uint8Array(32).fill(2)
+    const receiptsRoot = new Uint8Array(32).fill(3)
+    const stateRoot = new Uint8Array(32).fill(4)
+    const logsBloom = new Uint8Array(qrl.QRL_LOGS_BLOOM_BYTES).fill(5)
+    const random = new Uint8Array(32).fill(6)
+    const extraData = new Uint8Array([7, 8])
+    const withdrawalsRoot = new Uint8Array(32).fill(9)
+    const header = new qrl.QRLBlockHeader({
+      parentHash,
+      transactionsRoot,
+      receiptsRoot,
+      stateRoot,
+      logsBloom,
+      random,
+      extraData,
+      withdrawalsRoot,
+    })
+
+    parentHash.fill(99)
+    transactionsRoot.fill(99)
+    receiptsRoot.fill(99)
+    stateRoot.fill(99)
+    logsBloom.fill(99)
+    random.fill(99)
+    extraData.fill(99)
+    withdrawalsRoot.fill(99)
+
+    assert.strictEqual(header.parentHash[0], 1)
+    assert.strictEqual(header.transactionsRoot[0], 2)
+    assert.strictEqual(header.receiptsRoot[0], 3)
+    assert.strictEqual(header.stateRoot[0], 4)
+    assert.strictEqual(header.logsBloom[0], 5)
+    assert.strictEqual(header.random[0], 6)
+    assert.strictEqual(header.extraData[0], 7)
+    assert.strictEqual(header.withdrawalsRoot[0], 9)
+  })
 })

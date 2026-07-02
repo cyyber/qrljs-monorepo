@@ -173,4 +173,72 @@ describe('QRLStateManager', () => {
     assert.strictEqual(await state.getBalance(addr), 2n)
     assert.strictEqual(await copy.getBalance(addr), 9n)
   })
+
+  it('reverts account deletion together with code and storage', async () => {
+    const state = new stateQrl.QRLStateManager()
+    const addr = address(10)
+    const key = new Uint8Array(32)
+    const value = new Uint8Array(64)
+    key[31] = 1
+    value[63] = 2
+
+    await state.setBalance(addr, 9n)
+    await state.putCode(addr, new Uint8Array([1, 2, 3]))
+    await state.putStorage(addr, key, value)
+
+    await state.checkpoint()
+    await state.deleteAccount(addr)
+    assert.isFalse(await state.accountExists(addr))
+    assert.strictEqual((await state.getCode(addr)).length, 0)
+    assert.isTrue(stateQrl.isEmptyQRLStorageValue(await state.getStorage(addr, key)))
+
+    await state.revert()
+    assert.isTrue(await state.accountExists(addr))
+    assert.strictEqual(await state.getBalance(addr), 9n)
+    assert.deepEqual([...(await state.getCode(addr))], [1, 2, 3])
+    assert.strictEqual((await state.getStorage(addr, key))[63], 2)
+  })
+
+  it('commits code and storage changes over previous values', async () => {
+    const state = new stateQrl.QRLStateManager()
+    const addr = address(11)
+    const key = new Uint8Array(32)
+    const first = new Uint8Array(64)
+    const second = new Uint8Array(64)
+    key[31] = 1
+    first[63] = 1
+    second[63] = 2
+
+    await state.putCode(addr, new Uint8Array([1]))
+    await state.putStorage(addr, key, first)
+
+    await state.checkpoint()
+    await state.putCode(addr, new Uint8Array([2, 3]))
+    await state.putStorage(addr, key, second)
+    await state.commit()
+
+    assert.deepEqual([...(await state.getCode(addr))], [2, 3])
+    assert.strictEqual((await state.getStorage(addr, key))[63], 2)
+  })
+
+  it('keeps shallow copies isolated while a checkpoint is active', async () => {
+    const state = new stateQrl.QRLStateManager()
+    const addr = address(12)
+    const key = new Uint8Array(32)
+    const base = new Uint8Array(64)
+    const changed = new Uint8Array(64)
+    key[31] = 1
+    base[63] = 1
+    changed[63] = 2
+
+    await state.putStorage(addr, key, base)
+    await state.checkpoint()
+    await state.putStorage(addr, key, changed)
+
+    const copy = state.shallowCopy()
+    await copy.revert()
+
+    assert.strictEqual((await copy.getStorage(addr, key))[63], 1)
+    assert.strictEqual((await state.getStorage(addr, key))[63], 2)
+  })
 })

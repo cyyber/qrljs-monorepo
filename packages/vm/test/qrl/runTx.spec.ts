@@ -72,7 +72,7 @@ describe('runQRLTx', () => {
     )
   })
 
-  it('rejects fee cap below base fee', async () => {
+  it('rejects fee cap below base fee or priority tip', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)
     await stateManager.setBalance(sender, 1000n)
@@ -87,6 +87,40 @@ describe('runQRLTx', () => {
         }),
       'FEE_CAP_BELOW_BASE_FEE',
     )
+    assert.throws(
+      () =>
+        qrl.effectiveQrlGasPrice(
+          { gasFeeCap: 1n, gasTipCap: 2n } as txQrl.QRLDynamicFeeTransaction,
+          {
+            chainId: 1n,
+            baseFee: 0n,
+            coinbase: address(9),
+            blockNumber: 0n,
+            timestamp: 0n,
+            gasLimit: 0n,
+            noBaseFee: true,
+          },
+        ),
+      /fee cap is below gas tip cap/,
+    )
+  })
+
+  it('allows explicit nonce validation bypass for local tooling', async () => {
+    const stateManager = new stateQrl.QRLStateManager()
+    const sender = address(1)
+    await stateManager.setBalance(sender, 1000n)
+    await stateManager.setNonce(sender, 5n)
+
+    const result = await qrl.runQRLTx({
+      tx: tx({ nonce: 0n }),
+      stateManager,
+      sender,
+      context: { chainId: 1n },
+      skipNonce: true,
+    })
+
+    assert.strictEqual(result.status, 1)
+    assert.strictEqual(await stateManager.getNonce(sender), 6n)
   })
 
   it('executes a call, increments nonce, transfers value, and returns data', async () => {

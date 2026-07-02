@@ -89,4 +89,32 @@ describe('QRLAddress', () => {
     assert.isFalse(address1.isZero())
     assert.strictEqual(zero.toHex(), bytesToHex(new Uint8Array(qrl.QRL_ADDRESS_BYTES)))
   })
+
+  it('derives deterministic CREATE and CREATE2 QRL contract addresses', () => {
+    const sender = qrl.QRLAddress.fromString(LOWERCASE_ADDRESS)
+    const salt = new Uint8Array(qrl.QRL_ADDRESS_BYTES).fill(1)
+    const initCodeHash = new Uint8Array(32).fill(2)
+    const created = qrl.createQRLContractAddress(sender, 7n)
+    const createdAgain = qrl.createQRLContractAddress(sender, 7n)
+    const created2 = qrl.createQRLContractAddress2(sender, salt, initCodeHash)
+
+    assert.strictEqual(created.toString().length, qrl.QRL_ADDRESS_HEX_LENGTH + 1)
+    assert.isTrue(created.equals(createdAgain))
+    assert.isFalse(created.equals(sender))
+    assert.strictEqual(created2.toString().length, qrl.QRL_ADDRESS_HEX_LENGTH + 1)
+    assert.isFalse(created2.equals(created))
+  })
+
+  it('validates CREATE and CREATE2 address derivation inputs', () => {
+    const sender = qrl.QRLAddress.fromString(LOWERCASE_ADDRESS)
+
+    assert.throws(() => qrl.createQRLContractAddress(sender, -1n))
+    assert.throws(() => qrl.createQRLContractAddress(sender, 2n ** 64n))
+    assert.throws(() =>
+      qrl.createQRLContractAddress2(sender, new Uint8Array(63), new Uint8Array(32)),
+    )
+    assert.throws(() =>
+      qrl.createQRLContractAddress2(sender, new Uint8Array(64), new Uint8Array(31)),
+    )
+  })
 })

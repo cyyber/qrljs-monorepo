@@ -76,4 +76,27 @@ describe('QRL Merkle Patricia Trie', () => {
       '0x5991bb8c6514148a29db676a14ac506cd2cd5775ace63c30a4fe457715e9ac84',
     )
   })
+
+  it('returns root copies and does not change root for identical overwrites', async () => {
+    const trie = new MerklePatriciaTrie()
+    await trie.put(utf8ToBytes('key'), utf8ToBytes('value'))
+    const firstRoot = trie.root()
+    const expectedRoot = bytesToHex(firstRoot)
+
+    firstRoot.fill(0)
+    await trie.put(utf8ToBytes('key'), utf8ToBytes('value'))
+
+    assert.strictEqual(bytesToHex(trie.root()), expectedRoot)
+  })
+
+  it('supports empty byte keys as branch values', async () => {
+    const trie = new MerklePatriciaTrie()
+    await trie.put(new Uint8Array(), utf8ToBytes('root-value'))
+    await trie.put(new Uint8Array([0]), utf8ToBytes('child-value'))
+
+    assert.strictEqual(
+      bytesToHex(trie.root()),
+      '0x6241397d39b518dcb48f54965b4b57ac726dda408a0e1696d2fc952ba2756569',
+    )
+  })
 })

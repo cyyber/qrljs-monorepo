@@ -78,4 +78,13 @@ describe('QRLReceipt', () => {
     assert.strictEqual(json.cumulativeGasUsed, '0x9')
     assert.strictEqual(json.logs[0].logIndex, '0xa')
   })
+
+  it('validates status, gas values, hashes, and explicit bloom width', () => {
+    assert.throws(() => receipt({ status: 2 as 0 | 1 }))
+    assert.throws(() => receipt({ gasUsed: -1n }))
+    assert.throws(() => receipt({ cumulativeGasUsed: -1n }))
+    assert.throws(() => receipt({ effectiveGasPrice: -1n }))
+    assert.throws(() => receipt({ blockHash: new Uint8Array(31) }))
+    assert.throws(() => receipt({ logsBloom: new Uint8Array(qrl.QRL_LOGS_BLOOM_BYTES - 1) }))
+  })
 })

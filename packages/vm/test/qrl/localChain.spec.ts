@@ -75,6 +75,13 @@ describe('QRLLocalChain', () => {
     assert.strictEqual(await chain.stateManager.getNonce(sender), 0n)
     assert.strictEqual(await chain.getPendingStateManager().getNonce(sender), 1n)
 
+    const pendingBlock = await chain.getPendingBlock()
+    assert.strictEqual(pendingBlock.header.number, 1n)
+    assert.strictEqual(pendingBlock.transactions[0], transaction)
+    assert.strictEqual(pendingBlock.receipts[0].transactionIndex, 0)
+    assert.strictEqual(chain.getBlockNumber(), 0n)
+    assert.strictEqual(chain.getReceipt(transaction.hash()), undefined)
+
     const block = await chain.mineBlock()
 
     assert.strictEqual(block.header.number, 1n)
@@ -87,13 +94,54 @@ describe('QRLLocalChain', () => {
     )
   })
 
-  it('mines empty blocks with parent tracking', async () => {
-    const chain = new qrl.QRLLocalChain({ context: { chainId: 1n } })
-    const genesisHash = chain.getLatestBlock().hash()
+  it('mines multiple pending transactions with receipt indexes and cumulative gas', async () => {
+    const chain = new qrl.QRLLocalChain({ context: { chainId: 1n }, automine: false })
+    const sender = address(1)
+    await chain.stateManager.setBalance(sender, 1000n)
+    const first = tx(0n)
+    const second = tx(1n)
+
+    await chain.runTx({ tx: first, sender })
+    await chain.runTx({ tx: second, sender })
     const block = await chain.mineBlock()
 
     assert.strictEqual(block.header.number, 1n)
+    assert.deepEqual(block.transactions, [first, second])
+    assert.strictEqual(block.receipts[0].transactionIndex, 0)
+    assert.strictEqual(block.receipts[1].transactionIndex, 1)
+    assert.strictEqual(block.receipts[0].cumulativeGasUsed, block.receipts[0].gasUsed)
+    assert.strictEqual(
+      block.receipts[1].cumulativeGasUsed,
+      block.receipts[0].gasUsed + block.receipts[1].gasUsed,
+    )
+    assert.strictEqual(
+      chain.getIndexedTransaction(first.hash())?.sender.toString(),
+      sender.toString(),
+    )
+    assert.strictEqual(
+      chain.getIndexedTransaction(second.hash())?.sender.toString(),
+      sender.toString(),
+    )
+    assert.strictEqual(await chain.stateManager.getNonce(sender), 2n)
+  })
+
+  it('mines empty blocks with parent tracking and header overrides', async () => {
+    const coinbase = address(9)
+    const chain = new qrl.QRLLocalChain({ context: { chainId: 1n } })
+    const genesisHash = chain.getLatestBlock().hash()
+    const block = await chain.mineBlock({
+      timestamp: 123n,
+      gasLimit: 456n,
+      baseFee: 7n,
+      coinbase,
+    })
+
+    assert.strictEqual(block.header.number, 1n)
     assert.strictEqual(bytesToHex(block.header.parentHash), bytesToHex(genesisHash))
+    assert.strictEqual(block.header.timestamp, 123n)
+    assert.strictEqual(block.header.gasLimit, 456n)
+    assert.strictEqual(block.header.baseFee, 7n)
+    assert.strictEqual(block.header.coinbase.toString(), coinbase.toString())
     assert.strictEqual(block.transactions.length, 0)
     assert.strictEqual(block.receipts.length, 0)
   })

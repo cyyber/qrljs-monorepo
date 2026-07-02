@@ -126,4 +126,91 @@ describe('QRLDynamicFeeTransaction', () => {
     assert.strictEqual(bytesToHex(tx.publicKey), '0x06')
     assert.strictEqual(bytesToHex(tx.accessList[0].storageKeys[0]), '0x07')
   })
+
+  it('formats JSON with QRL address, hex quantities, and access list entries', () => {
+    const storageKey = new Uint8Array(32)
+    storageKey[31] = 0x7b
+    const tx = qrl.createQRLDynamicFeeTransaction({
+      ...baseTxData(),
+      to: ADDRESS,
+      value: 0x2an,
+      data: new Uint8Array([0x12, 0x34]),
+      accessList: [
+        {
+          address: qrlUtil.QRLAddress.fromString(ADDRESS),
+          storageKeys: [storageKey],
+        },
+      ],
+      descriptor: new Uint8Array([1, 2, 3]),
+      extraParams: new Uint8Array([4, 5]),
+      signature: new Uint8Array([6]),
+      publicKey: new Uint8Array([7]),
+    })
+
+    const checksummedAddress = qrlUtil.QRLAddress.fromString(ADDRESS).toString()
+
+    assert.deepEqual(tx.toJSON(), {
+      type: '0x02',
+      chainId: '0x1',
+      nonce: '0x2',
+      gasTipCap: '0x3',
+      gasFeeCap: '0x7',
+      gasLimit: '0x5208',
+      to: checksummedAddress,
+      value: '0x2a',
+      data: '0x1234',
+      accessList: [
+        {
+          address: checksummedAddress,
+          storageKeys: ['0x000000000000000000000000000000000000000000000000000000000000007b'],
+        },
+      ],
+      descriptor: '0x010203',
+      extraParams: '0x0405',
+      signature: '0x06',
+      publicKey: '0x07',
+    })
+  })
+
+  it('returns defensive copies from raw and signingRaw', () => {
+    const storageKey = new Uint8Array(32)
+    storageKey[0] = 0x07
+    const tx = qrl.createQRLDynamicFeeTransaction({
+      ...baseTxData(),
+      to: ADDRESS,
+      data: new Uint8Array([1, 2, 3]),
+      accessList: [
+        {
+          address: qrlUtil.QRLAddress.fromString(ADDRESS),
+          storageKeys: [storageKey],
+        },
+      ],
+      descriptor: new Uint8Array([1, 0, 0]),
+      extraParams: new Uint8Array([4]),
+      signature: new Uint8Array([5]),
+      publicKey: new Uint8Array([6]),
+    })
+
+    const raw = tx.raw()
+    raw[7][0] = 0xff
+    raw[8][0][1][0][0] = 0xff
+    raw[9][0] = 0xff
+    raw[10][0] = 0xff
+    raw[11][0] = 0xff
+    raw[12][0] = 0xff
+
+    const signingRaw = tx.signingRaw()
+    signingRaw[7][0] = 0xee
+    signingRaw[8][0][1][0][0] = 0xee
+    signingRaw[9][0] = 0xee
+    signingRaw[10][0] = 0xee
+
+    const freshRaw = tx.raw()
+    assert.strictEqual(freshRaw[7][0], 1)
+    assert.strictEqual(freshRaw[8][0][1][0][0], 0x07)
+    assert.strictEqual(freshRaw[9][0], 1)
+    assert.strictEqual(freshRaw[10][0], 4)
+    assert.strictEqual(freshRaw[11][0], 5)
+    assert.strictEqual(freshRaw[12][0], 6)
+  })
 })

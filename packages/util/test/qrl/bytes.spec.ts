@@ -36,11 +36,21 @@ describe('byte helpers', () => {
   })
 
   it('concatenates and compares byte arrays', () => {
-    const combined = concatBytes(new Uint8Array([1]), new Uint8Array([2, 3]))
+    const first = new Uint8Array([1])
+    const second = new Uint8Array([2, 3])
+    const combined = concatBytes(first, second)
+
+    first[0] = 9
+    second[0] = 9
 
     assert.deepEqual([...combined], [1, 2, 3])
     assert.isTrue(equalsBytes(combined, new Uint8Array([1, 2, 3])))
     assert.isFalse(equalsBytes(combined, new Uint8Array([1, 2])))
     assert.isFalse(equalsBytes(combined, new Uint8Array([1, 2, 4])))
+  })
+
+  it('rejects malformed hex and negative bigint conversions', () => {
+    assert.throws(() => hexToBytes('0xzz' as PrefixedHexString))
+    assert.throws(() => bigIntToBytes(-1n))
   })
 })

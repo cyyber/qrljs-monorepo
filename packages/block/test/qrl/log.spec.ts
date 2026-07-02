@@ -45,4 +45,19 @@ describe('QRLLog', () => {
     assert.strictEqual(json.logIndex, '0x2')
     assert.isFalse(json.removed)
   })
+
+  it('validates inclusion hash widths and preserves removed flag', () => {
+    assert.throws(() => new qrl.QRLLog({ address: address(1), txHash: new Uint8Array(31) }))
+    assert.throws(() => new qrl.QRLLog({ address: address(1), blockHash: new Uint8Array(31) }))
+
+    const included = new qrl.QRLLog({ address: address(1), removed: true }).withInclusion({
+      blockNumber: 7n,
+      blockHash: new Uint8Array(32).fill(4),
+      txHash: new Uint8Array(32).fill(5),
+      txIndex: 1,
+      index: 2,
+    })
+
+    assert.isTrue(included.toJSON().removed)
+  })
 })

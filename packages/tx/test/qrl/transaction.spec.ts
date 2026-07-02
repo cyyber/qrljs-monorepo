@@ -106,4 +106,15 @@ describe('QRLTransaction', () => {
     assert.throws(() => qrl.QRLDynamicFeeTransaction.fromSerialized(new Uint8Array([1, 2, 3])))
     assert.throws(() => qrl.QRLTransaction.fromSerialized(new Uint8Array([1, 2, 3])))
   })
+
+  it('wraps contract creation transactions and returns copied calldata', () => {
+    const tx = qrl.QRLTransaction.fromDynamicFee(txData({ to: undefined }))
+
+    assert.isTrue(tx.isContractCreation())
+    assert.strictEqual(tx.to(), undefined)
+
+    const data = tx.data()
+    data[0] = 0xff
+    assert.strictEqual(tx.data()[0], 1)
+  })
 })
