@@ -41,7 +41,7 @@
     "biome:fix": "npx @biomejs/biome check --write",
     "build": "../../config/cli/ts-build.sh node",
     "clean": "../../config/cli/clean-package.sh",
-    "coverage": "echo \"No QRL coverage for this package\"",
+    "coverage": "npx vitest run test -c ../../config/vitest.config.coverage.mts",
     "lint": "npm run biome && eslint  --config ./eslint.config.mjs .",
     "lint:fix": "npm run biome:fix && eslint  --fix --config ./eslint.config.mjs .",
     "prepublishOnly": "../../config/cli/prepublish.sh",
