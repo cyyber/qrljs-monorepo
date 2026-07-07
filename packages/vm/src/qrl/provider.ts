@@ -51,6 +51,7 @@ export class QRLLocalProvider {
       new QRLLocalChain({
         context: this.defaultContext,
         automine: options.automine,
+        consoleLogListener: options.onConsoleLog,
       })
     this.ready = this.initializeAccounts(options.accounts ?? [])
   }
@@ -146,6 +147,10 @@ export class QRLLocalProvider {
 
   private async estimateGas(params: unknown[]): Promise<string> {
     expectParamRange('qrl_estimateGas', params, 1, 2)
+    return this.chain.suppressConsoleLogs(() => this.estimateGasUnsuppressed(params))
+  }
+
+  private async estimateGasUnsuppressed(params: unknown[]): Promise<string> {
     const request = parseTransactionRequest(params[0])
     const stateManager = this.resolveStateManager(params[1], true)
     const evm =
@@ -249,7 +254,10 @@ export class QRLLocalProvider {
     const evm =
       stateManager === this.chain.stateManager
         ? this.chain.evm
-        : new evmQrl.QRLEVM({ stateManager })
+        : new evmQrl.QRLEVM({
+            stateManager,
+            consoleLogListener: this.chain.consoleLogEmitter,
+          })
 
     await stateManager.checkpoint()
     try {

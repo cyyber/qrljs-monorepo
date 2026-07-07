@@ -10,3 +10,10 @@ export * from './receipt.ts'
 export * from './runTx.ts'
 export * from './snapshot.ts'
 export * from './vm.ts'
+
+/**
+ * Capability flag for downstream feature detection: builds exporting `true`
+ * support the contract console logging listener plumbing
+ * (`QRLLocalProviderOptions.onConsoleLog`, `QRLLocalChain.consoleLogEmitter`).
+ */
+export const QRL_CONSOLE_LOG_SUPPORTED = true

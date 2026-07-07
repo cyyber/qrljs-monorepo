@@ -19,6 +19,11 @@ export interface QRLLocalChainOptions {
   genesisHeader?: blockQrl.QRLBlockHeaderData
   genesisBlock?: blockQrl.QRLBlock
   automine?: boolean
+  /**
+   * Observer for contract console logging, forwarded to every EVM instance
+   * the chain constructs. Not attached to a caller-supplied `evm`.
+   */
+  consoleLogListener?: evmQrl.QRLConsoleLogListener
 }
 
 export interface QRLLocalChainRunTxOptions extends Omit<QRLRunTxOptions, 'stateManager' | 'evm'> {
@@ -59,6 +64,14 @@ export class QRLLocalChain {
 
   private readonly automine: boolean
   private readonly context?: QRLRunTxContext
+  private readonly consoleLogListener?: evmQrl.QRLConsoleLogListener
+  private consoleLogsSuppressed = 0
+
+  private readonly emitConsoleLog: evmQrl.QRLConsoleLogListener = (input) => {
+    if (this.consoleLogsSuppressed === 0) {
+      this.consoleLogListener?.(input)
+    }
+  }
   private latestBlockHash: Uint8Array
   private nextSnapshotId = 1n
   private blocksByNumber = new Map<string, blockQrl.QRLBlock>()
@@ -69,14 +82,42 @@ export class QRLLocalChain {
   private snapshots = new Map<string, QRLChainSnapshot>()
 
   public constructor(options: QRLLocalChainOptions = {}) {
+    this.consoleLogListener = options.consoleLogListener
     this.stateManager = options.stateManager ?? new stateQrl.QRLStateManager()
-    this.evm = options.evm ?? new evmQrl.QRLEVM({ stateManager: this.stateManager })
+    this.evm =
+      options.evm ??
+      new evmQrl.QRLEVM({
+        stateManager: this.stateManager,
+        consoleLogListener: this.emitConsoleLog,
+      })
     this.context = options.context
     this.automine = options.automine ?? true
 
     const genesis = options.genesisBlock ?? createGenesisBlock(options)
     this.latestBlockHash = genesis.hash()
     this.indexBlock(genesis)
+  }
+
+  /**
+   * The chain's console log emitter (respects suppression), or undefined when
+   * no listener is configured. Use it to attach console logging to ephemeral
+   * EVM instances that execute against chain state.
+   */
+  public get consoleLogEmitter(): evmQrl.QRLConsoleLogListener | undefined {
+    return this.consoleLogListener === undefined ? undefined : this.emitConsoleLog
+  }
+
+  /**
+   * Runs `fn` with console log emission suppressed. Used by gas estimation,
+   * which re-executes the same transaction many times during binary search.
+   */
+  public async suppressConsoleLogs<T>(fn: () => Promise<T>): Promise<T> {
+    this.consoleLogsSuppressed++
+    try {
+      return await fn()
+    } finally {
+      this.consoleLogsSuppressed--
+    }
   }
 
   public getLatestBlock(): blockQrl.QRLBlock {
@@ -163,7 +204,10 @@ export class QRLLocalChain {
 
     const block = await this.mineBlockWithPending(pending, options, pendingStateManager)
     this.stateManager = pendingStateManager
-    this.evm = new evmQrl.QRLEVM({ stateManager: this.stateManager })
+    this.evm = new evmQrl.QRLEVM({
+      stateManager: this.stateManager,
+      consoleLogListener: this.emitConsoleLog,
+    })
     this.pendingStateManager = undefined
     this.pendingEvm = undefined
     return block
@@ -195,12 +239,18 @@ export class QRLLocalChain {
     }
 
     this.stateManager = snapshot.stateManager.shallowCopy()
-    this.evm = new evmQrl.QRLEVM({ stateManager: this.stateManager })
+    this.evm = new evmQrl.QRLEVM({
+      stateManager: this.stateManager,
+      consoleLogListener: this.emitConsoleLog,
+    })
     this.pendingStateManager = snapshot.pendingStateManager?.shallowCopy()
     this.pendingEvm =
       this.pendingStateManager === undefined
         ? undefined
-        : new evmQrl.QRLEVM({ stateManager: this.pendingStateManager })
+        : new evmQrl.QRLEVM({
+            stateManager: this.pendingStateManager,
+            consoleLogListener: this.emitConsoleLog,
+          })
     this.latestBlockHash = new Uint8Array(snapshot.latestBlockHash)
     this.blocksByNumber = cloneQRLMap(snapshot.blocksByNumber)
     this.blocksByHash = cloneQRLMap(snapshot.blocksByHash)
@@ -302,7 +352,7 @@ export class QRLLocalChain {
 
   private ensurePendingEvm(stateManager: stateQrl.QRLStateManager): evmQrl.QRLEVM {
     if (this.pendingEvm === undefined) {
-      this.pendingEvm = new evmQrl.QRLEVM({ stateManager })
+      this.pendingEvm = new evmQrl.QRLEVM({ stateManager, consoleLogListener: this.emitConsoleLog })
     }
     return this.pendingEvm
   }

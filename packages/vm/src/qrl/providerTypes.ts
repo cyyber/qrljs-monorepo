@@ -15,6 +15,12 @@ export interface QRLLocalProviderOptions {
   accounts?: QRLProviderAccount[]
   defaultContext?: QRLRunTxContext
   automine?: boolean
+  /**
+   * Receives the raw calldata of every contract console log call executed on
+   * the default chain. Ignored when a prebuilt `chain` is supplied (attach
+   * the listener to that chain instead).
+   */
+  onConsoleLog?: (input: Uint8Array) => void
 }
 
 export interface QRLProviderAccount {
