@@ -4,7 +4,12 @@ import { RLP } from '@theqrl/rlp'
 import { bytesToHex, equalsBytes, hexToBytes } from '../bytes.ts'
 import { QRLJSErrorWithoutCode } from '../errors.ts'
 
-import { QRL_ADDRESS_BYTES, QRL_ADDRESS_HEX_LENGTH, QRL_ADDRESS_PREFIX } from './constants.ts'
+import {
+  QRL_ADDRESS_BYTES,
+  QRL_ADDRESS_HEX_LENGTH,
+  QRL_ADDRESS_PREFIX,
+  QRL_CONSOLE_LOG_ADDRESS_HEX,
+} from './constants.ts'
 
 import type { Input } from '@theqrl/rlp'
 import type { PrefixedHexString } from '../types.ts'
@@ -193,3 +198,11 @@ function toQRLChecksumAddress(bytes: Uint8Array): string {
   }
   return out
 }
+
+/**
+ * `QRLAddress` form of the contract console logging address; see
+ * `QRL_CONSOLE_LOG_ADDRESS_HEX` for the semantics.
+ */
+export const QRL_CONSOLE_LOG_ADDRESS = QRLAddress.fromString(
+  `${QRL_ADDRESS_PREFIX}${QRL_CONSOLE_LOG_ADDRESS_HEX}`,
+)
