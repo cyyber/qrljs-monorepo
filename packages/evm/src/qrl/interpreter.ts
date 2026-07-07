@@ -26,11 +26,21 @@ export interface QRLWarmStorageAccess {
   key: Uint8Array
 }
 
+/**
+ * Observer for contract console logging. Receives the raw calldata of every
+ * zero-value CALL/STATICCALL targeting `qrl.QRL_CONSOLE_LOG_ADDRESS`. The
+ * observed call itself executes unchanged (the address has no code, so it
+ * succeeds with empty return data and normal gas accounting); the listener is
+ * a pure side channel for local development tooling.
+ */
+export type QRLConsoleLogListener = (input: Uint8Array) => void
+
 export interface QRLInterpreterOptions {
   stateManager: stateQrl.QRLStateManager
   context: QRLExecutionContext
   warmedAccounts?: Iterable<qrl.QRLAddress>
   warmedStorage?: Iterable<QRLWarmStorageAccess>
+  consoleLogListener?: QRLConsoleLogListener
 }
 
 interface QRLNestedCallOptions {
@@ -68,11 +78,13 @@ export class QRLInterpreter {
   private readonly stateManager: stateQrl.QRLStateManager
   private readonly context: QRLExecutionContext
   private readonly gasState: QRLGasState
+  private readonly consoleLogListener?: QRLConsoleLogListener
 
   public constructor(options: QRLInterpreterOptions & { gasState?: QRLGasState }) {
     this.stateManager = options.stateManager
     this.context = options.context
     this.gasState = options.gasState ?? createGasState(options)
+    this.consoleLogListener = options.consoleLogListener
   }
 
   public async run(message: QRLMessage): Promise<QRLExecutionResult> {
@@ -780,6 +792,7 @@ export class QRLInterpreter {
         stateManager: this.stateManager,
         context,
         gasState: this.gasState,
+        consoleLogListener: this.consoleLogListener,
       }).run(
         new QRLMessage({
           caller: creator,
@@ -844,6 +857,24 @@ export class QRLInterpreter {
       throw new QRLVMError('QRL static execution cannot transfer value')
     }
 
+    // Contract console logging side channel: observe the calldata of
+    // zero-value calls to the console address, then let the normal
+    // empty-account call proceed unchanged (success, empty return data,
+    // regular gas accounting). Value-carrying calls fall through unobserved —
+    // they are real transfers and must behave identically to a real network.
+    if (
+      this.consoleLogListener !== undefined &&
+      (options.kind === 'call' || options.kind === 'staticcall') &&
+      options.value === 0n &&
+      options.target.equals(qrl.QRL_CONSOLE_LOG_ADDRESS)
+    ) {
+      try {
+        this.consoleLogListener(options.input)
+      } catch {
+        // Listener failures must never affect execution.
+      }
+    }
+
     const isDelegateCall = options.kind === 'delegatecall'
     const address = isDelegateCall ? options.message.to : options.target
     const caller = isDelegateCall ? options.message.caller : options.message.to
@@ -883,6 +914,7 @@ export class QRLInterpreter {
         stateManager: this.stateManager,
         context,
         gasState: this.gasState,
+        consoleLogListener: this.consoleLogListener,
       }).run(
         new QRLMessage({
           caller,

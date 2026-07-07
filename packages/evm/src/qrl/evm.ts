@@ -1,13 +1,18 @@
 import { qrl as stateQrl } from '@theqrl/statemanager'
 import type { qrl } from '@theqrl/util'
 
-import { QRLInterpreter, type QRLWarmStorageAccess } from './interpreter.ts'
+import {
+  type QRLConsoleLogListener,
+  QRLInterpreter,
+  type QRLWarmStorageAccess,
+} from './interpreter.ts'
 import { type QRLExecutionContext, QRLMessage, defaultQRLExecutionContext } from './message.ts'
 import { type QRLExecutionResult } from './result.ts'
 
 export interface QRLEVMOptions {
   stateManager?: stateQrl.QRLStateManager
   context?: Partial<QRLExecutionContext>
+  consoleLogListener?: QRLConsoleLogListener
 }
 
 export interface QRLRunCodeOptions {
@@ -43,6 +48,7 @@ export interface QRLRunCallOptions {
 export class QRLEVM {
   public readonly stateManager: stateQrl.QRLStateManager
   private readonly baseContext: QRLExecutionContext
+  private readonly consoleLogListener?: QRLConsoleLogListener
 
   public constructor(options: QRLEVMOptions = {}) {
     this.stateManager = options.stateManager ?? new stateQrl.QRLStateManager()
@@ -50,6 +56,7 @@ export class QRLEVM {
       ...defaultQRLExecutionContext(),
       ...options.context,
     }
+    this.consoleLogListener = options.consoleLogListener
   }
 
   public async runCode(options: QRLRunCodeOptions): Promise<QRLExecutionResult> {
@@ -96,6 +103,7 @@ export class QRLEVM {
       context,
       warmedAccounts: options.warmedAccounts,
       warmedStorage: options.warmedStorage,
+      consoleLogListener: this.consoleLogListener,
     })
     return interpreter.run(
       new QRLMessage({
