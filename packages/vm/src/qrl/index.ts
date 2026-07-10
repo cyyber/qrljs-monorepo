@@ -32,3 +32,11 @@ export const QRL_TIME_CONTROLS_SUPPORTED = true
  * `throwOnCallFailures`) and the `transactionHash` field on provider errors.
  */
 export const QRL_TX_FAILURE_FLAGS_SUPPORTED = true
+
+/**
+ * Capability flag for downstream feature detection: builds exporting `true`
+ * support the RPC compatibility surface (the `net_` and `web3_` methods,
+ * block/tx index getters, qrl_coinbase/mining/syncing) and the
+ * `allowUnlimitedContractSize` option.
+ */
+export const QRL_RPC_COMPAT_SUPPORTED = true

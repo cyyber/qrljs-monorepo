@@ -13,6 +13,8 @@ export interface QRLEVMOptions {
   stateManager?: stateQrl.QRLStateManager
   context?: Partial<QRLExecutionContext>
   consoleLogListener?: QRLConsoleLogListener
+  /** Skip the deployed-code size limit (local testing only). */
+  allowUnlimitedContractSize?: boolean
 }
 
 export interface QRLRunCodeOptions {
@@ -49,6 +51,7 @@ export class QRLEVM {
   public readonly stateManager: stateQrl.QRLStateManager
   private readonly baseContext: QRLExecutionContext
   private readonly consoleLogListener?: QRLConsoleLogListener
+  public readonly allowUnlimitedContractSize?: boolean
 
   public constructor(options: QRLEVMOptions = {}) {
     this.stateManager = options.stateManager ?? new stateQrl.QRLStateManager()
@@ -57,6 +60,7 @@ export class QRLEVM {
       ...options.context,
     }
     this.consoleLogListener = options.consoleLogListener
+    this.allowUnlimitedContractSize = options.allowUnlimitedContractSize
   }
 
   public async runCode(options: QRLRunCodeOptions): Promise<QRLExecutionResult> {
@@ -104,6 +108,7 @@ export class QRLEVM {
       warmedAccounts: options.warmedAccounts,
       warmedStorage: options.warmedStorage,
       consoleLogListener: this.consoleLogListener,
+      allowUnlimitedContractSize: this.allowUnlimitedContractSize,
     })
     return interpreter.run(
       new QRLMessage({

@@ -35,6 +35,12 @@ export interface QRLLocalProviderOptions {
    */
   throwOnCallFailures?: boolean
   /**
+   * Skip the deployed-code size limit (`QRL_MAX_CODE_SIZE`), e.g. for
+   * coverage-instrumented contracts. Local testing only. Ignored when a
+   * prebuilt `chain` is supplied.
+   */
+  allowUnlimitedContractSize?: boolean
+  /**
    * Receives the raw calldata of every contract console log call executed on
    * the default chain. Ignored when a prebuilt `chain` is supplied (attach
    * the listener to that chain instead).

@@ -1,3 +1,4 @@
+import { keccak_256 } from '@noble/hashes/sha3.js'
 import type { qrl as blockQrl } from '@theqrl/block'
 import { qrl as evmQrl } from '@theqrl/evm'
 import type { qrl as stateQrl } from '@theqrl/statemanager'
@@ -27,6 +28,10 @@ import type { PrefixedHexString } from '@theqrl/util'
 const DEFAULT_GAS_LIMIT = 30_000_000n
 const DEFAULT_CHAIN_ID = 1n
 
+// Mirrors the free-form node-name string the real go-qrl node returns from
+// web3_clientVersion.
+const QRL_CLIENT_VERSION = 'QRLLocalProvider/qrljs'
+
 export class QRLProviderError extends Error {
   public readonly code: number
   public readonly data?: unknown
@@ -51,17 +56,20 @@ export class QRLLocalProvider {
   private readonly ready: Promise<void>
   private readonly throwOnTransactionFailures: boolean
   private readonly throwOnCallFailures: boolean
+  private readonly allowUnlimitedContractSize?: boolean
 
   public constructor(options: QRLLocalProviderOptions = {}) {
     this.defaultContext = options.defaultContext ?? { chainId: DEFAULT_CHAIN_ID, noBaseFee: true }
     this.throwOnTransactionFailures = options.throwOnTransactionFailures ?? true
     this.throwOnCallFailures = options.throwOnCallFailures ?? true
+    this.allowUnlimitedContractSize = options.allowUnlimitedContractSize
     this.chain =
       options.chain ??
       new QRLLocalChain({
         context: this.defaultContext,
         automine: options.automine,
         consoleLogListener: options.onConsoleLog,
+        allowUnlimitedContractSize: options.allowUnlimitedContractSize,
         genesisHeader:
           options.initialTimestamp === undefined
             ? undefined
@@ -102,6 +110,41 @@ export class QRLLocalProvider {
         return this.getBlockByNumber(params)
       case 'qrl_getBlockByHash':
         return this.getBlockByHash(params)
+      case 'qrl_getBlockTransactionCountByNumber':
+        return this.getBlockTransactionCountByNumber(params)
+      case 'qrl_getBlockTransactionCountByHash':
+        return this.getBlockTransactionCountByHash(params)
+      case 'qrl_getTransactionByBlockNumberAndIndex':
+        return this.getTransactionByBlockNumberAndIndex(params)
+      case 'qrl_getTransactionByBlockHashAndIndex':
+        return this.getTransactionByBlockHashAndIndex(params)
+      case 'qrl_coinbase':
+        expectParamCount(args.method, params, 0)
+        return (
+          this.defaultContext.coinbase ?? this.chain.getLatestBlock().header.coinbase
+        ).toString()
+      case 'qrl_mining':
+        expectParamCount(args.method, params, 0)
+        return false
+      case 'qrl_syncing':
+        expectParamCount(args.method, params, 0)
+        return false
+      // net_/web3_ compatibility: the real go-qrl node exposes these
+      // namespaces, so tooling written against it works locally too.
+      case 'net_version':
+        expectParamCount(args.method, params, 0)
+        return this.defaultContext.chainId.toString(10)
+      case 'net_listening':
+        expectParamCount(args.method, params, 0)
+        return true
+      case 'net_peerCount':
+        expectParamCount(args.method, params, 0)
+        return '0x0'
+      case 'web3_clientVersion':
+        expectParamCount(args.method, params, 0)
+        return QRL_CLIENT_VERSION
+      case 'web3_sha3':
+        return this.webSha3(params)
       case 'qrl_snapshot':
         expectParamCount(args.method, params, 0)
         return qrlQuantity(await this.chain.snapshot())
@@ -193,7 +236,10 @@ export class QRLLocalProvider {
     const evm =
       stateManager === this.chain.stateManager
         ? this.chain.evm
-        : new evmQrl.QRLEVM({ stateManager })
+        : new evmQrl.QRLEVM({
+            stateManager,
+            allowUnlimitedContractSize: this.allowUnlimitedContractSize,
+          })
 
     const sender = parseAddress(request.from)
     const requestedGas = parseOptionalGasLimit(request)
@@ -294,6 +340,7 @@ export class QRLLocalProvider {
         : new evmQrl.QRLEVM({
             stateManager,
             consoleLogListener: this.chain.consoleLogEmitter,
+            allowUnlimitedContractSize: this.allowUnlimitedContractSize,
           })
 
     await stateManager.checkpoint()
@@ -408,6 +455,49 @@ export class QRLLocalProvider {
     expectParamRange('qrl_getBlockByHash', params, 1, 2)
     const block = this.chain.getBlockByHash(parseHash(params[0]))
     return block === undefined ? null : formatQRLBlock(block, parseIncludeTransactions(params[1]))
+  }
+
+  private async getBlockTransactionCountByNumber(params: unknown[]): Promise<unknown> {
+    expectParamCount('qrl_getBlockTransactionCountByNumber', params, 1)
+    const block = await this.resolveBlock(params[0])
+    return block === undefined ? null : qrlQuantity(BigInt(block.transactions.length))
+  }
+
+  private async getBlockTransactionCountByHash(params: unknown[]): Promise<unknown> {
+    expectParamCount('qrl_getBlockTransactionCountByHash', params, 1)
+    const block = this.chain.getBlockByHash(parseHash(params[0]))
+    return block === undefined ? null : qrlQuantity(BigInt(block.transactions.length))
+  }
+
+  private async getTransactionByBlockNumberAndIndex(params: unknown[]): Promise<unknown> {
+    expectParamCount('qrl_getTransactionByBlockNumberAndIndex', params, 2)
+    const block = await this.resolveBlock(params[0])
+    return this.transactionAtIndex(block, params[1])
+  }
+
+  private async getTransactionByBlockHashAndIndex(params: unknown[]): Promise<unknown> {
+    expectParamCount('qrl_getTransactionByBlockHashAndIndex', params, 2)
+    const block = this.chain.getBlockByHash(parseHash(params[0]))
+    return this.transactionAtIndex(block, params[1])
+  }
+
+  private transactionAtIndex(block: blockQrl.QRLBlock | undefined, rawIndex: unknown): unknown {
+    if (block === undefined) {
+      return null
+    }
+    const index = Number(parseQuantity(rawIndex, 'transaction index'))
+    const tx = block.transactions[index]
+    if (tx === undefined) {
+      return null
+    }
+    return formatQRLTransaction(tx, block, index, block.receipts[index]?.from)
+  }
+
+  private async webSha3(params: unknown[]): Promise<string> {
+    expectParamCount('web3_sha3', params, 1)
+    // go-qrl's web3_sha3 applies keccak-256 to the hex-decoded input
+    // (node/api.go: crypto.Keccak256).
+    return qrlData(keccak_256(parseOptionalData(params[0] as string | Uint8Array)))
   }
 
   private async revert(params: unknown[]): Promise<boolean> {

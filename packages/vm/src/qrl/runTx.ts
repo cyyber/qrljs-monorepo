@@ -86,7 +86,7 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
         },
       })
       if (execution.exceptionError === undefined) {
-        if (!isValidDeployedCode(execution.returnValue)) {
+        if (!evm.allowUnlimitedContractSize && !isValidDeployedCode(execution.returnValue)) {
           execution = {
             ...execution,
             exceptionError: new evmQrl.QRLVMError('QRL invalid deployed code'),

@@ -41,6 +41,7 @@ export interface QRLInterpreterOptions {
   warmedAccounts?: Iterable<qrl.QRLAddress>
   warmedStorage?: Iterable<QRLWarmStorageAccess>
   consoleLogListener?: QRLConsoleLogListener
+  allowUnlimitedContractSize?: boolean
 }
 
 interface QRLNestedCallOptions {
@@ -79,12 +80,14 @@ export class QRLInterpreter {
   private readonly context: QRLExecutionContext
   private readonly gasState: QRLGasState
   private readonly consoleLogListener?: QRLConsoleLogListener
+  private readonly allowUnlimitedContractSize?: boolean
 
   public constructor(options: QRLInterpreterOptions & { gasState?: QRLGasState }) {
     this.stateManager = options.stateManager
     this.context = options.context
     this.gasState = options.gasState ?? createGasState(options)
     this.consoleLogListener = options.consoleLogListener
+    this.allowUnlimitedContractSize = options.allowUnlimitedContractSize
   }
 
   public async run(message: QRLMessage): Promise<QRLExecutionResult> {
@@ -793,6 +796,7 @@ export class QRLInterpreter {
         context,
         gasState: this.gasState,
         consoleLogListener: this.consoleLogListener,
+        allowUnlimitedContractSize: this.allowUnlimitedContractSize,
       }).run(
         new QRLMessage({
           caller: creator,
@@ -812,7 +816,7 @@ export class QRLInterpreter {
         return { address, result }
       }
 
-      if (!isValidDeployedCode(result.returnValue)) {
+      if (!this.allowUnlimitedContractSize && !isValidDeployedCode(result.returnValue)) {
         await this.stateManager.revert()
         this.gasState.gasRefund = gasRefundSnapshot
         return {
@@ -915,6 +919,7 @@ export class QRLInterpreter {
         context,
         gasState: this.gasState,
         consoleLogListener: this.consoleLogListener,
+        allowUnlimitedContractSize: this.allowUnlimitedContractSize,
       }).run(
         new QRLMessage({
           caller,

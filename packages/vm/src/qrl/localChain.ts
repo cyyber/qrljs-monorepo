@@ -24,6 +24,8 @@ export interface QRLLocalChainOptions {
    * the chain constructs. Not attached to a caller-supplied `evm`.
    */
   consoleLogListener?: evmQrl.QRLConsoleLogListener
+  /** Skip the deployed-code size limit on this chain (local testing only). */
+  allowUnlimitedContractSize?: boolean
 }
 
 export interface QRLLocalChainRunTxOptions extends Omit<QRLRunTxOptions, 'stateManager' | 'evm'> {
@@ -65,6 +67,7 @@ export class QRLLocalChain {
   private readonly automine: boolean
   private readonly context?: QRLRunTxContext
   private readonly consoleLogListener?: evmQrl.QRLConsoleLogListener
+  private readonly allowUnlimitedContractSize?: boolean
   private consoleLogsSuppressed = 0
 
   private readonly emitConsoleLog: evmQrl.QRLConsoleLogListener = (input) => {
@@ -86,12 +89,14 @@ export class QRLLocalChain {
 
   public constructor(options: QRLLocalChainOptions = {}) {
     this.consoleLogListener = options.consoleLogListener
+    this.allowUnlimitedContractSize = options.allowUnlimitedContractSize
     this.stateManager = options.stateManager ?? new stateQrl.QRLStateManager()
     this.evm =
       options.evm ??
       new evmQrl.QRLEVM({
         stateManager: this.stateManager,
         consoleLogListener: this.emitConsoleLog,
+        allowUnlimitedContractSize: this.allowUnlimitedContractSize,
       })
     this.context = options.context
     this.automine = options.automine ?? true
@@ -280,6 +285,7 @@ export class QRLLocalChain {
     this.evm = new evmQrl.QRLEVM({
       stateManager: this.stateManager,
       consoleLogListener: this.emitConsoleLog,
+      allowUnlimitedContractSize: this.allowUnlimitedContractSize,
     })
     this.pendingStateManager = undefined
     this.pendingEvm = undefined
@@ -318,6 +324,7 @@ export class QRLLocalChain {
     this.evm = new evmQrl.QRLEVM({
       stateManager: this.stateManager,
       consoleLogListener: this.emitConsoleLog,
+      allowUnlimitedContractSize: this.allowUnlimitedContractSize,
     })
     this.pendingStateManager = snapshot.pendingStateManager?.shallowCopy()
     this.pendingEvm =
@@ -326,6 +333,7 @@ export class QRLLocalChain {
         : new evmQrl.QRLEVM({
             stateManager: this.pendingStateManager,
             consoleLogListener: this.emitConsoleLog,
+            allowUnlimitedContractSize: this.allowUnlimitedContractSize,
           })
     this.latestBlockHash = new Uint8Array(snapshot.latestBlockHash)
     this.blocksByNumber = cloneQRLMap(snapshot.blocksByNumber)
@@ -431,7 +439,11 @@ export class QRLLocalChain {
 
   private ensurePendingEvm(stateManager: stateQrl.QRLStateManager): evmQrl.QRLEVM {
     if (this.pendingEvm === undefined) {
-      this.pendingEvm = new evmQrl.QRLEVM({ stateManager, consoleLogListener: this.emitConsoleLog })
+      this.pendingEvm = new evmQrl.QRLEVM({
+        stateManager,
+        consoleLogListener: this.emitConsoleLog,
+        allowUnlimitedContractSize: this.allowUnlimitedContractSize,
+      })
     }
     return this.pendingEvm
   }
