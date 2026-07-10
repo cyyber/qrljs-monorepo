@@ -23,6 +23,18 @@ export interface QRLLocalProviderOptions {
    */
   initialTimestamp?: bigint
   /**
+   * Throw from `qrl_sendTransaction` when an automined transaction reverts
+   * (default `true`, matching the upstream in-memory network). The
+   * transaction is still mined; the error carries the revert data and the
+   * transaction hash.
+   */
+  throwOnTransactionFailures?: boolean
+  /**
+   * Throw from `qrl_call` when execution reverts (default `true`). When
+   * disabled the raw return data of the revert is returned instead.
+   */
+  throwOnCallFailures?: boolean
+  /**
    * Receives the raw calldata of every contract console log call executed on
    * the default chain. Ignored when a prebuilt `chain` is supplied (attach
    * the listener to that chain instead).

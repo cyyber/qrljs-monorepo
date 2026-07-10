@@ -24,3 +24,11 @@ export const QRL_CONSOLE_LOG_SUPPORTED = true
  * `qrl_setNextBlockTimestamp`, `QRLLocalProviderOptions.initialTimestamp`).
  */
 export const QRL_TIME_CONTROLS_SUPPORTED = true
+
+/**
+ * Capability flag for downstream feature detection: builds exporting `true`
+ * support the transaction/call failure flags
+ * (`QRLLocalProviderOptions.throwOnTransactionFailures` /
+ * `throwOnCallFailures`) and the `transactionHash` field on provider errors.
+ */
+export const QRL_TX_FAILURE_FLAGS_SUPPORTED = true

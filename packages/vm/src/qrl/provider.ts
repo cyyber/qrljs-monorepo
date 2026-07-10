@@ -30,12 +30,18 @@ const DEFAULT_CHAIN_ID = 1n
 export class QRLProviderError extends Error {
   public readonly code: number
   public readonly data?: unknown
+  /**
+   * Present on transaction-failure errors: the hash of the (mined) failed
+   * transaction, so its receipt stays queryable after the throw.
+   */
+  public readonly transactionHash?: string
 
-  public constructor(code: number, message: string, data?: unknown) {
+  public constructor(code: number, message: string, data?: unknown, transactionHash?: string) {
     super(message)
     this.name = 'QRLProviderError'
     this.code = code
     this.data = data
+    this.transactionHash = transactionHash
   }
 }
 
@@ -43,9 +49,13 @@ export class QRLLocalProvider {
   public readonly chain: QRLLocalChain
   private readonly defaultContext: QRLRunTxContext
   private readonly ready: Promise<void>
+  private readonly throwOnTransactionFailures: boolean
+  private readonly throwOnCallFailures: boolean
 
   public constructor(options: QRLLocalProviderOptions = {}) {
     this.defaultContext = options.defaultContext ?? { chainId: DEFAULT_CHAIN_ID, noBaseFee: true }
+    this.throwOnTransactionFailures = options.throwOnTransactionFailures ?? true
+    this.throwOnCallFailures = options.throwOnCallFailures ?? true
     this.chain =
       options.chain ??
       new QRLLocalChain({
@@ -150,7 +160,26 @@ export class QRLLocalProvider {
     const sender = parseAddress(request.from)
     const tx = await this.createTransaction(request, sender, this.chain.getPendingStateManager())
     const result = await this.chain.runTx({ tx, sender })
-    return qrlHash(result.transaction.hash())
+    const hash = qrlHash(result.transaction.hash())
+
+    // Reporting layer only: the transaction IS mined and its receipt stays
+    // queryable through the hash carried on the error. Applies to the
+    // automine path, where the outcome is known synchronously; with manual
+    // mining the failure is only visible in the receipt.
+    if (
+      this.throwOnTransactionFailures &&
+      result.block !== undefined &&
+      result.runTxResult.status === 0
+    ) {
+      throw new QRLProviderError(
+        -32000,
+        result.runTxResult.executionError?.message ?? 'QRL transaction failed',
+        qrlData(result.runTxResult.returnValue),
+        hash,
+      )
+    }
+
+    return hash
   }
 
   private async estimateGas(params: unknown[]): Promise<string> {
@@ -291,7 +320,7 @@ export class QRLLocalProvider {
           gasPrice,
         },
       })
-      if (result.exceptionError !== undefined) {
+      if (result.exceptionError !== undefined && this.throwOnCallFailures) {
         throw new QRLProviderError(
           -32000,
           result.exceptionError.message,
