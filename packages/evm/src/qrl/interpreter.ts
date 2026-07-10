@@ -773,7 +773,26 @@ export class QRLInterpreter {
         // Tracing must never affect execution.
       }
     }
-    const nested = await this.runNestedCreateInner(options)
+    let nested: QRLNestedCreateResult
+    try {
+      nested = await this.runNestedCreateInner(options)
+    } catch (error) {
+      // Preflight throws (e.g. CREATE inside a static frame) must still
+      // close the frame so trace trees stay balanced.
+      if (listener?.exitFrame !== undefined) {
+        try {
+          listener.exitFrame({
+            returnValue: new Uint8Array(0),
+            gasUsed: options.gasLimit,
+            exceptionError:
+              error instanceof QRLVMError ? error : new QRLVMError((error as Error).message),
+          })
+        } catch {
+          // Tracing must never affect execution.
+        }
+      }
+      throw error
+    }
     if (listener?.exitFrame !== undefined) {
       try {
         listener.exitFrame({
@@ -918,7 +937,26 @@ export class QRLInterpreter {
         // Tracing must never affect execution.
       }
     }
-    const result = await this.runNestedCallInner(options)
+    let result: QRLExecutionResult
+    try {
+      result = await this.runNestedCallInner(options)
+    } catch (error) {
+      // Preflight throws (e.g. value transfer inside a static frame) must
+      // still close the frame so trace trees stay balanced.
+      if (listener?.exitFrame !== undefined) {
+        try {
+          listener.exitFrame({
+            returnValue: new Uint8Array(0),
+            gasUsed: options.gasLimit,
+            exceptionError:
+              error instanceof QRLVMError ? error : new QRLVMError((error as Error).message),
+          })
+        } catch {
+          // Tracing must never affect execution.
+        }
+      }
+      throw error
+    }
     if (listener?.exitFrame !== undefined) {
       try {
         listener.exitFrame({

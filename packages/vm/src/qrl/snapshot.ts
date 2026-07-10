@@ -27,5 +27,6 @@ export interface QRLChainSnapshot {
   pendingTimeIncrease: bigint
   totalTimeIncrement: bigint
   nextBlockTimestamp?: bigint
+  pendingBlockTimestamp?: bigint
   stateBeforeByBlock: Map<string, stateQrl.QRLStateManager>
 }

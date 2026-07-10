@@ -80,6 +80,11 @@ export class QRLLocalChain {
   private pendingTimeIncrease = 0n
   private totalTimeIncrement = 0n
   private nextBlockTimestamp?: bigint
+  // Timestamp frozen for the block being assembled from pending
+  // transactions: fixed when the FIRST pending transaction executes, so the
+  // mined header matches the context those transactions ran under (later
+  // time controls apply to subsequent blocks).
+  private pendingBlockTimestamp?: bigint
   private blocksByNumber = new Map<string, blockQrl.QRLBlock>()
   private blocksByHash = new Map<string, blockQrl.QRLBlock>()
   private transactionsByHash = new Map<string, QRLIndexedTransaction>()
@@ -173,7 +178,7 @@ export class QRLLocalChain {
   public async getPendingBlock(options: QRLMineBlockOptions = {}): Promise<blockQrl.QRLBlock> {
     return this.buildBlockWithPending(
       this.pending,
-      options,
+      { timestamp: this.peekNextBlockTimestamp(), ...options },
       this.pendingStateManager ?? this.stateManager,
     )
   }
@@ -252,6 +257,9 @@ export class QRLLocalChain {
    * pending time state. Explicit `mineBlock({ timestamp })` still wins.
    */
   public peekNextBlockTimestamp(): bigint {
+    if (this.pendingBlockTimestamp !== undefined) {
+      return this.pendingBlockTimestamp
+    }
     const latestTimestamp = this.getLatestBlock().header.timestamp
     return this.nextBlockTimestamp ?? latestTimestamp + 1n + this.pendingTimeIncrease
   }
@@ -280,10 +288,27 @@ export class QRLLocalChain {
   }
 
   public async mineBlock(options: QRLMineBlockOptions = {}): Promise<blockQrl.QRLBlock> {
+    if (
+      this.pending.length > 0 &&
+      (options.timestamp !== undefined ||
+        options.gasLimit !== undefined ||
+        options.baseFee !== undefined ||
+        options.coinbase !== undefined)
+    ) {
+      // Pending transactions already executed under the frozen block
+      // context; overriding the header now would make the chain
+      // inconsistent with what the contracts observed.
+      throw QRLJSErrorWithoutCode('cannot override block options while pending transactions exist')
+    }
+
     const resolvedOptions: QRLMineBlockOptions = {
       ...options,
-      timestamp: this.resolveNextBlockTimestamp(options.timestamp),
+      timestamp:
+        this.pendingBlockTimestamp !== undefined
+          ? this.pendingBlockTimestamp
+          : this.resolveNextBlockTimestamp(options.timestamp),
     }
+    this.pendingBlockTimestamp = undefined
     const pending = this.pending
     const pendingStateManager = this.pendingStateManager
     const stateBefore = this.stateManager.shallowCopy()
@@ -329,6 +354,7 @@ export class QRLLocalChain {
       pendingTimeIncrease: this.pendingTimeIncrease,
       totalTimeIncrement: this.totalTimeIncrement,
       nextBlockTimestamp: this.nextBlockTimestamp,
+      pendingBlockTimestamp: this.pendingBlockTimestamp,
       stateBeforeByBlock: new Map(this.stateBeforeByBlock),
     })
     return id
@@ -369,6 +395,7 @@ export class QRLLocalChain {
     this.pendingTimeIncrease = snapshot.pendingTimeIncrease
     this.totalTimeIncrement = snapshot.totalTimeIncrement
     this.nextBlockTimestamp = snapshot.nextBlockTimestamp
+    this.pendingBlockTimestamp = snapshot.pendingBlockTimestamp
     this.stateBeforeByBlock = new Map(snapshot.stateBeforeByBlock)
 
     for (const [id] of this.snapshots) {
@@ -455,6 +482,9 @@ export class QRLLocalChain {
   private ensurePendingStateManager(): stateQrl.QRLStateManager {
     if (this.pendingStateManager === undefined) {
       this.pendingStateManager = this.stateManager.shallowCopy()
+      // Consume the time controls now: the pending block's header timestamp
+      // is decided by the first transaction entering it.
+      this.pendingBlockTimestamp = this.resolveNextBlockTimestamp()
     }
     return this.pendingStateManager
   }

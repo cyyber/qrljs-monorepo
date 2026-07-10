@@ -103,19 +103,28 @@ describe('QRLLocalProvider debug tracing', () => {
       params: [{ from: sender.toString(), to: contract, gas: '0x186a0' }],
     })) as {
       failed: boolean
-      structLogs: Array<{ pc: number; op: string; depth: number; stack: string[] }>
+      structLogs: Array<{
+        pc: number
+        op: string
+        depth: number
+        gasCost: number
+        stack: string[]
+      }>
     }
 
     assert.isFalse(trace.failed)
+    // depth is 1-based like go-qrl's tracer output.
     assert.deepEqual(
       trace.structLogs.map((log) => [log.pc, log.op, log.depth]),
       [
-        [0, 'PUSH1', 0],
-        [2, 'PUSH0', 0],
-        [3, 'MSTORE', 0],
-        [4, 'STOP', 0],
+        [0, 'PUSH1', 1],
+        [2, 'PUSH0', 1],
+        [3, 'MSTORE', 1],
+        [4, 'STOP', 1],
       ],
     )
+    // Frame-final ops report gasCost 0 (go-qrl behavior for STOP).
+    assert.strictEqual(trace.structLogs.at(-1)?.gasCost, 0)
     // Stack before MSTORE holds [42, 0].
     assert.deepEqual(trace.structLogs[2].stack, ['0x2a', '0x0'])
   })
@@ -166,8 +175,8 @@ describe('QRLLocalProvider debug tracing', () => {
       params: [txHash, { disableStack: true }],
     })) as { structLogs: Array<{ depth: number }> }
 
-    assert.isTrue(trace.structLogs.some((log) => log.depth === 0))
     assert.isTrue(trace.structLogs.some((log) => log.depth === 1))
+    assert.isTrue(trace.structLogs.some((log) => log.depth === 2))
   })
 
   it('builds a frame tree with the revert pc for failing frames', async () => {

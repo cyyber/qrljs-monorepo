@@ -189,6 +189,71 @@ describe('QRL trace listener', () => {
     assert.isUndefined(control.exceptionError)
   })
 
+  it('keeps frames balanced when a nested call throws before executing', async () => {
+    const stateManager = new stateQrl.QRLStateManager()
+    const valueCaller = address(20)
+    // valueCaller attempts CALL with value 1 — illegal inside a static frame,
+    // which throws BEFORE the nested frame body runs.
+    await stateManager.putCode(
+      valueCaller,
+      new Uint8Array([
+        0x5f,
+        0x5f,
+        0x5f,
+        0x5f,
+        0x60,
+        0x01,
+        ...pushAddress(address(21)),
+        0x62,
+        0x0f,
+        0x42,
+        0x40,
+        0xf1,
+        0x00,
+      ]),
+    )
+    let enters = 0
+    let exits = 0
+    let erroredExits = 0
+    const evm = new qrl.QRLEVM({
+      stateManager,
+      traceListener: {
+        enterFrame: () => {
+          enters += 1
+        },
+        exitFrame: (frame) => {
+          exits += 1
+          if (frame.exceptionError !== undefined) {
+            erroredExits += 1
+          }
+        },
+      },
+    })
+
+    // STATICCALL into valueCaller from the root frame.
+    const result = await evm.runCode({
+      to: address(22),
+      code: new Uint8Array([
+        0x5f,
+        0x5f,
+        0x5f,
+        0x5f,
+        ...pushAddress(valueCaller),
+        0x62,
+        0x0f,
+        0x42,
+        0x40,
+        0xfa,
+        0x00,
+      ]),
+    })
+
+    assert.isUndefined(result.exceptionError)
+    assert.strictEqual(enters, exits)
+    assert.strictEqual(enters, 2)
+    assert.isAtLeast(erroredExits, 1)
+  })
+
   it('works alongside the console log listener', async () => {
     const CONSOLE = utilQrl.QRL_CONSOLE_LOG_ADDRESS
     // STATICCALL(gas, CONSOLE, args=[0..64), ret=[]); STOP

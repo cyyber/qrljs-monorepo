@@ -58,6 +58,10 @@ export class QRLLocalProvider {
   private readonly throwOnTransactionFailures: boolean
   private readonly throwOnCallFailures: boolean
   private readonly allowUnlimitedContractSize?: boolean
+  // Serializes every request: the chain, its state managers, and mining are
+  // not safe for interleaved async access (concurrent sendTransaction calls
+  // could otherwise both build "block 1" and overwrite each other).
+  private requestQueue: Promise<unknown> = Promise.resolve()
 
   public constructor(options: QRLLocalProviderOptions = {}) {
     this.defaultContext = options.defaultContext ?? { chainId: DEFAULT_CHAIN_ID, noBaseFee: true }
@@ -80,6 +84,16 @@ export class QRLLocalProvider {
   }
 
   public async request(args: QRLLocalProviderRequest): Promise<unknown> {
+    const result = this.requestQueue.then(() => this.handleRequest(args))
+    // Keep the queue alive regardless of individual request failures.
+    this.requestQueue = result.then(
+      () => undefined,
+      () => undefined,
+    )
+    return result
+  }
+
+  private async handleRequest(args: QRLLocalProviderRequest): Promise<unknown> {
     await this.ready
     const params = args.params ?? []
 
@@ -310,7 +324,10 @@ export class QRLLocalProvider {
     return {
       ...this.defaultContext,
       blockNumber: latest.header.number + 1n,
-      timestamp: this.defaultContext.timestamp ?? latest.header.timestamp + 1n,
+      // The transaction being estimated will land in the NEXT block;
+      // honoring qrl_increaseTime / qrl_setNextBlockTimestamp keeps
+      // estimation consistent with execution.
+      timestamp: this.defaultContext.timestamp ?? this.chain.peekNextBlockTimestamp(),
       gasLimit: this.defaultContext.gasLimit ?? latest.header.gasLimit,
       baseFee: this.defaultContext.baseFee ?? latest.header.baseFee,
       coinbase: this.defaultContext.coinbase ?? latest.header.coinbase,
@@ -557,9 +574,13 @@ export class QRLLocalProvider {
     expectParamRange('debug_traceCall', params, 1, 3)
     const request = parseTransactionRequest(params[0])
     const config = parseTraceConfig(params[2])
+    // Historical block tags are not supported (only the pending/latest
+    // state is materialized); resolveStateManager rejects anything else
+    // instead of silently tracing the wrong state.
+    const stateManager = this.resolveStateManager(params[1], true)
 
     const collector = createStructLogCollector(config)
-    const outcome = await this.executeTracedCall(request, collector.listener)
+    const outcome = await this.executeTracedCall(request, collector.listener, stateManager)
     return collector.finish(outcome)
   }
 
@@ -634,11 +655,12 @@ export class QRLLocalProvider {
   private async executeTracedCall(
     request: QRLProviderTransactionRequest,
     listener: evmQrl.QRLTraceListener,
+    baseStateManager?: stateQrl.QRLStateManager,
   ): Promise<TracedOutcome> {
     if (request.to === undefined) {
       throw invalidParams('debug_traceCall requires a QRL to address')
     }
-    const stateManager = this.chain.stateManager.shallowCopy()
+    const stateManager = (baseStateManager ?? this.chain.stateManager).shallowCopy()
     const sender = parseAddress(request.from)
     const tx = await this.createTransaction(request, sender, stateManager)
     const latest = this.chain.getLatestBlock()
@@ -1101,7 +1123,10 @@ interface TracedOutcome {
   errorMessage?: string
 }
 
-function parseTraceConfig(raw: unknown): { disableStack?: boolean } {
+function parseTraceConfig(raw: unknown): {
+  disableStack?: boolean
+  limit?: number
+} {
   if (raw === undefined || raw === null) {
     return {}
   }
@@ -1114,5 +1139,8 @@ function parseTraceConfig(raw: unknown): { disableStack?: boolean } {
   if (raw.enableMemory === true) {
     throw invalidParams('memory capture is not supported on qrlLocal yet')
   }
-  return { disableStack: raw.disableStack === true }
+  // disableStorage is accepted as a no-op: storage is never emitted.
+  const limit =
+    raw.limit === undefined ? undefined : Number(parseQuantity(raw.limit, 'trace limit'))
+  return { disableStack: raw.disableStack === true, limit }
 }

@@ -24,6 +24,8 @@ export interface QRLTraceConfig {
   disableStack?: boolean
   enableMemory?: boolean
   disableStorage?: boolean
+  /** Truncate structLogs to the first `limit` entries (go-qrl semantics). */
+  limit?: number
 }
 
 interface RawStep {
@@ -36,10 +38,10 @@ interface RawStep {
 
 /**
  * Collects go-qrl-shaped structLogs from the interpreter step hook.
- * `gasCost` is derived by differencing the gas remaining of consecutive
- * steps within the same frame; for the frame's final step it falls back to
- * the remaining gas (an approximation — exact per-opcode dynamic costs are
- * not exposed by the step hook).
+ * `depth` is 1-based like go-qrl's tracer output. `gasCost` is derived by
+ * differencing the gas remaining of consecutive steps within the same
+ * frame; the frame's final step (STOP/RETURN/REVERT) reports `0` — exact
+ * per-opcode dynamic costs are not exposed by the step hook.
  */
 export function createStructLogCollector(config: QRLTraceConfig = {}) {
   const steps: RawStep[] = []
@@ -64,8 +66,13 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
     returnValue: Uint8Array
     failed: boolean
   }): QRLStructLogTrace {
-    const structLogs: QRLStructLog[] = steps.map((step, index) => {
-      let gasCost = Number(step.gasLeft)
+    const limited =
+      config.limit !== undefined && config.limit > 0 ? steps.slice(0, config.limit) : steps
+
+    const structLogs: QRLStructLog[] = limited.map((step, index) => {
+      // Frame-final steps (no later step at the same depth) cost 0, like
+      // go-qrl reports for STOP/RETURN/REVERT.
+      let gasCost = 0
       for (let next = index + 1; next < steps.length; next++) {
         if (steps[next].depth < step.depth) {
           break
@@ -81,7 +88,8 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
         op: qrlOpcodeName(step.opcode),
         gas: Number(step.gasLeft),
         gasCost,
-        depth: step.depth,
+        // go-qrl's public tracer output is 1-based.
+        depth: step.depth + 1,
       }
       if (step.stack !== undefined) {
         entry.stack = step.stack
