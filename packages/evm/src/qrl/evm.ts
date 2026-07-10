@@ -8,6 +8,7 @@ import {
 } from './interpreter.ts'
 import { type QRLExecutionContext, QRLMessage, defaultQRLExecutionContext } from './message.ts'
 import { type QRLExecutionResult } from './result.ts'
+import type { QRLTraceListener } from './trace.ts'
 
 export interface QRLEVMOptions {
   stateManager?: stateQrl.QRLStateManager
@@ -15,6 +16,8 @@ export interface QRLEVMOptions {
   consoleLogListener?: QRLConsoleLogListener
   /** Skip the deployed-code size limit (local testing only). */
   allowUnlimitedContractSize?: boolean
+  /** Execution observer for tracing; see `QRLTraceListener`. */
+  traceListener?: QRLTraceListener
 }
 
 export interface QRLRunCodeOptions {
@@ -52,6 +55,7 @@ export class QRLEVM {
   private readonly baseContext: QRLExecutionContext
   private readonly consoleLogListener?: QRLConsoleLogListener
   public readonly allowUnlimitedContractSize?: boolean
+  private readonly traceListener?: QRLTraceListener
 
   public constructor(options: QRLEVMOptions = {}) {
     this.stateManager = options.stateManager ?? new stateQrl.QRLStateManager()
@@ -61,6 +65,7 @@ export class QRLEVM {
     }
     this.consoleLogListener = options.consoleLogListener
     this.allowUnlimitedContractSize = options.allowUnlimitedContractSize
+    this.traceListener = options.traceListener
   }
 
   public async runCode(options: QRLRunCodeOptions): Promise<QRLExecutionResult> {
@@ -109,6 +114,7 @@ export class QRLEVM {
       warmedStorage: options.warmedStorage,
       consoleLogListener: this.consoleLogListener,
       allowUnlimitedContractSize: this.allowUnlimitedContractSize,
+      traceListener: this.traceListener,
     })
     return interpreter.run(
       new QRLMessage({

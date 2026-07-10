@@ -1,6 +1,7 @@
 import { keccak_256 } from '@noble/hashes/sha3.js'
 import type { qrl as stateQrl } from '@theqrl/statemanager'
 import { qrl } from '@theqrl/util'
+import type { QRLTraceListener } from './trace.ts'
 
 import { QRLVMError, QRLVMRevert } from './errors.ts'
 import {
@@ -42,6 +43,7 @@ export interface QRLInterpreterOptions {
   warmedStorage?: Iterable<QRLWarmStorageAccess>
   consoleLogListener?: QRLConsoleLogListener
   allowUnlimitedContractSize?: boolean
+  traceListener?: QRLTraceListener
 }
 
 interface QRLNestedCallOptions {
@@ -81,6 +83,7 @@ export class QRLInterpreter {
   private readonly gasState: QRLGasState
   private readonly consoleLogListener?: QRLConsoleLogListener
   private readonly allowUnlimitedContractSize?: boolean
+  private readonly traceListener?: QRLTraceListener
 
   public constructor(options: QRLInterpreterOptions & { gasState?: QRLGasState }) {
     this.stateManager = options.stateManager
@@ -88,6 +91,7 @@ export class QRLInterpreter {
     this.gasState = options.gasState ?? createGasState(options)
     this.consoleLogListener = options.consoleLogListener
     this.allowUnlimitedContractSize = options.allowUnlimitedContractSize
+    this.traceListener = options.traceListener
   }
 
   public async run(message: QRLMessage): Promise<QRLExecutionResult> {
@@ -106,6 +110,19 @@ export class QRLInterpreter {
       while (pc < code.length) {
         const opcodePc = pc
         const opcode = code[pc++]
+        if (this.traceListener?.step !== undefined) {
+          try {
+            this.traceListener.step({
+              pc: opcodePc,
+              opcode,
+              depth: message.depth,
+              gasLeft: message.gasLimit - gasUsed,
+              stack: () => stack.values(),
+            })
+          } catch {
+            // Tracing must never affect execution.
+          }
+        }
         gasUsed = consumeGas(gasUsed, message.gasLimit, qrlBaseGas(opcode))
 
         if (opcode >= 0x60 && opcode <= 0x9f) {
@@ -741,6 +758,40 @@ export class QRLInterpreter {
   }
 
   private async runNestedCreate(options: QRLNestedCreateOptions): Promise<QRLNestedCreateResult> {
+    const listener = this.traceListener
+    if (listener?.enterFrame !== undefined) {
+      try {
+        listener.enterFrame({
+          kind: options.kind,
+          depth: options.message.depth + 1,
+          from: this.context.address,
+          input: options.initCode,
+          value: options.value,
+          gasLimit: options.gasLimit,
+        })
+      } catch {
+        // Tracing must never affect execution.
+      }
+    }
+    const nested = await this.runNestedCreateInner(options)
+    if (listener?.exitFrame !== undefined) {
+      try {
+        listener.exitFrame({
+          returnValue: nested.result.returnValue,
+          gasUsed: nested.result.gasUsed,
+          exceptionError: nested.result.exceptionError,
+          createdAddress: nested.address,
+        })
+      } catch {
+        // Tracing must never affect execution.
+      }
+    }
+    return nested
+  }
+
+  private async runNestedCreateInner(
+    options: QRLNestedCreateOptions,
+  ): Promise<QRLNestedCreateResult> {
     if (options.initCode.length > QRL_MAX_INIT_CODE_SIZE) {
       return nestedCreateError(
         qrl.QRLAddress.zero(),
@@ -797,6 +848,7 @@ export class QRLInterpreter {
         gasState: this.gasState,
         consoleLogListener: this.consoleLogListener,
         allowUnlimitedContractSize: this.allowUnlimitedContractSize,
+        traceListener: this.traceListener,
       }).run(
         new QRLMessage({
           caller: creator,
@@ -816,7 +868,7 @@ export class QRLInterpreter {
         return { address, result }
       }
 
-      if (!this.allowUnlimitedContractSize && !isValidDeployedCode(result.returnValue)) {
+      if (this.allowUnlimitedContractSize !== true && !isValidDeployedCode(result.returnValue)) {
         await this.stateManager.revert()
         this.gasState.gasRefund = gasRefundSnapshot
         return {
@@ -850,6 +902,38 @@ export class QRLInterpreter {
   }
 
   private async runNestedCall(options: QRLNestedCallOptions): Promise<QRLExecutionResult> {
+    const listener = this.traceListener
+    if (listener?.enterFrame !== undefined) {
+      try {
+        listener.enterFrame({
+          kind: options.kind,
+          depth: options.message.depth + 1,
+          from: this.context.address,
+          target: options.target,
+          input: options.input,
+          value: options.value,
+          gasLimit: options.gasLimit,
+        })
+      } catch {
+        // Tracing must never affect execution.
+      }
+    }
+    const result = await this.runNestedCallInner(options)
+    if (listener?.exitFrame !== undefined) {
+      try {
+        listener.exitFrame({
+          returnValue: result.returnValue,
+          gasUsed: result.gasUsed,
+          exceptionError: result.exceptionError,
+        })
+      } catch {
+        // Tracing must never affect execution.
+      }
+    }
+    return result
+  }
+
+  private async runNestedCallInner(options: QRLNestedCallOptions): Promise<QRLExecutionResult> {
     if (options.message.depth >= QRL_CALL_CREATE_DEPTH) {
       return nestedCallError(
         options.gasLimit,
@@ -920,6 +1004,7 @@ export class QRLInterpreter {
         gasState: this.gasState,
         consoleLogListener: this.consoleLogListener,
         allowUnlimitedContractSize: this.allowUnlimitedContractSize,
+        traceListener: this.traceListener,
       }).run(
         new QRLMessage({
           caller,
