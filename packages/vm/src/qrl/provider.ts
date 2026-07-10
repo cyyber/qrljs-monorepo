@@ -22,6 +22,7 @@ import type {
   QRLProviderTransactionRequest,
 } from './providerTypes.ts'
 import { effectiveQrlGasPrice, runQRLTx } from './runTx.ts'
+import { type QRLTraceFrame, createFrameCollector, createStructLogCollector } from './tracer.ts'
 
 import type { PrefixedHexString } from '@theqrl/util'
 
@@ -156,6 +157,10 @@ export class QRLLocalProvider {
         return this.increaseTime(params)
       case 'qrl_setNextBlockTimestamp':
         return this.setNextBlockTimestamp(params)
+      case 'debug_traceCall':
+        return this.debugTraceCall(params)
+      case 'debug_traceTransaction':
+        return this.debugTraceTransaction(params)
       default:
         throw new QRLProviderError(-32601, `Unknown QRL provider method: ${args.method}`)
     }
@@ -548,6 +553,208 @@ export class QRLLocalProvider {
     return timestamp.toString(10)
   }
 
+  private async debugTraceCall(params: unknown[]): Promise<unknown> {
+    expectParamRange('debug_traceCall', params, 1, 3)
+    const request = parseTransactionRequest(params[0])
+    const config = parseTraceConfig(params[2])
+
+    const collector = createStructLogCollector(config)
+    const outcome = await this.executeTracedCall(request, collector.listener)
+    return collector.finish(outcome)
+  }
+
+  private async debugTraceTransaction(params: unknown[]): Promise<unknown> {
+    expectParamRange('debug_traceTransaction', params, 1, 2)
+    const hash = parseHash(params[0])
+    const config = parseTraceConfig(params[1])
+
+    const collector = createStructLogCollector(config)
+    const outcome = await this.replayTransaction(hash, collector.listener)
+    return collector.finish(outcome)
+  }
+
+  /**
+   * Programmatic call-tree tracing for tooling (e.g. Hardhat stack traces):
+   * executes the call against the latest state under the frame collector and
+   * returns the root frame of the call tree.
+   */
+  public async traceCallFrames(request: QRLProviderTransactionRequest): Promise<QRLTraceFrame> {
+    await this.ready
+    if (request.to === undefined) {
+      throw invalidParams('traceCallFrames requires a QRL to address')
+    }
+    const root: QRLTraceFrame = {
+      kind: 'call',
+      depth: 0,
+      target: parseAddress(request.to),
+      from: parseAddress(request.from),
+      input: parseOptionalData(request.data),
+      value: parseOptionalQuantity(request.value, 0n, 'value'),
+      gasLimit: 0n,
+      children: [],
+    }
+    const collector = createFrameCollector(root)
+    const outcome = await this.executeTracedCall(request, collector.listener)
+    root.returnValue = outcome.returnValue
+    root.gasUsed = outcome.gasUsed
+    root.errorMessage = outcome.failed ? (outcome.errorMessage ?? 'execution failed') : undefined
+    return root
+  }
+
+  /** Programmatic call-tree tracing of a mined transaction (replay). */
+  public async traceTransactionFrames(hash: string | Uint8Array): Promise<QRLTraceFrame> {
+    await this.ready
+    const txHash = typeof hash === 'string' ? parseHash(hash) : hash
+    const indexed = this.chain.getIndexedTransaction(txHash)
+    if (indexed === undefined) {
+      throw new QRLProviderError(-32000, 'QRL transaction not found')
+    }
+    const root: QRLTraceFrame = {
+      kind: indexed.tx.to === undefined ? 'create' : 'call',
+      depth: 0,
+      target: indexed.tx.to,
+      from: indexed.sender,
+      input: indexed.tx.data,
+      value: indexed.tx.value,
+      gasLimit: indexed.tx.gasLimit,
+      children: [],
+    }
+    const collector = createFrameCollector(root)
+    const outcome = await this.replayTransaction(txHash, collector.listener)
+    root.returnValue = outcome.returnValue
+    root.gasUsed = outcome.gasUsed
+    root.errorMessage = outcome.failed ? (outcome.errorMessage ?? 'execution failed') : undefined
+    return root
+  }
+
+  /**
+   * Executes a call against a copy of the latest state with the given trace
+   * listener attached. Console logging stays silent during traces.
+   */
+  private async executeTracedCall(
+    request: QRLProviderTransactionRequest,
+    listener: evmQrl.QRLTraceListener,
+  ): Promise<TracedOutcome> {
+    if (request.to === undefined) {
+      throw invalidParams('debug_traceCall requires a QRL to address')
+    }
+    const stateManager = this.chain.stateManager.shallowCopy()
+    const sender = parseAddress(request.from)
+    const tx = await this.createTransaction(request, sender, stateManager)
+    const latest = this.chain.getLatestBlock()
+    const baseFee = this.defaultContext.baseFee ?? latest.header.baseFee
+    const context = {
+      chainId: tx.chainId,
+      baseFee,
+      coinbase: this.defaultContext.coinbase ?? latest.header.coinbase,
+      blockNumber: latest.header.number,
+      timestamp: this.defaultContext.timestamp ?? latest.header.timestamp,
+      gasLimit: this.defaultContext.gasLimit ?? latest.header.gasLimit,
+      gasPrice: effectiveQrlGasPrice(tx, {
+        chainId: tx.chainId,
+        baseFee,
+        coinbase: this.defaultContext.coinbase ?? latest.header.coinbase,
+        blockNumber: latest.header.number,
+        timestamp: this.defaultContext.timestamp ?? latest.header.timestamp,
+        gasLimit: this.defaultContext.gasLimit ?? latest.header.gasLimit,
+        noBaseFee: this.defaultContext.noBaseFee ?? true,
+      }),
+    }
+
+    const evm = new evmQrl.QRLEVM({
+      stateManager,
+      traceListener: listener,
+      allowUnlimitedContractSize: this.allowUnlimitedContractSize,
+    })
+
+    if (tx.value > 0n) {
+      await stateManager.subBalance(sender, tx.value)
+      await stateManager.addBalance(tx.to!, tx.value)
+    }
+
+    const result = await evm.runCall({
+      to: tx.to!,
+      caller: sender,
+      origin: sender,
+      data: tx.data,
+      value: tx.value,
+      gasLimit: tx.gasLimit,
+      context,
+    })
+
+    return {
+      gasUsed: result.gasUsed,
+      returnValue: result.returnValue,
+      failed: result.exceptionError !== undefined,
+      errorMessage: result.exceptionError?.message,
+    }
+  }
+
+  /**
+   * Re-executes a mined transaction on the retained pre-block state, running
+   * the transactions that preceded it in its block first, and attaches the
+   * trace listener only to the target transaction.
+   */
+  private async replayTransaction(
+    txHash: Uint8Array,
+    listener: evmQrl.QRLTraceListener,
+  ): Promise<TracedOutcome> {
+    const receipt = this.chain.getReceipt(txHash)
+    if (receipt?.blockHash === undefined) {
+      throw new QRLProviderError(-32000, 'QRL transaction not found or not mined')
+    }
+    const block = this.chain.getBlockByHash(receipt.blockHash)
+    if (block === undefined) {
+      throw new QRLProviderError(-32000, 'QRL block not found for transaction')
+    }
+    const stateBefore = this.chain.getStateBefore(block.hash())
+    if (stateBefore === undefined) {
+      throw new QRLProviderError(
+        -32000,
+        'QRL historical state for the block is not retained; cannot replay the transaction',
+      )
+    }
+
+    const state = stateBefore.shallowCopy()
+    for (const tx of block.transactions) {
+      const indexed = this.chain.getIndexedTransaction(tx.hash())
+      if (indexed === undefined) {
+        throw new QRLProviderError(-32000, 'QRL block transaction is not indexed')
+      }
+      const isTarget = qrlHash(tx.hash()) === qrlHash(txHash)
+      const evm = new evmQrl.QRLEVM({
+        stateManager: state,
+        traceListener: isTarget ? listener : undefined,
+        allowUnlimitedContractSize: this.allowUnlimitedContractSize,
+      })
+      const result = await runQRLTx({
+        tx,
+        sender: indexed.sender,
+        stateManager: state,
+        evm,
+        context: {
+          chainId: tx.chainId,
+          baseFee: block.header.baseFee,
+          coinbase: block.header.coinbase,
+          blockNumber: block.header.number,
+          timestamp: block.header.timestamp,
+          gasLimit: block.header.gasLimit,
+          noBaseFee: this.defaultContext.noBaseFee ?? true,
+        },
+      })
+      if (isTarget) {
+        return {
+          gasUsed: result.gasUsed,
+          returnValue: result.returnValue,
+          failed: result.status === 0,
+          errorMessage: result.executionError?.message,
+        }
+      }
+    }
+
+    throw new QRLProviderError(-32000, 'QRL transaction not found in its block')
+  }
+
   private async createTransaction(
     request: QRLProviderTransactionRequest,
     sender: qrl.QRLAddress,
@@ -885,4 +1092,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function invalidParams(message: string, data?: unknown): QRLProviderError {
   return new QRLProviderError(-32602, message, data)
+}
+
+interface TracedOutcome {
+  gasUsed: bigint
+  returnValue: Uint8Array
+  failed: boolean
+  errorMessage?: string
+}
+
+function parseTraceConfig(raw: unknown): { disableStack?: boolean } {
+  if (raw === undefined || raw === null) {
+    return {}
+  }
+  if (!isRecord(raw)) {
+    throw invalidParams('trace config must be an object')
+  }
+  if (raw.tracer !== undefined) {
+    throw invalidParams('custom tracers are not supported on qrlLocal')
+  }
+  if (raw.enableMemory === true) {
+    throw invalidParams('memory capture is not supported on qrlLocal yet')
+  }
+  return { disableStack: raw.disableStack === true }
 }

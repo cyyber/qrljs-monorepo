@@ -86,6 +86,7 @@ export class QRLLocalChain {
   private receiptsByTxHash = new Map<string, blockQrl.QRLReceipt>()
   private pending: PendingQRLTransaction[] = []
   private snapshots = new Map<string, QRLChainSnapshot>()
+  private stateBeforeByBlock = new Map<string, stateQrl.QRLStateManager>()
 
   public constructor(options: QRLLocalChainOptions = {}) {
     this.consoleLogListener = options.consoleLogListener
@@ -160,6 +161,15 @@ export class QRLLocalChain {
     return this.pendingStateManager ?? this.stateManager
   }
 
+  /**
+   * The world state as of the START of the given block (before its
+   * transactions executed). Retained for every mined block to support
+   * historical transaction tracing; absent for the genesis block.
+   */
+  public getStateBefore(blockHash: Uint8Array): stateQrl.QRLStateManager | undefined {
+    return this.stateBeforeByBlock.get(qrlLookupKey(blockHash))
+  }
+
   public async getPendingBlock(options: QRLMineBlockOptions = {}): Promise<blockQrl.QRLBlock> {
     return this.buildBlockWithPending(
       this.pending,
@@ -170,6 +180,7 @@ export class QRLLocalChain {
 
   public async runTx(options: QRLLocalChainRunTxOptions): Promise<QRLLocalChainRunTxResult> {
     const shouldMine = options.mine ?? this.automine
+    const stateBefore = shouldMine ? this.stateManager.shallowCopy() : undefined
     const stateManager = shouldMine ? this.stateManager : this.ensurePendingStateManager()
     const evm = shouldMine ? this.evm : this.ensurePendingEvm(stateManager)
     const runTxResult = await runQRLTx({
@@ -188,6 +199,7 @@ export class QRLLocalChain {
         { timestamp: this.resolveNextBlockTimestamp() },
         this.stateManager,
       )
+      this.stateBeforeByBlock.set(qrlLookupKey(block.hash()), stateBefore!)
       return {
         runTxResult,
         transaction: options.tx,
@@ -274,13 +286,21 @@ export class QRLLocalChain {
     }
     const pending = this.pending
     const pendingStateManager = this.pendingStateManager
+    const stateBefore = this.stateManager.shallowCopy()
     this.pending = []
 
     if (pending.length === 0 || pendingStateManager === undefined) {
-      return this.mineBlockWithPending(pending, resolvedOptions, this.stateManager)
+      const emptyBlock = await this.mineBlockWithPending(
+        pending,
+        resolvedOptions,
+        this.stateManager,
+      )
+      this.stateBeforeByBlock.set(qrlLookupKey(emptyBlock.hash()), stateBefore)
+      return emptyBlock
     }
 
     const block = await this.mineBlockWithPending(pending, resolvedOptions, pendingStateManager)
+    this.stateBeforeByBlock.set(qrlLookupKey(block.hash()), stateBefore)
     this.stateManager = pendingStateManager
     this.evm = new evmQrl.QRLEVM({
       stateManager: this.stateManager,
@@ -309,6 +329,7 @@ export class QRLLocalChain {
       pendingTimeIncrease: this.pendingTimeIncrease,
       totalTimeIncrement: this.totalTimeIncrement,
       nextBlockTimestamp: this.nextBlockTimestamp,
+      stateBeforeByBlock: new Map(this.stateBeforeByBlock),
     })
     return id
   }
@@ -348,6 +369,7 @@ export class QRLLocalChain {
     this.pendingTimeIncrease = snapshot.pendingTimeIncrease
     this.totalTimeIncrement = snapshot.totalTimeIncrement
     this.nextBlockTimestamp = snapshot.nextBlockTimestamp
+    this.stateBeforeByBlock = new Map(snapshot.stateBeforeByBlock)
 
     for (const [id] of this.snapshots) {
       if (BigInt(id) >= snapshotId) {

@@ -7,7 +7,9 @@ export * from './provider.ts'
 export * from './providerFormat.ts'
 export * from './providerTypes.ts'
 export * from './receipt.ts'
+export * from './opcodeNames.ts'
 export * from './runTx.ts'
+export * from './tracer.ts'
 export * from './snapshot.ts'
 export * from './vm.ts'
 
@@ -40,3 +42,10 @@ export const QRL_TX_FAILURE_FLAGS_SUPPORTED = true
  * `allowUnlimitedContractSize` option.
  */
 export const QRL_RPC_COMPAT_SUPPORTED = true
+
+/**
+ * Capability flag for downstream feature detection: builds exporting `true`
+ * support execution tracing (`debug_traceCall`, `debug_traceTransaction`,
+ * and the programmatic `traceCallFrames` / `traceTransactionFrames` APIs).
+ */
+export const QRL_DEBUG_TRACE_SUPPORTED = true
