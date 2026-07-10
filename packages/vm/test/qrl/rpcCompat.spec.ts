@@ -1,5 +1,5 @@
 import { keccak_256 } from '@noble/hashes/sha3.js'
-import { qrl as utilQrl } from '@theqrl/util'
+import { bytesToHex, qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, expect, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
@@ -79,9 +79,7 @@ describe('QRLLocalProvider RPC compatibility surface', () => {
 
     const result = await provider.request({ method: 'web3_sha3', params: [input] })
 
-    const expected = `0x${Buffer.from(keccak_256(Buffer.from('hello world', 'utf8'))).toString(
-      'hex',
-    )}`
+    const expected = bytesToHex(keccak_256(new TextEncoder().encode('hello world')))
     assert.strictEqual(result, expected)
   })
 
