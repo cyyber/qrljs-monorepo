@@ -17,3 +17,10 @@ export * from './vm.ts'
  * (`QRLLocalProviderOptions.onConsoleLog`, `QRLLocalChain.consoleLogEmitter`).
  */
 export const QRL_CONSOLE_LOG_SUPPORTED = true
+
+/**
+ * Capability flag for downstream feature detection: builds exporting `true`
+ * support local time manipulation (`qrl_increaseTime`,
+ * `qrl_setNextBlockTimestamp`, `QRLLocalProviderOptions.initialTimestamp`).
+ */
+export const QRL_TIME_CONTROLS_SUPPORTED = true

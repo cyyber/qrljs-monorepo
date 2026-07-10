@@ -24,4 +24,7 @@ export interface QRLChainSnapshot {
   pendingTransactions: txQrl.QRLDynamicFeeTransaction[]
   pendingSenders: qrl.QRLAddress[]
   pendingResults: QRLRunTxResult[]
+  pendingTimeIncrease: bigint
+  totalTimeIncrement: bigint
+  nextBlockTimestamp?: bigint
 }

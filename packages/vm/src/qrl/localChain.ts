@@ -2,7 +2,7 @@ import { qrl as blockQrl } from '@theqrl/block'
 import { qrl as evmQrl } from '@theqrl/evm'
 import { qrl as stateQrl } from '@theqrl/statemanager'
 import type { qrl as txQrl } from '@theqrl/tx'
-import { qrl } from '@theqrl/util'
+import { QRLJSErrorWithoutCode, qrl } from '@theqrl/util'
 
 import { cloneQRLMap, qrlLookupKey, qrlNumberKey } from './blockLookup.ts'
 import { type QRLRunTxContext } from './context.ts'
@@ -74,6 +74,9 @@ export class QRLLocalChain {
   }
   private latestBlockHash: Uint8Array
   private nextSnapshotId = 1n
+  private pendingTimeIncrease = 0n
+  private totalTimeIncrement = 0n
+  private nextBlockTimestamp?: bigint
   private blocksByNumber = new Map<string, blockQrl.QRLBlock>()
   private blocksByHash = new Map<string, blockQrl.QRLBlock>()
   private transactionsByHash = new Map<string, QRLIndexedTransaction>()
@@ -168,12 +171,18 @@ export class QRLLocalChain {
       ...options,
       stateManager,
       evm,
-      context: options.context ?? nextBlockContext(this.context, this.getLatestBlock()),
+      context:
+        options.context ??
+        nextBlockContext(this.context, this.getLatestBlock(), this.peekNextBlockTimestamp()),
     })
     const pending = { tx: options.tx, sender: runTxResult.sender, result: runTxResult }
 
     if (shouldMine) {
-      const block = await this.mineBlockWithPending([pending], {}, this.stateManager)
+      const block = await this.mineBlockWithPending(
+        [pending],
+        { timestamp: this.resolveNextBlockTimestamp() },
+        this.stateManager,
+      )
       return {
         runTxResult,
         transaction: options.tx,
@@ -193,16 +202,80 @@ export class QRLLocalChain {
     }
   }
 
+  /**
+   * Accumulates a time shift applied to the next mined block. Because block
+   * timestamps chain off the parent, one application shifts all descendants.
+   * Returns the cumulative total of every increase ever applied.
+   */
+  public increaseTime(seconds: bigint): bigint {
+    if (seconds < 0n) {
+      throw QRLJSErrorWithoutCode('time increase must not be negative')
+    }
+    this.pendingTimeIncrease += seconds
+    this.totalTimeIncrement += seconds
+    return this.totalTimeIncrement
+  }
+
+  /**
+   * One-shot timestamp override for the next mined block. Must be strictly
+   * greater than the latest block timestamp; cleared once used.
+   */
+  public setNextBlockTimestamp(timestamp: bigint): void {
+    const latestTimestamp = this.getLatestBlock().header.timestamp
+    if (timestamp <= latestTimestamp) {
+      throw QRLJSErrorWithoutCode(
+        `timestamp ${timestamp} is not greater than the latest block timestamp ${latestTimestamp}`,
+      )
+    }
+    this.nextBlockTimestamp = timestamp
+  }
+
+  /**
+   * The timestamp the next mined block would get, without consuming any
+   * pending time state. Explicit `mineBlock({ timestamp })` still wins.
+   */
+  public peekNextBlockTimestamp(): bigint {
+    const latestTimestamp = this.getLatestBlock().header.timestamp
+    return this.nextBlockTimestamp ?? latestTimestamp + 1n + this.pendingTimeIncrease
+  }
+
+  private resolveNextBlockTimestamp(explicit?: bigint): bigint {
+    const latestTimestamp = this.getLatestBlock().header.timestamp
+
+    if (explicit !== undefined) {
+      if (explicit <= latestTimestamp) {
+        throw QRLJSErrorWithoutCode(
+          `timestamp ${explicit} is not greater than the latest block timestamp ${latestTimestamp}`,
+        )
+      }
+      return explicit
+    }
+
+    if (this.nextBlockTimestamp !== undefined) {
+      const timestamp = this.nextBlockTimestamp
+      this.nextBlockTimestamp = undefined
+      return timestamp
+    }
+
+    const timestamp = latestTimestamp + 1n + this.pendingTimeIncrease
+    this.pendingTimeIncrease = 0n
+    return timestamp
+  }
+
   public async mineBlock(options: QRLMineBlockOptions = {}): Promise<blockQrl.QRLBlock> {
+    const resolvedOptions: QRLMineBlockOptions = {
+      ...options,
+      timestamp: this.resolveNextBlockTimestamp(options.timestamp),
+    }
     const pending = this.pending
     const pendingStateManager = this.pendingStateManager
     this.pending = []
 
     if (pending.length === 0 || pendingStateManager === undefined) {
-      return this.mineBlockWithPending(pending, options, this.stateManager)
+      return this.mineBlockWithPending(pending, resolvedOptions, this.stateManager)
     }
 
-    const block = await this.mineBlockWithPending(pending, options, pendingStateManager)
+    const block = await this.mineBlockWithPending(pending, resolvedOptions, pendingStateManager)
     this.stateManager = pendingStateManager
     this.evm = new evmQrl.QRLEVM({
       stateManager: this.stateManager,
@@ -227,6 +300,9 @@ export class QRLLocalChain {
       pendingTransactions: this.pending.map((entry) => entry.tx),
       pendingSenders: this.pending.map((entry) => entry.sender),
       pendingResults: this.pending.map((entry) => entry.result),
+      pendingTimeIncrease: this.pendingTimeIncrease,
+      totalTimeIncrement: this.totalTimeIncrement,
+      nextBlockTimestamp: this.nextBlockTimestamp,
     })
     return id
   }
@@ -261,6 +337,9 @@ export class QRLLocalChain {
       sender: snapshot.pendingSenders[index],
       result: snapshot.pendingResults[index],
     }))
+    this.pendingTimeIncrease = snapshot.pendingTimeIncrease
+    this.totalTimeIncrement = snapshot.totalTimeIncrement
+    this.nextBlockTimestamp = snapshot.nextBlockTimestamp
 
     for (const [id] of this.snapshots) {
       if (BigInt(id) >= snapshotId) {
@@ -380,13 +459,14 @@ function createGenesisBlock(options: QRLLocalChainOptions): blockQrl.QRLBlock {
 function nextBlockContext(
   context: QRLRunTxContext | undefined,
   latest: blockQrl.QRLBlock,
+  nextTimestamp?: bigint,
 ): QRLRunTxContext {
   return {
     chainId: context?.chainId ?? 1n,
     baseFee: context?.baseFee ?? latest.header.baseFee,
     coinbase: context?.coinbase ?? latest.header.coinbase,
     blockNumber: latest.header.number + 1n,
-    timestamp: context?.timestamp ?? latest.header.timestamp + 1n,
+    timestamp: context?.timestamp ?? nextTimestamp ?? latest.header.timestamp + 1n,
     gasLimit: context?.gasLimit ?? latest.header.gasLimit,
     noBaseFee: context?.noBaseFee ?? true,
   }

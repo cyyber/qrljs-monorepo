@@ -16,6 +16,13 @@ export interface QRLLocalProviderOptions {
   defaultContext?: QRLRunTxContext
   automine?: boolean
   /**
+   * Genesis block timestamp in seconds. Later blocks default to
+   * `parent + 1`, shifted by `qrl_increaseTime` /
+   * `qrl_setNextBlockTimestamp`. Ignored when a prebuilt `chain` is
+   * supplied.
+   */
+  initialTimestamp?: bigint
+  /**
    * Receives the raw calldata of every contract console log call executed on
    * the default chain. Ignored when a prebuilt `chain` is supplied (attach
    * the listener to that chain instead).

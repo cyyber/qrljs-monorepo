@@ -52,6 +52,10 @@ export class QRLLocalProvider {
         context: this.defaultContext,
         automine: options.automine,
         consoleLogListener: options.onConsoleLog,
+        genesisHeader:
+          options.initialTimestamp === undefined
+            ? undefined
+            : { timestamp: options.initialTimestamp },
       })
     this.ready = this.initializeAccounts(options.accounts ?? [])
   }
@@ -95,6 +99,10 @@ export class QRLLocalProvider {
         return this.revert(params)
       case 'qrl_mine':
         return this.mine(params)
+      case 'qrl_increaseTime':
+        return this.increaseTime(params)
+      case 'qrl_setNextBlockTimestamp':
+        return this.setNextBlockTimestamp(params)
       default:
         throw new QRLProviderError(-32601, `Unknown QRL provider method: ${args.method}`)
     }
@@ -395,6 +403,30 @@ export class QRLLocalProvider {
           },
     )
     return qrlHash(block.hash())
+  }
+
+  // These two RPC calls are exceptions: they return decimal strings, not hex
+  // quantities, matching the upstream evm_increaseTime and
+  // evm_setNextBlockTimestamp behavior.
+  private async increaseTime(params: unknown[]): Promise<string> {
+    expectParamCount('qrl_increaseTime', params, 1)
+    const seconds = parseQuantity(params[0], 'seconds')
+    try {
+      return this.chain.increaseTime(seconds).toString(10)
+    } catch (error) {
+      throw invalidParams((error as Error).message)
+    }
+  }
+
+  private async setNextBlockTimestamp(params: unknown[]): Promise<string> {
+    expectParamCount('qrl_setNextBlockTimestamp', params, 1)
+    const timestamp = parseQuantity(params[0], 'timestamp')
+    try {
+      this.chain.setNextBlockTimestamp(timestamp)
+    } catch (error) {
+      throw invalidParams((error as Error).message)
+    }
+    return timestamp.toString(10)
   }
 
   private async createTransaction(
