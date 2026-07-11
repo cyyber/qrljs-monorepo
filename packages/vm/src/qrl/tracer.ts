@@ -42,6 +42,8 @@ interface RawStep {
 interface OpenFrame {
   gasLimit?: bigint
   lastStepIndex?: number
+  /** Execution continued past the trace limit inside this frame. */
+  truncated?: boolean
 }
 
 /**
@@ -62,14 +64,27 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
   const frameStack: OpenFrame[] = [{}]
 
   const stepLimit = config.limit !== undefined && config.limit > 0 ? config.limit : undefined
+  // First gas-left seen at each depth AFTER the cutoff: the minimal state
+  // needed to compute the exact cost of the last kept step per open frame.
+  // Bounded by the call-depth limit, so total collector state stays
+  // O(limit + max depth) regardless of how long execution runs.
+  const postLimitNextGas = new Map<number, bigint>()
 
   const listener: evmQrl.QRLTraceListener = {
     step: (step) => {
-      // Past the limit only a LIGHT record is kept (pc/opcode/depth/gas):
-      // the expensive stack/memory snapshots stop — bounding memory like
-      // go-qrl — while gas differencing and frame-final detection stay
-      // exact for the steps that ARE emitted.
-      const beyondLimit = stepLimit !== undefined && steps.length >= stepLimit
+      if (stepLimit !== undefined && steps.length >= stepLimit) {
+        // Nothing is recorded past the limit; the frame is marked truncated
+        // so exit-time finalization does not treat its last KEPT step as
+        // the frame's final instruction.
+        const frame = frameStack[step.depth]
+        if (frame !== undefined) {
+          frame.truncated = true
+        }
+        if (!postLimitNextGas.has(step.depth)) {
+          postLimitNextGas.set(step.depth, step.gasLeft)
+        }
+        return
+      }
       const frame = frameStack[step.depth]
       if (frame !== undefined) {
         frame.lastStepIndex = steps.length
@@ -79,11 +94,10 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
         opcode: step.opcode,
         depth: step.depth,
         gasLeft: step.gasLeft,
-        stack:
-          includeStack && !beyondLimit
-            ? step.stack().map((value) => `0x${value.toBigInt().toString(16)}`)
-            : undefined,
-        memory: includeMemory && !beyondLimit ? memoryWords(step.memory()) : undefined,
+        stack: includeStack
+          ? step.stack().map((value) => `0x${value.toBigInt().toString(16)}`)
+          : undefined,
+        memory: includeMemory ? memoryWords(step.memory()) : undefined,
       })
     },
     enterFrame: (frame) => {
@@ -93,6 +107,7 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
       const open = frameStack.pop()
       if (
         open?.lastStepIndex !== undefined &&
+        open.truncated !== true &&
         open.gasLimit !== undefined &&
         frame.gasUsed <= open.gasLimit
       ) {
@@ -113,6 +128,7 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
     const root = frameStack[0]
     if (
       root?.lastStepIndex !== undefined &&
+      root.truncated !== true &&
       rootExecutionGas !== undefined &&
       rootExecutionGas.gasUsed <= rootExecutionGas.gasLimit
     ) {
@@ -120,21 +136,30 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
       finalStepCost.set(root.lastStepIndex, steps[root.lastStepIndex].gasLeft - leftover)
     }
 
-    const emitted = stepLimit !== undefined ? steps.slice(0, stepLimit) : steps
-
-    const structLogs: QRLStructLog[] = emitted.map((step, index) => {
+    const structLogs: QRLStructLog[] = steps.map((step, index) => {
       let gasCost = 0
       const exact = finalStepCost.get(index)
       if (exact !== undefined) {
         gasCost = Number(exact)
       } else {
+        let resolved = false
         for (let next = index + 1; next < steps.length; next++) {
           if (steps[next].depth < step.depth) {
+            resolved = true
             break
           }
           if (steps[next].depth === step.depth) {
             gasCost = Number(step.gasLeft - steps[next].gasLeft)
+            resolved = true
             break
+          }
+        }
+        if (!resolved) {
+          // The same-depth successor fell past the cutoff; its recorded
+          // first gas-left restores the exact difference.
+          const nextGas = postLimitNextGas.get(step.depth)
+          if (nextGas !== undefined) {
+            gasCost = Number(step.gasLeft - nextGas)
           }
         }
       }
