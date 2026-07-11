@@ -224,11 +224,13 @@ describe('QRLLocalProvider debug tracing', () => {
       method: 'debug_traceCall',
       params: [request, 'latest', { disableStack: true, enableMemory: true }],
     })) as { structLogs: Array<{ op: string; memory?: string[] }> }
-    // After MSTORE(0, 42) the first 64-byte word holds ...2a — visible in
-    // the captured 32-byte memory words.
+    // After MSTORE(0, 42) the single 64-byte memory word (go-qrl chunking)
+    // ends in 2a.
     const afterStore = withMemory.structLogs.find((log) => log.op === 'STOP')
     assert.isDefined(afterStore?.memory)
-    assert.strictEqual(afterStore!.memory![1].slice(-2), '2a')
+    assert.lengthOf(afterStore!.memory!, 1)
+    assert.strictEqual(afterStore!.memory![0].length, 128)
+    assert.strictEqual(afterStore!.memory![0].slice(-2), '2a')
   })
 
   it('drops retained pre-block states on snapshot revert', async () => {

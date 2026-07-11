@@ -11,7 +11,7 @@ export interface QRLStructLog {
   gasCost: number
   depth: number
   stack?: string[]
-  /** 32-byte hex words, present when the tracer config enables memory. */
+  /** 64-byte hex words (go-qrl chunking), present when memory is enabled. */
   memory?: string[]
 }
 
@@ -61,8 +61,15 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
   // the enter/exit hooks. Indexed by raw depth.
   const frameStack: OpenFrame[] = [{}]
 
+  const stepLimit = config.limit !== undefined && config.limit > 0 ? config.limit : undefined
+
   const listener: evmQrl.QRLTraceListener = {
     step: (step) => {
+      // go-qrl stops capturing as soon as the limit is reached; collecting
+      // past it (especially with memory snapshots) would only burn memory.
+      if (stepLimit !== undefined && steps.length >= stepLimit) {
+        return
+      }
       const frame = frameStack[step.depth]
       if (frame !== undefined) {
         frame.lastStepIndex = steps.length
@@ -112,10 +119,7 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
       finalStepCost.set(root.lastStepIndex, steps[root.lastStepIndex].gasLeft - leftover)
     }
 
-    const limited =
-      config.limit !== undefined && config.limit > 0 ? steps.slice(0, config.limit) : steps
-
-    const structLogs: QRLStructLog[] = limited.map((step, index) => {
+    const structLogs: QRLStructLog[] = steps.map((step, index) => {
       let gasCost = 0
       const exact = finalStepCost.get(index)
       if (exact !== undefined) {
@@ -161,9 +165,10 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
 }
 
 function memoryWords(memory: Uint8Array): string[] {
+  // go-qrl serializes memory in 64-byte chunks (the QRL VM word size).
   const words: string[] = []
-  for (let offset = 0; offset < memory.length; offset += 32) {
-    words.push(bytesToUnprefixedHex(memory.slice(offset, offset + 32)).padEnd(64, '0'))
+  for (let offset = 0; offset < memory.length; offset += 64) {
+    words.push(bytesToUnprefixedHex(memory.slice(offset, offset + 64)).padEnd(128, '0'))
   }
   return words
 }
