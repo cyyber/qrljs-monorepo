@@ -118,6 +118,7 @@ export class QRLInterpreter {
               depth: message.depth,
               gasLeft: message.gasLimit - gasUsed,
               stack: () => stack.values(),
+              memory: () => memory.getCopy(0, memory.length()),
             })
           } catch {
             // Tracing must never affect execution.

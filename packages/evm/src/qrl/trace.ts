@@ -38,6 +38,8 @@ export interface QRLTraceStep {
   gasLeft: bigint
   /** Lazy stack snapshot — copies only when called. */
   stack: () => QRLUint512[]
+  /** Lazy memory snapshot — copies only when called. */
+  memory: () => Uint8Array
 }
 
 /**

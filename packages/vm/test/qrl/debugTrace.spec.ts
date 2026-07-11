@@ -201,7 +201,7 @@ describe('QRLLocalProvider debug tracing', () => {
     assert.strictEqual(nested.lastPc, 7)
   })
 
-  it('rejects custom tracers and unsupported memory capture', async () => {
+  it('captures memory when enabled and honors config rejections', async () => {
     const { provider, sender } = createProvider()
     const contract = await deploy(provider, sender, SIMPLE_RUNTIME)
     const request = { from: sender.toString(), to: contract, gas: '0x186a0' }
@@ -216,9 +216,19 @@ describe('QRLLocalProvider debug tracing', () => {
     await expect(
       provider.request({
         method: 'debug_traceCall',
-        params: [request, 'latest', { enableMemory: true }],
+        params: [request, 'latest', { disableStorage: false }],
       }),
     ).rejects.toMatchObject({ code: -32602 })
+
+    const withMemory = (await provider.request({
+      method: 'debug_traceCall',
+      params: [request, 'latest', { disableStack: true, enableMemory: true }],
+    })) as { structLogs: Array<{ op: string; memory?: string[] }> }
+    // After MSTORE(0, 42) the first 64-byte word holds ...2a — visible in
+    // the captured 32-byte memory words.
+    const afterStore = withMemory.structLogs.find((log) => log.op === 'STOP')
+    assert.isDefined(afterStore?.memory)
+    assert.strictEqual(afterStore!.memory![1].slice(-2), '2a')
   })
 
   it('drops retained pre-block states on snapshot revert', async () => {

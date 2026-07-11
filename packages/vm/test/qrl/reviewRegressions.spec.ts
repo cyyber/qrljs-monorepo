@@ -50,6 +50,11 @@ function deployData(runtime: number[]): string {
 // transaction actually executed under.
 const TIMESTAMP_RECORDER_RUNTIME = [0x42, 0x5f, 0x55, 0x00]
 
+// Runtime: MSTORE(0, TIMESTAMP); RETURN(args=[0..64)) — echoes the block
+// timestamp of the execution context; RETURN(0, 0x80) expands memory past
+// the MSTORE word so the final instruction has a nonzero cost.
+const TIMESTAMP_ECHO_RUNTIME = [0x42, 0x5f, 0x52, 0x60, 0x80, 0x5f, 0xf3]
+
 // Runtime: revert unless 100 < TIMESTAMP.
 const AFTER_100_RUNTIME = [0x42, 0x60, 0x64, 0x10, 0x60, 0x0a, 0x57, 0x5f, 0x5f, 0xfd, 0x5b, 0x00]
 
@@ -236,5 +241,107 @@ describe('review regressions', () => {
     await expect(
       provider.request({ method: 'debug_traceCall', params: [request, '0x0'] }),
     ).rejects.toMatchObject({ code: -32602 })
+  })
+
+  it('R1: armed timestamp below the frozen pending block is rejected', async () => {
+    const { provider, sender } = createProvider({ automine: false })
+
+    await provider.request({ method: 'qrl_increaseTime', params: [99] })
+    // Queuing the first pending tx freezes the pending block at latest+1+99.
+    await provider.request({
+      method: 'qrl_sendTransaction',
+      params: [transferRequest(sender)],
+    })
+
+    await expect(
+      provider.request({ method: 'qrl_setNextBlockTimestamp', params: [50] }),
+    ).rejects.toThrow(/lower bound/)
+
+    // Headers stay monotonic: pending block first, then anything armed above it.
+    await provider.request({ method: 'qrl_setNextBlockTimestamp', params: [500] })
+    await provider.request({ method: 'qrl_mine' })
+    const first = BigInt((await latestBlock(provider)).timestamp)
+    await provider.request({ method: 'qrl_mine' })
+    const second = BigInt((await latestBlock(provider)).timestamp)
+    assert.isTrue(second > first)
+    assert.strictEqual(second, 500n)
+  })
+
+  it('R2: the final instruction reports its exact gas cost', async () => {
+    const { provider, sender } = createProvider()
+    const deployHash = (await provider.request({
+      method: 'qrl_sendTransaction',
+      params: [
+        {
+          from: sender.toString(),
+          data: deployData(TIMESTAMP_ECHO_RUNTIME),
+          gas: '0x30d40',
+          maxFeePerGas: '0x0',
+          maxPriorityFeePerGas: '0x0',
+        },
+      ],
+    })) as string
+    const receipt = (await provider.request({
+      method: 'qrl_getTransactionReceipt',
+      params: [deployHash],
+    })) as { contractAddress: string }
+
+    const trace = (await provider.request({
+      method: 'debug_traceCall',
+      params: [
+        { from: sender.toString(), to: receipt.contractAddress, gas: '0x186a0' },
+        'latest',
+        { disableStack: true },
+      ],
+    })) as { structLogs: Array<{ op: string; gas: number; gasCost: number }> }
+
+    // RETURN expands memory, so its exact cost is positive, and per-step
+    // costs must account for ALL execution gas.
+    const last = trace.structLogs.at(-1)!
+    assert.strictEqual(last.op, 'RETURN')
+    assert.isAbove(last.gasCost, 0)
+    const totalCost = trace.structLogs.reduce((sum, log) => sum + log.gasCost, 0)
+    const executionGas = trace.structLogs[0].gas - last.gas + last.gasCost
+    assert.strictEqual(totalCost, executionGas)
+  })
+
+  it('R3: debug_traceCall with the pending tag uses the next block context', async () => {
+    const { provider, sender } = createProvider()
+    const deployHash = (await provider.request({
+      method: 'qrl_sendTransaction',
+      params: [
+        {
+          from: sender.toString(),
+          data: deployData(TIMESTAMP_ECHO_RUNTIME),
+          gas: '0x30d40',
+          maxFeePerGas: '0x0',
+          maxPriorityFeePerGas: '0x0',
+        },
+      ],
+    })) as string
+    const receipt = (await provider.request({
+      method: 'qrl_getTransactionReceipt',
+      params: [deployHash],
+    })) as { contractAddress: string }
+    const request = {
+      from: sender.toString(),
+      to: receipt.contractAddress,
+      gas: '0x186a0',
+    }
+
+    await provider.request({ method: 'qrl_setNextBlockTimestamp', params: [100] })
+
+    const latestTrace = (await provider.request({
+      method: 'debug_traceCall',
+      params: [request, 'latest', { disableStack: true }],
+    })) as { returnValue: string }
+    const pendingTrace = (await provider.request({
+      method: 'debug_traceCall',
+      params: [request, 'pending', { disableStack: true }],
+    })) as { returnValue: string }
+
+    // The echoed timestamp sits in the first 64-byte word.
+    assert.notStrictEqual(BigInt(`0x${latestTrace.returnValue.slice(0, 128)}`), 100n)
+    assert.strictEqual(BigInt(`0x${pendingTrace.returnValue.slice(0, 128)}`), 100n)
   })
 })

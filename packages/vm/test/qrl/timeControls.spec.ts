@@ -98,7 +98,7 @@ describe('QRLLocalProvider time controls', () => {
 
     await expect(
       provider.request({ method: 'qrl_setNextBlockTimestamp', params: [1000] }),
-    ).rejects.toThrow(/not greater than the latest block timestamp/)
+    ).rejects.toThrow(/not greater than the next block timestamp lower bound/)
 
     await expect(
       provider.request({ method: 'qrl_mine', params: [{ timestamp: 999 }] }),

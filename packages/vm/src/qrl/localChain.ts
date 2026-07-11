@@ -243,10 +243,13 @@ export class QRLLocalChain {
    * greater than the latest block timestamp; cleared once used.
    */
   public setNextBlockTimestamp(timestamp: bigint): void {
-    const latestTimestamp = this.getLatestBlock().header.timestamp
-    if (timestamp <= latestTimestamp) {
+    // The lower bound is the FROZEN pending block timestamp when one is
+    // open: the armed value will apply to the block AFTER it, so anything
+    // at or below it would break header monotonicity.
+    const lowerBound = this.pendingBlockTimestamp ?? this.getLatestBlock().header.timestamp
+    if (timestamp <= lowerBound) {
       throw QRLJSErrorWithoutCode(
-        `timestamp ${timestamp} is not greater than the latest block timestamp ${latestTimestamp}`,
+        `timestamp ${timestamp} is not greater than the next block timestamp lower bound ${lowerBound}`,
       )
     }
     this.nextBlockTimestamp = timestamp
