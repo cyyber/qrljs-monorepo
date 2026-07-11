@@ -305,6 +305,49 @@ describe('review regressions', () => {
     assert.strictEqual(totalCost, executionGas)
   })
 
+  it('T1: limit truncation keeps per-step gas costs exact', async () => {
+    const { provider, sender } = createProvider()
+    const deployHash = (await provider.request({
+      method: 'qrl_sendTransaction',
+      params: [
+        {
+          from: sender.toString(),
+          data: deployData(TIMESTAMP_ECHO_RUNTIME),
+          gas: '0x30d40',
+          maxFeePerGas: '0x0',
+          maxPriorityFeePerGas: '0x0',
+        },
+      ],
+    })) as string
+    const receipt = (await provider.request({
+      method: 'qrl_getTransactionReceipt',
+      params: [deployHash],
+    })) as { contractAddress: string }
+    const request = {
+      from: sender.toString(),
+      to: receipt.contractAddress,
+      gas: '0x186a0',
+    }
+
+    const full = (await provider.request({
+      method: 'debug_traceCall',
+      params: [request, 'latest', { disableStack: true }],
+    })) as { structLogs: Array<{ gasCost: number }> }
+    const limited = (await provider.request({
+      method: 'debug_traceCall',
+      params: [request, 'latest', { disableStack: true, limit: 2 }],
+    })) as { structLogs: Array<{ gasCost: number }> }
+
+    // The truncated trace must report the SAME costs as the full trace for
+    // the steps it emits — the last kept step must not absorb the cost of
+    // the execution that continued past the limit.
+    assert.lengthOf(limited.structLogs, 2)
+    assert.deepEqual(
+      limited.structLogs.map((log) => log.gasCost),
+      full.structLogs.slice(0, 2).map((log) => log.gasCost),
+    )
+  })
+
   it('R3: debug_traceCall with the pending tag uses the next block context', async () => {
     const { provider, sender } = createProvider()
     const deployHash = (await provider.request({

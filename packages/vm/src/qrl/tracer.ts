@@ -65,11 +65,11 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
 
   const listener: evmQrl.QRLTraceListener = {
     step: (step) => {
-      // go-qrl stops capturing as soon as the limit is reached; collecting
-      // past it (especially with memory snapshots) would only burn memory.
-      if (stepLimit !== undefined && steps.length >= stepLimit) {
-        return
-      }
+      // Past the limit only a LIGHT record is kept (pc/opcode/depth/gas):
+      // the expensive stack/memory snapshots stop — bounding memory like
+      // go-qrl — while gas differencing and frame-final detection stay
+      // exact for the steps that ARE emitted.
+      const beyondLimit = stepLimit !== undefined && steps.length >= stepLimit
       const frame = frameStack[step.depth]
       if (frame !== undefined) {
         frame.lastStepIndex = steps.length
@@ -79,10 +79,11 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
         opcode: step.opcode,
         depth: step.depth,
         gasLeft: step.gasLeft,
-        stack: includeStack
-          ? step.stack().map((value) => `0x${value.toBigInt().toString(16)}`)
-          : undefined,
-        memory: includeMemory ? memoryWords(step.memory()) : undefined,
+        stack:
+          includeStack && !beyondLimit
+            ? step.stack().map((value) => `0x${value.toBigInt().toString(16)}`)
+            : undefined,
+        memory: includeMemory && !beyondLimit ? memoryWords(step.memory()) : undefined,
       })
     },
     enterFrame: (frame) => {
@@ -119,7 +120,9 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
       finalStepCost.set(root.lastStepIndex, steps[root.lastStepIndex].gasLeft - leftover)
     }
 
-    const structLogs: QRLStructLog[] = steps.map((step, index) => {
+    const emitted = stepLimit !== undefined ? steps.slice(0, stepLimit) : steps
+
+    const structLogs: QRLStructLog[] = emitted.map((step, index) => {
       let gasCost = 0
       const exact = finalStepCost.get(index)
       if (exact !== undefined) {
