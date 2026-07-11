@@ -58,16 +58,20 @@ export class QRLLocalProvider {
   private readonly throwOnTransactionFailures: boolean
   private readonly throwOnCallFailures: boolean
   private readonly allowUnlimitedContractSize?: boolean
+  private readonly rawTransactionSigner?: txQrl.QRLSigner
   // Serializes every request: the chain, its state managers, and mining are
   // not safe for interleaved async access (concurrent sendTransaction calls
   // could otherwise both build "block 1" and overwrite each other).
   private requestQueue: Promise<unknown> = Promise.resolve()
+  private readonly filters = new Map<string, QRLInstalledFilter>()
+  private nextFilterId = 1n
 
   public constructor(options: QRLLocalProviderOptions = {}) {
     this.defaultContext = options.defaultContext ?? { chainId: DEFAULT_CHAIN_ID, noBaseFee: true }
     this.throwOnTransactionFailures = options.throwOnTransactionFailures ?? true
     this.throwOnCallFailures = options.throwOnCallFailures ?? true
     this.allowUnlimitedContractSize = options.allowUnlimitedContractSize
+    this.rawTransactionSigner = options.rawTransactionSigner
     this.chain =
       options.chain ??
       new QRLLocalChain({
@@ -175,6 +179,25 @@ export class QRLLocalProvider {
         return this.debugTraceCall(params)
       case 'debug_traceTransaction':
         return this.debugTraceTransaction(params)
+      case 'qrl_newFilter':
+        return this.newFilter(params)
+      case 'qrl_newBlockFilter':
+        expectParamCount(args.method, params, 0)
+        return this.registerFilter({ type: 'block', lastBlock: this.chain.getBlockNumber() })
+      case 'qrl_newPendingTransactionFilter':
+        expectParamCount(args.method, params, 0)
+        return this.registerFilter({ type: 'pendingTx', reported: new Set() })
+      case 'qrl_getFilterChanges':
+        return this.getFilterChanges(params)
+      case 'qrl_getFilterLogs':
+        return this.getFilterLogs(params)
+      case 'qrl_uninstallFilter':
+        return this.uninstallFilter(params)
+      case 'qrl_pendingTransactions':
+        expectParamCount(args.method, params, 0)
+        return this.pendingTransactions()
+      case 'qrl_sendRawTransaction':
+        return this.sendRawTransaction(params)
       default:
         throw new QRLProviderError(-32601, `Unknown QRL provider method: ${args.method}`)
     }
@@ -221,6 +244,68 @@ export class QRLLocalProvider {
     const request = parseTransactionRequest(params[0])
     const sender = parseAddress(request.from)
     const tx = await this.createTransaction(request, sender, this.chain.getPendingStateManager())
+    return this.submitTransaction(tx, sender)
+  }
+
+  private async sendRawTransaction(params: unknown[]): Promise<string> {
+    expectParamCount('qrl_sendRawTransaction', params, 1)
+    const signer = this.rawTransactionSigner
+    if (signer === undefined) {
+      throw new QRLProviderError(
+        -32000,
+        'qrl_sendRawTransaction requires a raw transaction signer; none is configured on this provider',
+      )
+    }
+
+    let tx: txQrl.QRLDynamicFeeTransaction
+    try {
+      tx = txQrl.QRLDynamicFeeTransaction.fromSerialized(parseOptionalData(params[0] as string))
+    } catch (error) {
+      throw invalidParams(`invalid raw transaction: ${(error as Error).message}`)
+    }
+
+    if (tx.chainId !== this.defaultContext.chainId) {
+      throw new QRLProviderError(
+        -32000,
+        `QRL transaction chain id ${tx.chainId} does not match the network chain id ${this.defaultContext.chainId}`,
+      )
+    }
+
+    let verified = false
+    try {
+      verified = await signer.verify(tx)
+    } catch {
+      // Malformed descriptors, signatures, and public keys are all invalid
+      // authentication, regardless of the concrete signer implementation.
+    }
+    if (!verified) {
+      throw new QRLProviderError(-32000, 'QRL transaction signature verification failed')
+    }
+
+    let sender: qrl.QRLAddress
+    try {
+      sender = await signer.sender(tx)
+    } catch {
+      throw new QRLProviderError(-32000, 'QRL transaction sender derivation failed')
+    }
+
+    // Nonce is fixed inside the signed payload; a stale nonce (including a
+    // replay of an already-mined transaction) must be rejected here.
+    const expectedNonce = await this.chain.getPendingStateManager().getNonce(sender)
+    if (tx.nonce !== expectedNonce) {
+      throw new QRLProviderError(
+        -32000,
+        `QRL transaction nonce ${tx.nonce} does not match the expected nonce ${expectedNonce}`,
+      )
+    }
+
+    return this.submitTransaction(tx, sender)
+  }
+
+  private async submitTransaction(
+    tx: txQrl.QRLDynamicFeeTransaction,
+    sender: qrl.QRLAddress,
+  ): Promise<string> {
     const result = await this.chain.runTx({ tx, sender })
     const hash = qrlHash(result.transaction.hash())
 
@@ -524,7 +609,22 @@ export class QRLLocalProvider {
 
   private async revert(params: unknown[]): Promise<boolean> {
     expectParamCount('qrl_revert', params, 1)
-    return this.chain.revert(parseQuantity(params[0], 'snapshot id'))
+    const reverted = await this.chain.revert(parseQuantity(params[0], 'snapshot id'))
+    if (reverted) {
+      // Filter cursors beyond the new head would otherwise swallow the
+      // first blocks mined after the revert.
+      const latest = this.chain.getBlockNumber()
+      for (const filter of this.filters.values()) {
+        if (filter.type === 'block' && filter.lastBlock > latest) {
+          filter.lastBlock = latest
+        } else if (filter.type === 'log' && filter.nextBlock > latest + 1n) {
+          filter.nextBlock = maxBigInt(filter.minimumBlock, latest + 1n)
+        } else if (filter.type === 'pendingTx') {
+          filter.reported.clear()
+        }
+      }
+    }
+    return reverted
   }
 
   private async mine(params: unknown[]): Promise<string> {
@@ -790,6 +890,132 @@ export class QRLLocalProvider {
     throw new QRLProviderError(-32000, 'QRL transaction not found in its block')
   }
 
+  private registerFilter(filter: QRLInstalledFilter): string {
+    const id = qrlQuantity(this.nextFilterId++)
+    this.filters.set(id, filter)
+    return id
+  }
+
+  private async newFilter(params: unknown[]): Promise<string> {
+    expectParamCount('qrl_newFilter', params, 1)
+    const criteria = parseLogFilter(params[0])
+    if (criteria.blockHash !== undefined) {
+      throw invalidParams('qrl_newFilter does not support blockHash criteria')
+    }
+    const latest = this.chain.getBlockNumber()
+    const nextBlock = resolveInstalledFilterStart(criteria.fromBlock, latest)
+    return this.registerFilter({
+      type: 'log',
+      criteria,
+      minimumBlock: resolveInstalledFilterMinimum(criteria.fromBlock),
+      nextBlock,
+    })
+  }
+
+  private lookupFilter(params: unknown[], method: string): QRLInstalledFilter {
+    expectParamCount(method, params, 1)
+    if (typeof params[0] !== 'string') {
+      throw invalidParams(`${method} filter id must be a string`)
+    }
+    const filter = this.filters.get(params[0])
+    if (filter === undefined) {
+      throw new QRLProviderError(-32000, 'QRL filter not found')
+    }
+    return filter
+  }
+
+  private async getFilterChanges(params: unknown[]): Promise<unknown[]> {
+    const filter = this.lookupFilter(params, 'qrl_getFilterChanges')
+    const latest = this.chain.getBlockNumber()
+
+    if (filter.type === 'block') {
+      // A revert can move the head below the filter cursor; clamp so the
+      // filter resumes from the new head instead of scanning nothing.
+      if (filter.lastBlock > latest) {
+        filter.lastBlock = latest
+      }
+      const hashes: string[] = []
+      for (let number = filter.lastBlock + 1n; number <= latest; number++) {
+        const block = this.chain.getBlockByNumber(number)
+        if (block !== undefined) {
+          hashes.push(qrlHash(block.hash()))
+        }
+      }
+      filter.lastBlock = latest
+      return hashes
+    }
+
+    if (filter.type === 'pendingTx') {
+      const pending = await this.chain.getPendingBlock()
+      const fresh: string[] = []
+      const current = new Set<string>()
+      for (const tx of pending.transactions) {
+        const hash = qrlHash(tx.hash())
+        current.add(hash)
+        if (!filter.reported.has(hash)) {
+          fresh.push(hash)
+        }
+      }
+      // Keep only hashes that are still pending. This bounds filter state by
+      // the current pool size and lets a legitimately reintroduced hash be
+      // reported again after it has left the pool.
+      filter.reported = current
+      return fresh
+    }
+
+    const toBlock = resolveLogFilterBlock(filter.criteria.toBlock, latest, latest)
+    const minedTo = toBlock.number < latest ? toBlock.number : latest
+    const logs: unknown[] = []
+    for (let number = filter.nextBlock; number <= minedTo; number++) {
+      const block = this.chain.getBlockByNumber(number)
+      if (block !== undefined) {
+        logs.push(...collectMatchingLogs(block, filter.criteria).map((log) => formatQRLLog(log)))
+      }
+    }
+    if (filter.nextBlock <= minedTo) {
+      filter.nextBlock = minedTo + 1n
+    }
+    if (toBlock.includesPending && filter.nextBlock <= latest + 1n) {
+      const pending = await this.chain.getPendingBlock()
+      logs.push(...collectMatchingLogs(pending, filter.criteria).map((log) => formatQRLLog(log)))
+    }
+    return logs
+  }
+
+  private async getFilterLogs(params: unknown[]): Promise<unknown[]> {
+    const filter = this.lookupFilter(params, 'qrl_getFilterLogs')
+    if (filter.type !== 'log') {
+      throw invalidParams('qrl_getFilterLogs is only supported for log filters')
+    }
+    // Full evaluation of the ORIGINAL criteria, range included.
+    return this.getLogs([serializeLogCriteria(filter.criteria)])
+  }
+
+  private async uninstallFilter(params: unknown[]): Promise<boolean> {
+    expectParamCount('qrl_uninstallFilter', params, 1)
+    if (typeof params[0] !== 'string') {
+      throw invalidParams('qrl_uninstallFilter filter id must be a string')
+    }
+    return this.filters.delete(params[0])
+  }
+
+  private async pendingTransactions(): Promise<unknown[]> {
+    const pending = await this.chain.getPendingBlock()
+    return pending.transactions.map((tx) => {
+      const indexed = this.chain.getIndexedTransaction(tx.hash())
+      const formatted = formatQRLTransaction(
+        tx,
+        undefined,
+        undefined,
+        indexed?.sender,
+      ) as unknown as Record<string, unknown>
+      formatted.blockHash = null
+      formatted.blockNumber = null
+      formatted.transactionIndex = null
+      return formatted
+    })
+  }
+
   private async createTransaction(
     request: QRLProviderTransactionRequest,
     sender: qrl.QRLAddress,
@@ -833,6 +1059,20 @@ export class QRLLocalProvider {
       return this.chain.getBlockByNumber(0n)
     }
     return this.chain.getBlockByNumber(parseQuantity(value, 'block number'))
+  }
+}
+
+type QRLInstalledFilter =
+  | { type: 'log'; criteria: QRLLogFilter; minimumBlock: bigint; nextBlock: bigint }
+  | { type: 'block'; lastBlock: bigint }
+  | { type: 'pendingTx'; reported: Set<string> }
+
+function serializeLogCriteria(criteria: QRLLogFilter): Record<string, unknown> {
+  return {
+    fromBlock: criteria.fromBlock,
+    toBlock: criteria.toBlock,
+    address: criteria.addresses,
+    topics: criteria.topics?.map((topic) => (topic === null ? null : Array.from(topic))),
   }
 }
 
@@ -932,6 +1172,27 @@ function resolveLogFilterBlock(
     return { number: 0n, includesPending: false }
   }
   return { number: parseQuantity(value, 'log filter block'), includesPending: false }
+}
+
+function resolveInstalledFilterStart(value: unknown, latest: bigint): bigint {
+  if (value === undefined || value === 'latest' || value === 'pending') {
+    return latest + 1n
+  }
+  if (value === 'earliest') {
+    return 0n
+  }
+  return parseQuantity(value, 'log filter block')
+}
+
+function resolveInstalledFilterMinimum(value: unknown): bigint {
+  if (value === undefined || value === 'latest' || value === 'pending' || value === 'earliest') {
+    return 0n
+  }
+  return parseQuantity(value, 'log filter block')
+}
+
+function maxBigInt(left: bigint, right: bigint): bigint {
+  return left > right ? left : right
 }
 
 function collectMatchingLogs(block: blockQrl.QRLBlock, filter: QRLLogFilter): blockQrl.QRLLog[] {

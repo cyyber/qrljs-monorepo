@@ -49,3 +49,10 @@ export const QRL_RPC_COMPAT_SUPPORTED = true
  * and the programmatic `traceCallFrames` / `traceTransactionFrames` APIs).
  */
 export const QRL_DEBUG_TRACE_SUPPORTED = true
+
+/**
+ * Capability flag for downstream feature detection: builds exporting `true`
+ * support filters (`qrl_newFilter` family), `qrl_pendingTransactions`, and
+ * `qrl_sendRawTransaction` with an injected signer.
+ */
+export const QRL_RPC_COMPLETION_SUPPORTED = true

@@ -41,6 +41,13 @@ export interface QRLLocalProviderOptions {
    */
   allowUnlimitedContractSize?: boolean
   /**
+   * Verifier/sender-deriver for `qrl_sendRawTransaction`. The local network
+   * carries no cryptography of its own, so raw (ML-DSA-87 signed)
+   * transactions are only accepted when a signer is injected; without one
+   * the method fails with a clear error.
+   */
+  rawTransactionSigner?: txQrl.QRLSigner
+  /**
    * Receives the raw calldata of every contract console log call executed on
    * the default chain. Ignored when a prebuilt `chain` is supplied (attach
    * the listener to that chain instead).
