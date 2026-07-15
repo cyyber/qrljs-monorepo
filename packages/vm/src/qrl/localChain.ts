@@ -344,6 +344,7 @@ export class QRLLocalChain {
     const id = this.nextSnapshotId++
     this.snapshots.set(id.toString(10), {
       id,
+      blockNumber: this.getBlockNumber(),
       stateManager: this.stateManager.shallowCopy(),
       pendingStateManager: this.pendingStateManager?.shallowCopy(),
       latestBlockHash: new Uint8Array(this.latestBlockHash),
@@ -361,6 +362,14 @@ export class QRLLocalChain {
       stateBeforeByBlock: new Map(this.stateBeforeByBlock),
     })
     return id
+  }
+
+  /**
+   * Chain height at the time the snapshot was taken, or undefined for an
+   * unknown id. Lets callers capture exactly the blocks a revert discards.
+   */
+  public getSnapshotBlockNumber(snapshotId: QRLChainSnapshotId): bigint | undefined {
+    return this.snapshots.get(snapshotId.toString(10))?.blockNumber
   }
 
   public async revert(snapshotId: QRLChainSnapshotId): Promise<boolean> {

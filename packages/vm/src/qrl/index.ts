@@ -56,3 +56,11 @@ export const QRL_DEBUG_TRACE_SUPPORTED = true
  * `qrl_sendRawTransaction` with an injected signer.
  */
 export const QRL_RPC_COMPLETION_SUPPORTED = true
+
+/**
+ * Capability flag for downstream feature detection: builds exporting `true`
+ * support `qrl_subscribe`/`qrl_unsubscribe` push notifications (via the
+ * `onSubscriptionEvent` provider option) and five-minute polling-filter
+ * expiry.
+ */
+export const QRL_SUBSCRIPTIONS_SUPPORTED = true

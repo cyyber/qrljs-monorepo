@@ -53,6 +53,20 @@ export interface QRLLocalProviderOptions {
    * the listener to that chain instead).
    */
   onConsoleLog?: (input: Uint8Array) => void
+  /**
+   * Receives every `qrl_subscribe` push notification as
+   * `{ subscription, result }`. The transport layer (e.g. the Hardhat
+   * WebSocket server) maps subscription ids to client connections. Without
+   * this listener `qrl_subscribe` is rejected — subscriptions require a
+   * transport with push support.
+   */
+  onSubscriptionEvent?: (event: { subscription: string; result: unknown }) => void
+  /**
+   * Millisecond clock driving polling-filter inactivity expiry (five
+   * minutes, as in go-qrl). Defaults to `Date.now`; injectable so tests can
+   * advance time instantly. Subscriptions never expire.
+   */
+  filterNow?: () => number
 }
 
 export interface QRLProviderAccount {

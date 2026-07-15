@@ -65,6 +65,17 @@ export class QRLLocalProvider {
   private requestQueue: Promise<unknown> = Promise.resolve()
   private readonly filters = new Map<string, QRLInstalledFilter>()
   private nextFilterId = 1n
+  private readonly subscriptions = new Map<string, QRLSubscription>()
+  private nextSubscriptionId = 1n
+  private readonly onSubscriptionEvent?: (event: {
+    subscription: string
+    result: unknown
+  }) => void
+  private readonly filterNow: () => number
+  private expiryTimer?: ReturnType<typeof setTimeout>
+  // Head already reported through newHeads/logs subscriptions; blocks above
+  // it are announced by the post-request sweep.
+  private notifiedBlock: bigint | undefined
 
   public constructor(options: QRLLocalProviderOptions = {}) {
     this.defaultContext = options.defaultContext ?? { chainId: DEFAULT_CHAIN_ID, noBaseFee: true }
@@ -72,6 +83,8 @@ export class QRLLocalProvider {
     this.throwOnCallFailures = options.throwOnCallFailures ?? true
     this.allowUnlimitedContractSize = options.allowUnlimitedContractSize
     this.rawTransactionSigner = options.rawTransactionSigner
+    this.onSubscriptionEvent = options.onSubscriptionEvent
+    this.filterNow = options.filterNow ?? (() => Date.now())
     this.chain =
       options.chain ??
       new QRLLocalChain({
@@ -89,10 +102,13 @@ export class QRLLocalProvider {
 
   public async request(args: QRLLocalProviderRequest): Promise<unknown> {
     const result = this.requestQueue.then(() => this.handleRequest(args))
-    // Keep the queue alive regardless of individual request failures.
+    // Subscription notifications for newly mined blocks are emitted inside
+    // the queue, after the request that produced them and before the next
+    // one — regardless of whether the request itself failed (a reverting
+    // automined transaction still mines a block).
     this.requestQueue = result.then(
-      () => undefined,
-      () => undefined,
+      () => this.notifyNewBlocks(),
+      () => this.notifyNewBlocks(),
     )
     return result
   }
@@ -183,10 +199,18 @@ export class QRLLocalProvider {
         return this.newFilter(params)
       case 'qrl_newBlockFilter':
         expectParamCount(args.method, params, 0)
-        return this.registerFilter({ type: 'block', lastBlock: this.chain.getBlockNumber() })
+        return this.registerFilter({
+          type: 'block',
+          lastBlock: this.chain.getBlockNumber(),
+          deadline: this.filterDeadline(),
+        })
       case 'qrl_newPendingTransactionFilter':
         expectParamCount(args.method, params, 0)
-        return this.registerFilter({ type: 'pendingTx', reported: new Set() })
+        return this.registerFilter({
+          type: 'pendingTx',
+          reported: new Set(),
+          deadline: this.filterDeadline(),
+        })
       case 'qrl_getFilterChanges':
         return this.getFilterChanges(params)
       case 'qrl_getFilterLogs':
@@ -198,6 +222,10 @@ export class QRLLocalProvider {
         return this.pendingTransactions()
       case 'qrl_sendRawTransaction':
         return this.sendRawTransaction(params)
+      case 'qrl_subscribe':
+        return this.subscribe(params)
+      case 'qrl_unsubscribe':
+        return this.unsubscribe(params)
       default:
         throw new QRLProviderError(-32601, `Unknown QRL provider method: ${args.method}`)
     }
@@ -308,6 +336,11 @@ export class QRLLocalProvider {
   ): Promise<string> {
     const result = await this.chain.runTx({ tx, sender })
     const hash = qrlHash(result.transaction.hash())
+
+    // newPendingTransactions fires when the transaction enters the pool —
+    // also on the automine path, where it is mined in the same request
+    // (matching go-qrl, where pool admission always notifies).
+    this.emitPendingTransaction(result.transaction, hash, sender)
 
     // Reporting layer only: the transaction IS mined and its receipt stays
     // queryable through the hash carried on the error. Applies to the
@@ -609,7 +642,45 @@ export class QRLLocalProvider {
 
   private async revert(params: unknown[]): Promise<boolean> {
     expectParamCount('qrl_revert', params, 1)
-    const reverted = await this.chain.revert(parseQuantity(params[0], 'snapshot id'))
+
+    // go-qrl re-emits logs of reorged-out blocks with `removed: true`. The
+    // snapshot height bounds the capture to exactly the blocks the revert
+    // will discard — no full-chain scan.
+    const snapshotId = parseQuantity(params[0], 'snapshot id')
+    const hasLogSubscriptions = [...this.subscriptions.values()].some(
+      (subscription) => subscription.type === 'logs',
+    )
+    const snapshotHeight = this.chain.getSnapshotBlockNumber(snapshotId)
+    const removedBlocks: Array<{ number: bigint; block: blockQrl.QRLBlock }> = []
+    if (hasLogSubscriptions && snapshotHeight !== undefined) {
+      const preRevertLatest = this.chain.getBlockNumber()
+      for (let number = snapshotHeight + 1n; number <= preRevertLatest; number++) {
+        const block = this.chain.getBlockByNumber(number)
+        if (block !== undefined) {
+          removedBlocks.push({ number, block })
+        }
+      }
+    }
+
+    const reverted = await this.chain.revert(snapshotId)
+    if (reverted) {
+      for (const { number, block } of removedBlocks) {
+        for (const [id, subscription] of this.subscriptions) {
+          if (subscription.type !== 'logs') {
+            continue
+          }
+          if (subscription.fromBound !== undefined && number < subscription.fromBound) {
+            continue
+          }
+          if (subscription.toBound !== undefined && number > subscription.toBound) {
+            continue
+          }
+          for (const log of collectMatchingLogs(block, subscription.criteria)) {
+            this.emit(id, { ...formatQRLLog(log), removed: true })
+          }
+        }
+      }
+    }
     if (reverted) {
       // Filter cursors beyond the new head would otherwise swallow the
       // first blocks mined after the revert.
@@ -891,9 +962,198 @@ export class QRLLocalProvider {
   }
 
   private registerFilter(filter: QRLInstalledFilter): string {
+    this.sweepExpiredFilters()
     const id = qrlQuantity(this.nextFilterId++)
     this.filters.set(id, filter)
+    this.scheduleFilterSweep()
     return id
+  }
+
+  private filterDeadline(): number {
+    return this.filterNow() + QRL_FILTER_DEADLINE_MS
+  }
+
+  private sweepExpiredFilters(): void {
+    const now = this.filterNow()
+    for (const [id, filter] of this.filters) {
+      if (filter.deadline <= now) {
+        this.filters.delete(id)
+      }
+    }
+  }
+
+  /** Number of currently installed polling filters (diagnostics/tests). */
+  public installedFilterCount(): number {
+    return this.filters.size
+  }
+
+  // A single timer frees abandoned filters even when the client never
+  // performs another filter operation. Re-armed for the earliest deadline;
+  // unref'd so it never keeps the process alive.
+  private scheduleFilterSweep(): void {
+    if (this.expiryTimer !== undefined) {
+      clearTimeout(this.expiryTimer)
+      this.expiryTimer = undefined
+    }
+    let earliest: number | undefined
+    for (const filter of this.filters.values()) {
+      if (earliest === undefined || filter.deadline < earliest) {
+        earliest = filter.deadline
+      }
+    }
+    if (earliest === undefined) {
+      return
+    }
+    const delay = Math.max(0, earliest - this.filterNow())
+    this.expiryTimer = setTimeout(() => {
+      this.expiryTimer = undefined
+      this.sweepExpiredFilters()
+      this.scheduleFilterSweep()
+    }, delay)
+    this.expiryTimer.unref?.()
+  }
+
+  private async subscribe(params: unknown[]): Promise<string> {
+    expectParamRange('qrl_subscribe', params, 1, 2)
+    if (this.onSubscriptionEvent === undefined) {
+      // -32601 (method not found), matching what go-qrl reports when the
+      // transport has no notification support.
+      throw new QRLProviderError(
+        -32601,
+        'qrl_subscribe requires a transport with push notification support',
+      )
+    }
+
+    let subscription: QRLSubscription
+    switch (params[0]) {
+      case 'newHeads':
+        expectParamRange('qrl_subscribe', params, 1, 1)
+        subscription = { type: 'newHeads' }
+        break
+      case 'newPendingTransactions':
+        if (params.length === 2 && typeof params[1] !== 'boolean') {
+          throw invalidParams('qrl_subscribe newPendingTransactions flag must be a boolean')
+        }
+        subscription = { type: 'newPendingTransactions', fullObjects: params[1] === true }
+        break
+      case 'logs': {
+        const criteria = params.length === 2 ? parseLogFilter(params[1]) : parseLogFilter({})
+        if (criteria.blockHash !== undefined) {
+          throw invalidParams('qrl_subscribe logs criteria cannot include blockHash')
+        }
+        // go-qrl enforces the range on live subscriptions: only
+        // (number, number) with from <= to, (number, latest), and
+        // (latest, latest) are accepted.
+        const from = parseSubscriptionBound(criteria.fromBlock, 'fromBlock')
+        const to = parseSubscriptionBound(criteria.toBlock, 'toBlock')
+        if (from.kind === 'latest' && to.kind === 'number') {
+          throw invalidParams('qrl_subscribe logs: invalid block range')
+        }
+        if (from.kind === 'number' && to.kind === 'number' && from.value > to.value) {
+          throw invalidParams('qrl_subscribe logs fromBlock cannot be greater than toBlock')
+        }
+        subscription = {
+          type: 'logs',
+          criteria,
+          fromBound: from.kind === 'number' ? from.value : undefined,
+          toBound: to.kind === 'number' ? to.value : undefined,
+        }
+        break
+      }
+      default:
+        throw invalidParams(`Unsupported qrl_subscribe type: ${String(params[0])}`)
+    }
+
+    // Announce only blocks mined AFTER this point.
+    if (this.notifiedBlock === undefined) {
+      this.notifiedBlock = this.chain.getBlockNumber()
+    }
+    const id = qrlQuantity(this.nextSubscriptionId++)
+    this.subscriptions.set(id, subscription)
+    return id
+  }
+
+  private async unsubscribe(params: unknown[]): Promise<boolean> {
+    expectParamCount('qrl_unsubscribe', params, 1)
+    if (typeof params[0] !== 'string') {
+      throw invalidParams('qrl_unsubscribe subscription id must be a string')
+    }
+    return this.subscriptions.delete(params[0])
+  }
+
+  private emit(subscription: string, result: unknown): void {
+    try {
+      this.onSubscriptionEvent?.({ subscription, result })
+    } catch {
+      // A faulty transport listener must never break request handling.
+    }
+  }
+
+  private emitPendingTransaction(
+    tx: txQrl.QRLDynamicFeeTransaction,
+    hash: string,
+    sender: qrl.QRLAddress,
+  ): void {
+    for (const [id, subscription] of this.subscriptions) {
+      if (subscription.type !== 'newPendingTransactions') {
+        continue
+      }
+      if (!subscription.fullObjects) {
+        this.emit(id, hash)
+        continue
+      }
+      const formatted = formatQRLTransaction(tx, undefined, undefined, sender) as unknown as Record<
+        string,
+        unknown
+      >
+      formatted.blockHash = null
+      formatted.blockNumber = null
+      formatted.transactionIndex = null
+      this.emit(id, formatted)
+    }
+  }
+
+  /**
+   * Post-request sweep: announces every block mined since the last sweep to
+   * newHeads and logs subscriptions. Runs inside the request queue, so
+   * announcements are ordered with request handling. A revert moving the
+   * head backwards just resets the cursor (no retro-notifications).
+   */
+  private async notifyNewBlocks(): Promise<void> {
+    if (this.subscriptions.size === 0) {
+      this.notifiedBlock = undefined
+      return
+    }
+    const latest = this.chain.getBlockNumber()
+    if (this.notifiedBlock === undefined || this.notifiedBlock > latest) {
+      this.notifiedBlock = latest
+      return
+    }
+
+    for (let number = this.notifiedBlock + 1n; number <= latest; number++) {
+      const block = this.chain.getBlockByNumber(number)
+      if (block === undefined) {
+        continue
+      }
+      for (const [id, subscription] of this.subscriptions) {
+        if (subscription.type === 'newHeads') {
+          // go-qrl notifies with the block HEADER (hash included), not the
+          // full block body.
+          this.emit(id, block.header.toJSON())
+        } else if (subscription.type === 'logs') {
+          if (subscription.fromBound !== undefined && number < subscription.fromBound) {
+            continue
+          }
+          if (subscription.toBound !== undefined && number > subscription.toBound) {
+            continue
+          }
+          for (const log of collectMatchingLogs(block, subscription.criteria)) {
+            this.emit(id, formatQRLLog(log))
+          }
+        }
+      }
+    }
+    this.notifiedBlock = latest
   }
 
   private async newFilter(params: unknown[]): Promise<string> {
@@ -909,6 +1169,7 @@ export class QRLLocalProvider {
       criteria,
       minimumBlock: resolveInstalledFilterMinimum(criteria.fromBlock),
       nextBlock,
+      deadline: this.filterDeadline(),
     })
   }
 
@@ -917,10 +1178,14 @@ export class QRLLocalProvider {
     if (typeof params[0] !== 'string') {
       throw invalidParams(`${method} filter id must be a string`)
     }
+    this.sweepExpiredFilters()
     const filter = this.filters.get(params[0])
     if (filter === undefined) {
       throw new QRLProviderError(-32000, 'QRL filter not found')
     }
+    // Polling counts as activity: refresh the inactivity deadline.
+    filter.deadline = this.filterDeadline()
+    this.scheduleFilterSweep()
     return filter
   }
 
@@ -996,7 +1261,10 @@ export class QRLLocalProvider {
     if (typeof params[0] !== 'string') {
       throw invalidParams('qrl_uninstallFilter filter id must be a string')
     }
-    return this.filters.delete(params[0])
+    this.sweepExpiredFilters()
+    const deleted = this.filters.delete(params[0])
+    this.scheduleFilterSweep()
+    return deleted
   }
 
   private async pendingTransactions(): Promise<unknown[]> {
@@ -1062,10 +1330,42 @@ export class QRLLocalProvider {
   }
 }
 
-type QRLInstalledFilter =
+// Polling filters expire after five minutes of inactivity (matching both
+// the ETH baseline and go-qrl); every filter carries a deadline refreshed
+// by the polling calls. Subscriptions never expire — their lifecycle is the
+// transport connection.
+export const QRL_FILTER_DEADLINE_MS = 5 * 60 * 1000
+
+type QRLInstalledFilter = (
   | { type: 'log'; criteria: QRLLogFilter; minimumBlock: bigint; nextBlock: bigint }
   | { type: 'block'; lastBlock: bigint }
   | { type: 'pendingTx'; reported: Set<string> }
+) & { deadline: number }
+
+type QRLSubscription =
+  | { type: 'newHeads' }
+  | { type: 'newPendingTransactions'; fullObjects: boolean }
+  | { type: 'logs'; criteria: QRLLogFilter; fromBound?: bigint; toBound?: bigint }
+
+// Live log subscriptions follow go-qrl's range rules
+// (qrl/filters/filter_system.go): the allowed combinations are
+// (number, number) with from <= to, (number, latest), and
+// (latest, latest); 'pending' and (latest, number) are invalid.
+// 'earliest' is the number 0.
+type QRLSubscriptionBound = { kind: 'latest' } | { kind: 'number'; value: bigint }
+
+function parseSubscriptionBound(value: unknown, name: string): QRLSubscriptionBound {
+  if (value === undefined || value === 'latest') {
+    return { kind: 'latest' }
+  }
+  if (value === 'earliest') {
+    return { kind: 'number', value: 0n }
+  }
+  if (value === 'pending') {
+    throw invalidParams(`qrl_subscribe logs ${name} cannot be 'pending'`)
+  }
+  return { kind: 'number', value: parseQuantity(value, `qrl_subscribe logs ${name}`) }
+}
 
 function serializeLogCriteria(criteria: QRLLogFilter): Record<string, unknown> {
   return {
@@ -1104,6 +1404,13 @@ function parseLogFilter(value: unknown): QRLLogFilter {
   }
 }
 
+// go-qrl criteria semantics (qrl/filters/api.go): an empty address list is
+// a wildcard, at most four topic positions, at most 1000 alternatives per
+// position, an empty alternative list is a wildcard for its position, and a
+// null among alternatives makes the whole position a wildcard.
+const MAX_LOG_TOPIC_POSITIONS = 4
+const MAX_LOG_TOPIC_ALTERNATIVES = 1000
+
 function parseLogFilterAddresses(value: unknown): string[] | undefined {
   if (value === undefined) {
     return undefined
@@ -1112,6 +1419,9 @@ function parseLogFilterAddresses(value: unknown): string[] | undefined {
     return [parseAddress(value).toString()]
   }
   if (Array.isArray(value)) {
+    if (value.length === 0) {
+      return undefined
+    }
     return value.map((entry) => parseAddress(entry).toString())
   }
   throw invalidParams('qrl_getLogs address must be a QRL address or an array of QRL addresses')
@@ -1124,6 +1434,9 @@ function parseLogFilterTopics(value: unknown): Array<Set<string> | null> | undef
   if (!Array.isArray(value)) {
     throw invalidParams('qrl_getLogs topics must be an array')
   }
+  if (value.length > MAX_LOG_TOPIC_POSITIONS) {
+    throw invalidParams(`qrl_getLogs allows at most ${MAX_LOG_TOPIC_POSITIONS} topic positions`)
+  }
   return value.map((entry, index) => {
     if (entry === null || entry === undefined) {
       return null
@@ -1132,14 +1445,15 @@ function parseLogFilterTopics(value: unknown): Array<Set<string> | null> | undef
       return new Set([bytesToHex(parseLogTopic(entry))])
     }
     if (Array.isArray(entry)) {
-      return new Set(
-        entry.map((topic) => {
-          if (topic === null || topic === undefined) {
-            throw invalidParams('qrl_getLogs topic alternatives cannot include null')
-          }
-          return bytesToHex(parseLogTopic(topic))
-        }),
-      )
+      if (entry.length > MAX_LOG_TOPIC_ALTERNATIVES) {
+        throw invalidParams(
+          `qrl_getLogs allows at most ${MAX_LOG_TOPIC_ALTERNATIVES} topic alternatives`,
+        )
+      }
+      if (entry.length === 0 || entry.some((topic) => topic === null || topic === undefined)) {
+        return null
+      }
+      return new Set(entry.map((topic) => bytesToHex(parseLogTopic(topic))))
     }
     throw invalidParams(`qrl_getLogs topic at index ${index} must be a topic or topic array`)
   })

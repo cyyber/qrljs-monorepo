@@ -8,6 +8,8 @@ export type QRLChainSnapshotId = bigint
 
 export interface QRLChainSnapshot {
   id: QRLChainSnapshotId
+  /** Chain height when the snapshot was taken. */
+  blockNumber: bigint
   stateManager: stateQrl.QRLStateManager
   pendingStateManager?: stateQrl.QRLStateManager
   latestBlockHash: Uint8Array
