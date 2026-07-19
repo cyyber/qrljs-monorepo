@@ -776,7 +776,10 @@ export class QRLLocalProvider {
    * executes the call against the latest state under the frame collector and
    * returns the root frame of the call tree.
    */
-  public async traceCallFrames(request: QRLProviderTransactionRequest): Promise<QRLTraceFrame> {
+  public async traceCallFrames(
+    request: QRLProviderTransactionRequest,
+    blockTag?: unknown,
+  ): Promise<QRLTraceFrame> {
     await this.ready
     if (request.to === undefined) {
       throw invalidParams('traceCallFrames requires a QRL to address')
@@ -789,13 +792,85 @@ export class QRLLocalProvider {
       input: parseOptionalData(request.data),
       value: parseOptionalQuantity(request.value, 0n, 'value'),
       gasLimit: 0n,
+      steps: [],
       children: [],
     }
     const collector = createFrameCollector(root)
-    const outcome = await this.executeTracedCall(request, collector.listener)
+    const stateManager = this.resolveStateManager(blockTag, true)
+    const outcome = await this.executeTracedCall(
+      request,
+      collector.listener,
+      stateManager,
+      blockTag === 'pending',
+    )
     root.returnValue = outcome.returnValue
+    root.gasLimit = outcome.gasLimit
     root.gasUsed = outcome.gasUsed
     root.errorMessage = outcome.failed ? (outcome.errorMessage ?? 'execution failed') : undefined
+    root.traceError = collector.lastError?.message
+    return root
+  }
+
+  /**
+   * Replays the upper-bound execution used by qrl_estimateGas. Unlike a plain
+   * call trace this supports contract creation and preserves pending/latest
+   * state plus next-block execution context.
+   */
+  public async traceEstimateGasFrames(
+    request: QRLProviderTransactionRequest,
+    blockTag?: unknown,
+  ): Promise<QRLTraceFrame> {
+    await this.ready
+    const stateManager = this.resolveStateManager(blockTag, true)
+    const sender = parseAddress(request.from)
+    const requestedGas = parseOptionalGasLimit(request)
+    const latest = this.chain.getLatestBlock()
+    const gasLimit = requestedGas ?? this.defaultContext.gasLimit ?? latest.header.gasLimit
+    const tx = await this.createTransaction(
+      { ...request, gas: gasLimit, gasLimit: undefined },
+      sender,
+      stateManager,
+    )
+    const root: QRLTraceFrame = {
+      kind: tx.to === undefined ? 'create' : 'call',
+      depth: 0,
+      target: tx.to,
+      from: sender,
+      input: tx.data,
+      value: tx.value,
+      gasLimit: tx.gasLimit,
+      code: tx.to === undefined ? new Uint8Array(tx.data) : undefined,
+      steps: [],
+      children: [],
+    }
+    const collector = createFrameCollector(root)
+    const tracedState = stateManager.shallowCopy()
+    await tracedState.checkpoint()
+    try {
+      const evm = new evmQrl.QRLEVM({
+        stateManager: tracedState,
+        traceListener: collector.listener,
+        allowUnlimitedContractSize: this.allowUnlimitedContractSize,
+      })
+      const result = await runQRLTx({
+        tx,
+        sender,
+        stateManager: tracedState,
+        evm,
+        context: this.nextExecutionContext(),
+        skipBalance: true,
+        skipNonce: true,
+      })
+      root.returnValue = result.returnValue
+      root.gasUsed = result.gasUsed
+      root.createdAddress = result.createdAddress
+      root.errorMessage = result.executionError?.message
+    } catch (error) {
+      root.errorMessage = error instanceof Error ? error.message : String(error)
+    } finally {
+      await tracedState.revert()
+    }
+    root.traceError = collector.lastError?.message
     return root
   }
 
@@ -815,6 +890,8 @@ export class QRLLocalProvider {
       input: indexed.tx.data,
       value: indexed.tx.value,
       gasLimit: indexed.tx.gasLimit,
+      code: indexed.tx.to === undefined ? new Uint8Array(indexed.tx.data) : undefined,
+      steps: [],
       children: [],
     }
     const collector = createFrameCollector(root)
@@ -822,6 +899,7 @@ export class QRLLocalProvider {
     root.returnValue = outcome.returnValue
     root.gasUsed = outcome.gasUsed
     root.errorMessage = outcome.failed ? (outcome.errorMessage ?? 'execution failed') : undefined
+    root.traceError = collector.lastError?.message
     return root
   }
 

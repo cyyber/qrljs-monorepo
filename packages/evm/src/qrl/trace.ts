@@ -34,12 +34,20 @@ export interface QRLTraceStep {
   opcode: number
   /** Depth of the executing frame (root frame is 0). */
   depth: number
+  /** Bytecode executed by this frame. Shared immutable execution input. */
+  code: Uint8Array
   /** Gas remaining before this opcode executes (base cost not yet charged). */
   gasLeft: bigint
   /** Lazy stack snapshot — copies only when called. */
   stack: () => QRLUint512[]
   /** Lazy memory snapshot — copies only when called. */
   memory: () => Uint8Array
+}
+
+export interface QRLTracePrecompile {
+  /** Depth of the precompile frame (root frame is 0). */
+  depth: number
+  address: qrl.QRLAddress
 }
 
 /**
@@ -53,4 +61,5 @@ export interface QRLTraceListener {
   enterFrame?(frame: QRLTraceFrameEnter): void
   exitFrame?(frame: QRLTraceFrameExit): void
   step?(step: QRLTraceStep): void
+  precompile?(frame: QRLTracePrecompile): void
 }

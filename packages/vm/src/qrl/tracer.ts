@@ -214,8 +214,16 @@ export interface QRLTraceFrame {
   returnValue?: Uint8Array
   gasUsed?: bigint
   errorMessage?: string
+  /** Collector failure, kept separate from the contract execution error. */
+  traceError?: string
+  /** Bytecode actually executed by this frame, including reverted creations. */
+  code?: Uint8Array
+  /** Address when this frame executed a native QRL precompile. */
+  precompile?: qrl.QRLAddress
   /** pc of the last step executed inside this frame (revert point on failure). */
   lastPc?: number
+  /** Opcode positions and child frames in execution order. */
+  steps: Array<{ pc: number } | QRLTraceFrame>
   children: QRLTraceFrame[]
 }
 
@@ -227,41 +235,83 @@ export interface QRLTraceFrame {
  */
 export function createFrameCollector(root: QRLTraceFrame) {
   const stack: QRLTraceFrame[] = [root]
+  let lastError: Error | undefined
 
   const listener: evmQrl.QRLTraceListener = {
     enterFrame: (frame) => {
-      const child: QRLTraceFrame = {
-        kind: frame.kind,
-        depth: frame.depth,
-        from: frame.from,
-        target: frame.target,
-        input: frame.input,
-        value: frame.value,
-        gasLimit: frame.gasLimit,
-        children: [],
+      try {
+        const child: QRLTraceFrame = {
+          kind: frame.kind,
+          depth: frame.depth,
+          from: frame.from,
+          target: frame.target,
+          input: frame.input,
+          value: frame.value,
+          gasLimit: frame.gasLimit,
+          code:
+            frame.kind === 'create' || frame.kind === 'create2'
+              ? new Uint8Array(frame.input)
+              : undefined,
+          steps: [],
+          children: [],
+        }
+        const parent = stack[stack.length - 1]
+        parent.children.push(child)
+        parent.steps.push(child)
+        stack.push(child)
+      } catch (error) {
+        lastError = asError(error)
       }
-      stack[stack.length - 1].children.push(child)
-      stack.push(child)
     },
     exitFrame: (frame) => {
-      const current = stack.pop()
-      if (current === undefined) {
-        return
+      try {
+        const current = stack.pop()
+        if (current === undefined) {
+          return
+        }
+        current.returnValue = frame.returnValue
+        current.gasUsed = frame.gasUsed
+        current.errorMessage = frame.exceptionError?.message
+        current.createdAddress = frame.createdAddress
+      } catch (error) {
+        lastError = asError(error)
       }
-      current.returnValue = frame.returnValue
-      current.gasUsed = frame.gasUsed
-      current.errorMessage = frame.exceptionError?.message
-      current.createdAddress = frame.createdAddress
     },
     step: (step) => {
-      const current = stack[stack.length - 1]
-      if (current !== undefined) {
-        current.lastPc = step.pc
+      try {
+        const current = stack[stack.length - 1]
+        if (current !== undefined) {
+          current.code ??= new Uint8Array(step.code)
+          current.lastPc = step.pc
+          current.steps.push({ pc: step.pc })
+        }
+      } catch (error) {
+        lastError = asError(error)
+      }
+    },
+    precompile: (frame) => {
+      try {
+        const current = stack[stack.length - 1]
+        if (current !== undefined && current.depth === frame.depth) {
+          current.precompile = frame.address
+        }
+      } catch (error) {
+        lastError = asError(error)
       }
     },
   }
 
-  return { listener, root }
+  return {
+    listener,
+    root,
+    get lastError(): Error | undefined {
+      return lastError
+    },
+  }
+}
+
+function asError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error))
 }
 
 function bytesToUnprefixedHex(bytes: Uint8Array): string {

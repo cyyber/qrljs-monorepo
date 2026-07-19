@@ -2,7 +2,11 @@ import { qrl as evmQrl } from '@theqrl/evm'
 import { qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
 
-import { createStructLogCollector } from '../../src/qrl/tracer.ts'
+import {
+  type QRLTraceFrame,
+  createFrameCollector,
+  createStructLogCollector,
+} from '../../src/qrl/tracer.ts'
 
 function address(byte: number): utilQrl.QRLAddress {
   return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
@@ -44,6 +48,7 @@ function runFeed(
         pc: event.pc!,
         opcode: 0x01,
         depth: event.depth!,
+        code: new Uint8Array([0x01]),
         gasLeft: event.gasLeft!,
         stack: () => {
           if (counters !== undefined) {
@@ -104,5 +109,42 @@ describe('structLog collector truncation', () => {
     assert.lengthOf(trace.structLogs, 2)
     assert.strictEqual(counters.stackReads, 2)
     assert.strictEqual(counters.memoryReads, 2)
+  })
+
+  it('records interleaved frame steps and exposes collector failures', () => {
+    const root: QRLTraceFrame = {
+      kind: 'call' as const,
+      depth: 0,
+      input: new Uint8Array(0),
+      value: 0n,
+      gasLimit: 100n,
+      steps: [] as Array<{ pc: number }>,
+      children: [],
+    }
+    const collector = createFrameCollector(root)
+    collector.listener.step!({
+      pc: 7,
+      opcode: 0x00,
+      depth: 0,
+      code: new Uint8Array([0x00]),
+      gasLeft: 100n,
+      stack: () => [],
+      memory: () => new Uint8Array(0),
+    })
+
+    assert.deepEqual(root.steps, [{ pc: 7 }])
+    assert.deepEqual([...root.code!], [0x00])
+
+    Object.freeze(root.steps)
+    collector.listener.step!({
+      pc: 8,
+      opcode: 0x00,
+      depth: 0,
+      code: new Uint8Array([0x00]),
+      gasLeft: 99n,
+      stack: () => [],
+      memory: () => new Uint8Array(0),
+    })
+    assert.isDefined(collector.lastError)
   })
 })

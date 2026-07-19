@@ -63,12 +63,17 @@ function recordingListener() {
 
 describe('QRL trace listener', () => {
   it('emits steps with pc, opcode, depth, and a lazy stack snapshot', async () => {
-    const steps: Array<{ pc: number; opcode: number; stackDepth: number }> = []
+    const steps: Array<{ pc: number; opcode: number; stackDepth: number; code: number[] }> = []
     const evm = new qrl.QRLEVM({
       stateManager: new stateQrl.QRLStateManager(),
       traceListener: {
         step: (step) =>
-          steps.push({ pc: step.pc, opcode: step.opcode, stackDepth: step.stack().length }),
+          steps.push({
+            pc: step.pc,
+            opcode: step.opcode,
+            stackDepth: step.stack().length,
+            code: [...step.code],
+          }),
       },
     })
 
@@ -80,12 +85,12 @@ describe('QRL trace listener', () => {
 
     assert.isUndefined(result.exceptionError)
     assert.deepEqual(
-      steps.map((step) => [step.pc, step.opcode, step.stackDepth]),
+      steps.map((step) => [step.pc, step.opcode, step.stackDepth, step.code]),
       [
-        [0, 0x60, 0],
-        [2, 0x5f, 1],
-        [3, 0x52, 2],
-        [4, 0x00, 0],
+        [0, 0x60, 0, [0x60, 0x2a, 0x5f, 0x52, 0x00]],
+        [2, 0x5f, 1, [0x60, 0x2a, 0x5f, 0x52, 0x00]],
+        [3, 0x52, 2, [0x60, 0x2a, 0x5f, 0x52, 0x00]],
+        [4, 0x00, 0, [0x60, 0x2a, 0x5f, 0x52, 0x00]],
       ],
     )
   })

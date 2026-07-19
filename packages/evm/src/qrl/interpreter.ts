@@ -116,6 +116,7 @@ export class QRLInterpreter {
               pc: opcodePc,
               opcode,
               depth: message.depth,
+              code,
               gasLeft: message.gasLimit - gasUsed,
               stack: () => stack.values(),
               memory: () => memory.getCopy(0, memory.length()),
@@ -1020,6 +1021,16 @@ export class QRLInterpreter {
       }
 
       if (isQRLPrecompile(options.target)) {
+        if (this.traceListener?.precompile !== undefined) {
+          try {
+            this.traceListener.precompile({
+              depth: options.message.depth + 1,
+              address: options.target,
+            })
+          } catch {
+            // Tracing must never affect execution.
+          }
+        }
         const result = runQRLPrecompile(
           options.target,
           options.input,
