@@ -691,6 +691,27 @@ describe('QRLLocalProvider', () => {
     })
   })
 
+  it.each(['qrl_sendTransaction', 'qrl_call', 'qrl_estimateGas'])(
+    'rejects non-canonical transaction quantities for %s',
+    async (method) => {
+      const sender = address(1)
+      const receiver = address(2)
+      const provider = new qrl.QRLLocalProvider({
+        accounts: [{ address: sender, balance: 1000n }],
+        defaultContext: { chainId: 1n, gasLimit: 100000n, noBaseFee: true },
+      })
+
+      for (const value of [1, 1n, '1', '0x01']) {
+        await expect(
+          provider.request({
+            method,
+            params: [{ from: sender.toString(), to: receiver.toString(), value }],
+          }),
+        ).rejects.toMatchObject({ code: -32602 })
+      }
+    },
+  )
+
   it('rejects invalid methods and params', async () => {
     const sender = address(1)
     const provider = new qrl.QRLLocalProvider({

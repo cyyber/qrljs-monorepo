@@ -25,7 +25,7 @@ function transferRequest(sender: utilQrl.QRLAddress, nonce?: number) {
     gas: '0x5208',
     maxFeePerGas: '0x0',
     maxPriorityFeePerGas: '0x0',
-    ...(nonce === undefined ? {} : { nonce }),
+    ...(nonce === undefined ? {} : { nonce: '0x' + nonce.toString(16) }),
   }
 }
 

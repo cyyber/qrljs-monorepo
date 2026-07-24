@@ -1617,11 +1617,32 @@ function matchesLogFilter(log: blockQrl.QRLLog, filter: QRLLogFilter): boolean {
   })
 }
 
+const RPC_TRANSACTION_QUANTITY_FIELDS = [
+  'nonce',
+  'gas',
+  'gasLimit',
+  'gasPrice',
+  'maxFeePerGas',
+  'maxPriorityFeePerGas',
+  'value',
+  'chainId',
+] as const
+
 function parseTransactionRequest(value: unknown): QRLProviderTransactionRequest {
   if (!isRecord(value) || typeof value.from !== 'string') {
     throw invalidParams('QRL transaction request requires a from address')
   }
+  for (const field of RPC_TRANSACTION_QUANTITY_FIELDS) {
+    const quantity = value[field]
+    if (quantity !== undefined && !isRpcQuantity(quantity)) {
+      throw invalidParams(`QRL ${field} must be a canonical 0x quantity`)
+    }
+  }
   return value as unknown as QRLProviderTransactionRequest
+}
+
+function isRpcQuantity(value: unknown): value is string {
+  return typeof value === 'string' && /^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$/.test(value)
 }
 
 function parseAddress(value: unknown): qrl.QRLAddress {
