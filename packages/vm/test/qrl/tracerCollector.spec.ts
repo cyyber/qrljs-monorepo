@@ -5,7 +5,7 @@ import { assert, describe, it } from 'vitest'
 import {
   type QRLTraceFrame,
   createFrameCollector,
-  createStructLogCollector,
+  createRawStructLogCollector,
 } from '../../src/qrl/tracer.ts'
 
 function address(byte: number): utilQrl.QRLAddress {
@@ -41,7 +41,7 @@ function runFeed(
   config: { limit?: number; enableMemory?: boolean; disableStack?: boolean },
   counters?: { stackReads: number; memoryReads: number },
 ) {
-  const collector = createStructLogCollector(config)
+  const collector = createRawStructLogCollector(config)
   for (const event of FEED) {
     if (event.kind === 'step') {
       collector.listener.step!({
@@ -80,22 +80,44 @@ function runFeed(
       })
     }
   }
-  return collector.finish(
-    { gasUsed: ROOT_GAS.gasUsed, returnValue: new Uint8Array(0), failed: false },
-    ROOT_GAS,
-  )
+  return collector.finish(ROOT_GAS)
 }
 
 describe('structLog collector truncation', () => {
+  it('exposes unformatted execution data for external tooling', () => {
+    const collector = createRawStructLogCollector({ enableMemory: true, limit: 1 })
+    collector.listener.step!({
+      pc: 7,
+      opcode: 0x01,
+      depth: 0,
+      code: new Uint8Array([0x01]),
+      gasLeft: 100n,
+      stack: () => [evmQrl.QRLUint512.fromBigInt(42n)],
+      memory: () => new Uint8Array([1, 2]),
+    })
+
+    assert.deepEqual(collector.finish({ gasLimit: 100n, gasUsed: 3n }), [
+      {
+        pc: 7,
+        opcode: 0x01,
+        depth: 0,
+        gasLeft: 100n,
+        gasCost: 3n,
+        stack: [42n],
+        memory: new Uint8Array([1, 2]),
+      },
+    ])
+  })
+
   it('keeps nested-frame gas costs identical to the full trace for every limit', () => {
     const full = runFeed({ disableStack: true })
-    const fullCosts = full.structLogs.map((log) => log.gasCost)
+    const fullCosts = full.map((log) => log.gasCost)
 
     for (let limit = 1; limit <= FEED.filter((e) => e.kind === 'step').length; limit++) {
       const limited = runFeed({ disableStack: true, limit })
-      assert.lengthOf(limited.structLogs, Math.min(limit, fullCosts.length))
+      assert.lengthOf(limited, Math.min(limit, fullCosts.length))
       assert.deepEqual(
-        limited.structLogs.map((log) => log.gasCost),
+        limited.map((log) => log.gasCost),
         fullCosts.slice(0, limit),
         `costs diverged for limit ${limit}`,
       )
@@ -106,7 +128,7 @@ describe('structLog collector truncation', () => {
     const counters = { stackReads: 0, memoryReads: 0 }
     const trace = runFeed({ enableMemory: true, limit: 2 }, counters)
 
-    assert.lengthOf(trace.structLogs, 2)
+    assert.lengthOf(trace, 2)
     assert.strictEqual(counters.stackReads, 2)
     assert.strictEqual(counters.memoryReads, 2)
   })

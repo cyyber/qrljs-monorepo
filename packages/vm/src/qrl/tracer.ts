@@ -1,27 +1,6 @@
 import type { qrl as evmQrl } from '@theqrl/evm'
 import type { qrl } from '@theqrl/util'
 
-import { qrlOpcodeName } from './opcodeNames.ts'
-
-/** go-qrl-compatible structLogs entry. Stack values are 512-bit hex words. */
-export interface QRLStructLog {
-  pc: number
-  op: string
-  gas: number
-  gasCost: number
-  depth: number
-  stack?: string[]
-  /** 64-byte hex words (go-qrl chunking), present when memory is enabled. */
-  memory?: string[]
-}
-
-export interface QRLStructLogTrace {
-  gas: number
-  failed: boolean
-  returnValue: string
-  structLogs: QRLStructLog[]
-}
-
 export interface QRLTraceConfig {
   disableStack?: boolean
   enableMemory?: boolean
@@ -30,14 +9,17 @@ export interface QRLTraceConfig {
   limit?: number
 }
 
-interface RawStep {
+export interface QRLRawStructLog {
   pc: number
   opcode: number
   depth: number
   gasLeft: bigint
-  stack?: string[]
-  memory?: string[]
+  gasCost: bigint
+  stack?: bigint[]
+  memory?: Uint8Array
 }
+
+interface CollectedStep extends Omit<QRLRawStructLog, 'gasCost'> {}
 
 interface OpenFrame {
   gasLimit?: bigint
@@ -47,14 +29,13 @@ interface OpenFrame {
 }
 
 /**
- * Collects go-qrl-shaped structLogs from the interpreter step and frame
- * hooks. `depth` is 1-based like go-qrl's tracer output. `gasCost` is
- * derived by differencing the gas remaining of consecutive steps within the
- * same frame; the frame's FINAL step gets its exact cost from the frame's
- * gas accounting (gas left before the op minus the frame's leftover gas).
+ * Collects raw execution steps from the interpreter step and frame hooks.
+ * `gasCost` is derived by differencing the gas remaining of consecutive steps
+ * within the same frame; the frame's final step gets its exact cost from the
+ * frame's gas accounting.
  */
-export function createStructLogCollector(config: QRLTraceConfig = {}) {
-  const steps: RawStep[] = []
+export function createRawStructLogCollector(config: QRLTraceConfig = {}) {
+  const steps: CollectedStep[] = []
   const includeStack = config.disableStack !== true
   const includeMemory = config.enableMemory === true
   // Exact cost of each frame's final step, keyed by step index.
@@ -94,10 +75,8 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
         opcode: step.opcode,
         depth: step.depth,
         gasLeft: step.gasLeft,
-        stack: includeStack
-          ? step.stack().map((value) => `0x${value.toBigInt().toString(16)}`)
-          : undefined,
-        memory: includeMemory ? memoryWords(step.memory()) : undefined,
+        stack: includeStack ? step.stack().map((value) => value.toBigInt()) : undefined,
+        memory: includeMemory ? step.memory() : undefined,
       })
     },
     enterFrame: (frame) => {
@@ -117,14 +96,7 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
     },
   }
 
-  function finish(
-    result: {
-      gasUsed: bigint
-      returnValue: Uint8Array
-      failed: boolean
-    },
-    rootExecutionGas?: { gasLimit: bigint; gasUsed: bigint },
-  ): QRLStructLogTrace {
+  function finish(rootExecutionGas?: { gasLimit: bigint; gasUsed: bigint }): QRLRawStructLog[] {
     const root = frameStack[0]
     if (
       root?.lastStepIndex !== undefined &&
@@ -136,11 +108,11 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
       finalStepCost.set(root.lastStepIndex, steps[root.lastStepIndex].gasLeft - leftover)
     }
 
-    const structLogs: QRLStructLog[] = steps.map((step, index) => {
-      let gasCost = 0
+    return steps.map((step, index) => {
+      let gasCost = 0n
       const exact = finalStepCost.get(index)
       if (exact !== undefined) {
-        gasCost = Number(exact)
+        gasCost = exact
       } else {
         let resolved = false
         for (let next = index + 1; next < steps.length; next++) {
@@ -149,7 +121,7 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
             break
           }
           if (steps[next].depth === step.depth) {
-            gasCost = Number(step.gasLeft - steps[next].gasLeft)
+            gasCost = step.gasLeft - steps[next].gasLeft
             resolved = true
             break
           }
@@ -159,46 +131,19 @@ export function createStructLogCollector(config: QRLTraceConfig = {}) {
           // first gas-left restores the exact difference.
           const nextGas = postLimitNextGas.get(step.depth)
           if (nextGas !== undefined) {
-            gasCost = Number(step.gasLeft - nextGas)
+            gasCost = step.gasLeft - nextGas
           }
         }
       }
 
-      const entry: QRLStructLog = {
-        pc: step.pc,
-        op: qrlOpcodeName(step.opcode),
-        gas: Number(step.gasLeft),
+      return {
+        ...step,
         gasCost,
-        // go-qrl's public tracer output is 1-based.
-        depth: step.depth + 1,
       }
-      if (step.stack !== undefined) {
-        entry.stack = step.stack
-      }
-      if (step.memory !== undefined) {
-        entry.memory = step.memory
-      }
-      return entry
     })
-
-    return {
-      gas: Number(result.gasUsed),
-      failed: result.failed,
-      returnValue: bytesToUnprefixedHex(result.returnValue),
-      structLogs,
-    }
   }
 
   return { listener, finish }
-}
-
-function memoryWords(memory: Uint8Array): string[] {
-  // go-qrl serializes memory in 64-byte chunks (the QRL VM word size).
-  const words: string[] = []
-  for (let offset = 0; offset < memory.length; offset += 64) {
-    words.push(bytesToUnprefixedHex(memory.slice(offset, offset + 64)).padEnd(128, '0'))
-  }
-  return words
 }
 
 /** One node of the call tree produced by the frame collector. */
@@ -312,12 +257,4 @@ export function createFrameCollector(root: QRLTraceFrame) {
 
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error))
-}
-
-function bytesToUnprefixedHex(bytes: Uint8Array): string {
-  let hex = ''
-  for (const byte of bytes) {
-    hex += byte.toString(16).padStart(2, '0')
-  }
-  return hex
 }

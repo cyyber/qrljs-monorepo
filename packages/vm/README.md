@@ -1,6 +1,6 @@
 # QRL VM
 
-Local in-memory QRL VM/provider layer built on QRL block, transaction, state-manager, and EVM packages.
+QRL virtual machine execution, receipt, and tracing primitives built on the QRL transaction, state-manager, and EVM packages.
 
 ## Usage
 

@@ -1,11 +1,7 @@
 import { qrl as stateQrl } from '@theqrl/statemanager'
 import type { qrl } from '@theqrl/util'
 
-import {
-  type QRLConsoleLogListener,
-  QRLInterpreter,
-  type QRLWarmStorageAccess,
-} from './interpreter.ts'
+import { QRLInterpreter, type QRLWarmStorageAccess } from './interpreter.ts'
 import { type QRLExecutionContext, QRLMessage, defaultQRLExecutionContext } from './message.ts'
 import { type QRLExecutionResult } from './result.ts'
 import type { QRLTraceListener } from './trace.ts'
@@ -13,7 +9,6 @@ import type { QRLTraceListener } from './trace.ts'
 export interface QRLEVMOptions {
   stateManager?: stateQrl.QRLStateManager
   context?: Partial<QRLExecutionContext>
-  consoleLogListener?: QRLConsoleLogListener
   /** Skip the deployed-code size limit (local testing only). */
   allowUnlimitedContractSize?: boolean
   /** Execution observer for tracing; see `QRLTraceListener`. */
@@ -53,7 +48,6 @@ export interface QRLRunCallOptions {
 export class QRLEVM {
   public readonly stateManager: stateQrl.QRLStateManager
   private readonly baseContext: QRLExecutionContext
-  private readonly consoleLogListener?: QRLConsoleLogListener
   public readonly allowUnlimitedContractSize?: boolean
   private readonly traceListener?: QRLTraceListener
 
@@ -63,7 +57,6 @@ export class QRLEVM {
       ...defaultQRLExecutionContext(),
       ...options.context,
     }
-    this.consoleLogListener = options.consoleLogListener
     this.allowUnlimitedContractSize = options.allowUnlimitedContractSize
     this.traceListener = options.traceListener
   }
@@ -112,7 +105,6 @@ export class QRLEVM {
       context,
       warmedAccounts: options.warmedAccounts,
       warmedStorage: options.warmedStorage,
-      consoleLogListener: this.consoleLogListener,
       allowUnlimitedContractSize: this.allowUnlimitedContractSize,
       traceListener: this.traceListener,
     })

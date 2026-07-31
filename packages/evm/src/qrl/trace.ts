@@ -54,8 +54,7 @@ export interface QRLTracePrecompile {
  * Execution observer for tracing. All callbacks are optional and MUST never
  * affect execution: the interpreter swallows listener errors, attaches no
  * listener-dependent behavior, and keeps gas accounting identical whether a
- * listener is present or not. Independent of `consoleLogListener`; both can
- * be attached at the same time.
+ * listener is present or not.
  */
 export interface QRLTraceListener {
   enterFrame?(frame: QRLTraceFrameEnter): void

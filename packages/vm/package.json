@@ -1,8 +1,8 @@
 {
   "name": "@theqrl/vm",
   "version": "10.1.2",
-  "description": "QRL local VM, provider formatting, block execution, and chain snapshots",
-  "keywords": ["qrl", "vm", "local-chain"],
+  "description": "QRL virtual machine execution, receipts, and tracing primitives",
+  "keywords": ["qrl", "vm"],
   "homepage": "https://github.com/adamtka42/qrljs-monorepo/tree/qrl-adaptation/packages/vm#readme",
   "bugs": {
     "url": "https://github.com/adamtka42/qrljs-monorepo/issues"

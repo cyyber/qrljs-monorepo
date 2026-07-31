@@ -259,9 +259,9 @@ describe('QRL trace listener', () => {
     assert.isAtLeast(erroredExits, 1)
   })
 
-  it('works alongside the console log listener', async () => {
-    const CONSOLE = utilQrl.QRL_CONSOLE_LOG_ADDRESS
-    // STATICCALL(gas, CONSOLE, args=[0..64), ret=[]); STOP
+  it('observes calls to empty accounts without changing their execution', async () => {
+    const target = address(23)
+    // STATICCALL(gas, target, args=[0..64), ret=[]); STOP
     const code = new Uint8Array([
       0x60,
       0x2a,
@@ -272,25 +272,22 @@ describe('QRL trace listener', () => {
       0x60,
       0x40,
       0x5f,
-      ...pushAddress(CONSOLE),
+      ...pushAddress(target),
       0x61,
       0x10,
       0x00,
       0xfa,
       0x00,
     ])
-    const logs: Uint8Array[] = []
     const { frames, listener } = recordingListener()
     const evm = new qrl.QRLEVM({
       stateManager: new stateQrl.QRLStateManager(),
-      consoleLogListener: (input) => logs.push(input),
       traceListener: listener,
     })
 
     const result = await evm.runCode({ to: address(12), code })
 
     assert.isUndefined(result.exceptionError)
-    assert.strictEqual(logs.length, 1)
     assert.deepInclude(frames[0], { type: 'enter', kind: 'staticcall', depth: 1 })
   })
 })

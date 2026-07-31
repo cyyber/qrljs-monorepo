@@ -6,7 +6,7 @@ upstream monorepo.
 The active package surface is limited to the QRL local execution path and the small
 generic helpers it still uses: RLP encoding, utility functions, local trie root
 support, QRL transactions, blocks, state management, EVM-like execution, and the
-local VM/provider layer.
+virtual machine execution layer.
 
 Upstream packages that are not part of the QRL local execution path have
 been removed from the workspace. Package names and internal imports use the QRL `@theqrl/*` scope.
@@ -22,7 +22,7 @@ been removed from the workspace. Package names and internal imports use the QRL 
 | [`@theqrl/statemanager`](./packages/statemanager) | In-memory QRL account, storage, and genesis state manager. |
 | [`@theqrl/tx`](./packages/tx) | QRL transaction construction, serialization, and signing helpers. |
 | [`@theqrl/util`](./packages/util) | Generic byte helpers and QRL address utilities. |
-| [`@theqrl/vm`](./packages/vm) | QRL local VM, provider formatting, block execution, and chain snapshots. |
+| [`@theqrl/vm`](./packages/vm) | QRL virtual machine execution, receipts, and tracing primitives. |
 
 ## Getting Started
 
