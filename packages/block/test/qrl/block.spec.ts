@@ -188,6 +188,97 @@ describe('QRLBlock', () => {
     assert.strictEqual(qrl.QRLBlock.fromRaw([header, [], []]).size(), 737)
   })
 
+  it('checks the transactions and the withdrawals against the header', async () => {
+    const { transactions, withdrawals } = goBlock()
+    const transactionsRoot = await qrl.genQRLTransactionsRoot(transactions)
+    const withdrawalsRoot = await qrl.genQRLWithdrawalsRoot(withdrawals)
+    const other = new Uint8Array(64).fill(9)
+    const refusal = async (data: qrl.QRLBlockData): Promise<string> => {
+      try {
+        await new qrl.QRLBlock(data).validateData()
+      } catch (error) {
+        assert.instanceOf(error, qrl.QRLBlockValidationError)
+        return (error as qrl.QRLBlockValidationError).code
+      }
+      return ''
+    }
+    const header = { transactionsRoot, withdrawalsRoot }
+    const body = { transactions: [...transactions], withdrawals: [...withdrawals] }
+
+    assert.strictEqual(await refusal({ header, ...body }), '')
+    assert.strictEqual(await refusal({}), '')
+    assert.strictEqual(
+      await refusal({ header: { ...header, transactionsRoot: other }, ...body }),
+      'TRANSACTIONS_ROOT_MISMATCH',
+    )
+    assert.strictEqual(
+      await refusal({ header, ...body, transactions: [...transactions].reverse() }),
+      'TRANSACTIONS_ROOT_MISMATCH',
+    )
+    assert.strictEqual(
+      await refusal({ header, ...body, transactions: transactions.slice(0, 1) }),
+      'TRANSACTIONS_ROOT_MISMATCH',
+    )
+    assert.strictEqual(
+      await refusal({ header: { ...header, withdrawalsRoot: other }, ...body }),
+      'WITHDRAWALS_ROOT_MISMATCH',
+    )
+    assert.strictEqual(
+      await refusal({ header, ...body, withdrawals: [] }),
+      'WITHDRAWALS_ROOT_MISMATCH',
+    )
+    // go-qrl looks at the transactions first.
+    assert.strictEqual(
+      await refusal({ header: { transactionsRoot: other, withdrawalsRoot: other }, ...body }),
+      'TRANSACTIONS_ROOT_MISMATCH',
+    )
+  })
+
+  it('refuses a block above the largest size of go-qrl', async () => {
+    // go-qrl's params.MaxBlockSize, of the RLP of a block.
+    assert.strictEqual(qrl.QRL_MAX_BLOCK_SIZE, 7864320)
+
+    const sized = (dataLength: number): qrl.QRLBlock =>
+      new qrl.QRLBlock({
+        transactions: [
+          new txQrl.QRLDynamicFeeTransaction({
+            chainId: 1n,
+            nonce: 0n,
+            gasTipCap: 0n,
+            gasFeeCap: 0n,
+            gasLimit: 100n,
+            to: address(1),
+            data: new Uint8Array(dataLength),
+          }),
+        ],
+      })
+    const refusal = async (block: qrl.QRLBlock): Promise<string> => {
+      try {
+        await block.validateData()
+      } catch (error) {
+        return (error as qrl.QRLBlockValidationError).code
+      }
+      return ''
+    }
+    const dataLength = 2 * qrl.QRL_MAX_BLOCK_SIZE - sized(qrl.QRL_MAX_BLOCK_SIZE).size()
+    const largest = sized(dataLength)
+
+    assert.strictEqual(largest.size(), qrl.QRL_MAX_BLOCK_SIZE)
+    // Of the largest size, it is refused for the root its header has not.
+    assert.strictEqual(await refusal(largest), 'TRANSACTIONS_ROOT_MISMATCH')
+    assert.strictEqual(
+      await refusal(
+        new qrl.QRLBlock({
+          header: { transactionsRoot: await qrl.genQRLTransactionsRoot(largest.transactions) },
+          transactions: [...largest.transactions],
+        }),
+      ),
+      '',
+    )
+    assert.strictEqual(sized(dataLength + 1).size(), qrl.QRL_MAX_BLOCK_SIZE + 1)
+    assert.strictEqual(await refusal(sized(dataLength + 1)), 'BLOCK_OVERSIZED')
+  })
+
   it('derives QRL transaction and consensus receipt trie roots', async () => {
     const log = new qrl.QRLLog({
       address: address(6),

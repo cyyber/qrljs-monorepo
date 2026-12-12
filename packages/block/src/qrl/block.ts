@@ -1,9 +1,12 @@
 import { RLP } from '@theqrl/rlp'
 import { qrl as txQrl } from '@theqrl/tx'
+import { equalsBytes } from '@theqrl/util'
 
 import { createQRLReceiptsBloom } from './bloom.ts'
-import { qrlBlockError } from './errors.ts'
+import { QRL_MAX_BLOCK_SIZE } from './constants.ts'
+import { qrlBlockError, qrlBlockValidationError } from './errors.ts'
 import { QRLBlockHeader, type QRLBlockHeaderData, type QRLBlockHeaderJSON } from './header.ts'
+import { genQRLTransactionsRoot, genQRLWithdrawalsRoot } from './roots.ts'
 import { hex } from './utils.ts'
 import { QRLWithdrawal, type QRLWithdrawalJSON } from './withdrawal.ts'
 
@@ -64,6 +67,31 @@ export class QRLBlock {
   /** The size of the block as go-qrl counts it: the length of its RLP. */
   public size(): number {
     return this.serialize().length
+  }
+
+  /**
+   * Checks the transactions and the withdrawals of the block against its
+   * header, as go-qrl does and in its order: the size of the block, the root
+   * of its transactions, the root of its withdrawals.
+   */
+  public async validateData(): Promise<void> {
+    if (this.size() > QRL_MAX_BLOCK_SIZE) {
+      throw qrlBlockValidationError('BLOCK_OVERSIZED', 'QRL block is above the largest size')
+    }
+    const transactionsRoot = await genQRLTransactionsRoot(this.transactions)
+    if (!equalsBytes(transactionsRoot, this.header.transactionsRoot)) {
+      throw qrlBlockValidationError(
+        'TRANSACTIONS_ROOT_MISMATCH',
+        'QRL block transactions do not have the root in its header',
+      )
+    }
+    const withdrawalsRoot = await genQRLWithdrawalsRoot(this.withdrawals)
+    if (!equalsBytes(withdrawalsRoot, this.header.withdrawalsRoot)) {
+      throw qrlBlockValidationError(
+        'WITHDRAWALS_ROOT_MISMATCH',
+        'QRL block withdrawals do not have the root in its header',
+      )
+    }
   }
 
   /** Reads a block from its decoded RLP, taking what go-qrl takes. */
