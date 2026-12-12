@@ -40,6 +40,27 @@ describe('QRLBlock', () => {
     assert.strictEqual(block.receipts.length, 0)
     assert.strictEqual(block.hash().length, 64)
     assert.strictEqual(block.toJSON().transactions.length, 0)
+    assert.strictEqual(block.withdrawals.length, 0)
+    assert.deepEqual(block.toJSON().withdrawals, [])
+  })
+
+  it('contains the withdrawals of the block', () => {
+    const withdrawal = new qrl.QRLWithdrawal({
+      index: 5n,
+      validatorIndex: 6n,
+      address: address(7),
+      amount: 8n,
+    })
+    const withdrawals = [withdrawal]
+    const block = new qrl.QRLBlock({ withdrawals })
+    withdrawals.length = 0
+
+    assert.strictEqual(block.withdrawals.length, 1)
+    assert.strictEqual(block.withdrawals[0], withdrawal)
+    assert.isTrue(Object.isFrozen(block.withdrawals))
+    assert.deepEqual(block.toJSON().withdrawals, [
+      { index: '0x5', validatorIndex: '0x6', address: address(7).toString(), amount: '0x8' },
+    ])
   })
 
   it('contains QRL transactions and receipts', () => {

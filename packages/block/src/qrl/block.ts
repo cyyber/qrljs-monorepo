@@ -6,10 +6,12 @@ import { hex } from './utils.ts'
 
 import type { QRLReceipt, QRLReceiptJSON } from './receipt.ts'
 import type { QRLJSONHex } from './utils.ts'
+import type { QRLWithdrawal, QRLWithdrawalJSON } from './withdrawal.ts'
 
 export interface QRLBlockData {
   header?: QRLBlockHeader | QRLBlockHeaderData
   transactions?: txQrl.QRLDynamicFeeTransaction[]
+  withdrawals?: QRLWithdrawal[]
   receipts?: QRLReceipt[]
 }
 
@@ -17,16 +19,19 @@ export interface QRLBlockJSON {
   hash: QRLJSONHex
   header: QRLBlockHeaderJSON
   transactions: ReturnType<txQrl.QRLDynamicFeeTransaction['toJSON']>[]
+  withdrawals: QRLWithdrawalJSON[]
   receipts: QRLReceiptJSON[]
 }
 
 export class QRLBlock {
   public readonly header: QRLBlockHeader
   public readonly transactions: readonly txQrl.QRLDynamicFeeTransaction[]
+  public readonly withdrawals: readonly QRLWithdrawal[]
   public readonly receipts: readonly QRLReceipt[]
 
   public constructor(data: QRLBlockData = {}) {
     this.transactions = Object.freeze([...(data.transactions ?? [])])
+    this.withdrawals = Object.freeze([...(data.withdrawals ?? [])])
     this.receipts = Object.freeze([...(data.receipts ?? [])])
     this.header = normalizeHeader(data.header, this.receipts)
 
@@ -42,6 +47,7 @@ export class QRLBlock {
       hash: hex(this.hash()),
       header: this.header.toJSON(),
       transactions: this.transactions.map((tx) => tx.toJSON()),
+      withdrawals: this.withdrawals.map((withdrawal) => withdrawal.toJSON()),
       receipts: this.receipts.map((receipt) => receipt.toJSON()),
     }
   }

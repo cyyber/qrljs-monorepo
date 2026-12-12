@@ -6,6 +6,7 @@ import { concatBytes } from '@theqrl/util'
 import { type QRLLog } from './log.ts'
 import { type QRLReceipt } from './receipt.ts'
 import { bigintToRLP, qrlEmptyRootHash } from './utils.ts'
+import { type QRLWithdrawal } from './withdrawal.ts'
 
 import type { Input } from '@theqrl/rlp'
 
@@ -17,6 +18,12 @@ export async function genQRLTransactionsRoot(
 
 export async function genQRLReceiptsRoot(receipts: readonly QRLReceipt[]): Promise<Uint8Array> {
   return genQRLTrieRoot(receipts.map(encodeQRLReceiptForRoot))
+}
+
+export async function genQRLWithdrawalsRoot(
+  withdrawals: readonly QRLWithdrawal[],
+): Promise<Uint8Array> {
+  return genQRLTrieRoot(withdrawals.map((withdrawal) => withdrawal.serialize()))
 }
 
 async function genQRLTrieRoot(values: readonly Uint8Array[]): Promise<Uint8Array> {
