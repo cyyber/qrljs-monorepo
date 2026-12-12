@@ -118,6 +118,12 @@ describe('runQRLTx', () => {
     assert.strictEqual(await refusal(contract, {}), 'NONCE_TOO_LOW')
     assert.strictEqual(await refusal(contract, { nonce: 6n }), 'NONCE_TOO_HIGH')
     assert.strictEqual(await refusal(contract, { nonce: 5n }), 'SENDER_NOT_EOA')
+    // An account at the last nonce there is has none to go to.
+    const lastNonce = 2n ** 64n - 1n
+    await stateManager.setNonce(contract, lastNonce)
+    assert.strictEqual(await refusal(contract, { nonce: lastNonce }), 'NONCE_MAX')
+    assert.strictEqual(await refusal(contract, { nonce: 4n }), 'NONCE_TOO_LOW')
+    await stateManager.setNonce(contract, 5n)
     // Of the fees it is a fee cap and then a tip of more than 256 bits first.
     const bits256 = 2n ** 256n - 1n
     assert.strictEqual(

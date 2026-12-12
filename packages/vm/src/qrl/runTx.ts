@@ -21,6 +21,7 @@ export interface QRLRunTxOptions {
 }
 
 const QRL_MAX_FEE_PER_GAS = (1n << 256n) - 1n
+const QRL_MAX_NONCE = (1n << 64n) - 1n
 
 export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult> {
   const { tx, stateManager } = options
@@ -263,6 +264,10 @@ async function validateNonce(
   }
   if (stateNonce > txNonce) {
     throw qrlRunTxError('NONCE_TOO_LOW', 'QRL transaction nonce is lower than state nonce')
+  }
+  // A nonce is of 64 bits: there is none after the last for the account to go to.
+  if (stateNonce === QRL_MAX_NONCE) {
+    throw qrlRunTxError('NONCE_MAX', 'QRL account nonce is at its maximum')
   }
 }
 
