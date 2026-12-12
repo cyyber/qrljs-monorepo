@@ -68,13 +68,30 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
   const warmedStorage = qrlTxWarmedStorage(tx)
 
   await stateManager.subBalance(sender, tx.gasLimit * effectiveGasPrice)
-  await stateManager.incrementNonce(sender)
+  // A nonce is of 64 bits. The checks above keep an account from going past
+  // the last one. Where they are skipped, go-qrl starts the account of a call
+  // over at 0 and fails a creation, which is left without a nonce to go to.
+  const nonceAtMax = (await stateManager.getNonce(sender)) === QRL_MAX_NONCE
+  if (!nonceAtMax) {
+    await stateManager.incrementNonce(sender)
+  } else if (!tx.isContractCreation()) {
+    await stateManager.setNonce(sender, 0n)
+  }
 
   await stateManager.checkpoint()
   try {
     let execution: evmQrl.QRLExecutionResult
 
-    if (tx.isContractCreation() && (await isContract(stateManager, createdAddress!))) {
+    if (tx.isContractCreation() && nonceAtMax) {
+      // Nothing was run: the gas of the creation is all left.
+      execution = {
+        returnValue: new Uint8Array(0),
+        gasUsed: 0n,
+        gasRemaining: executionGasLimit,
+        gasRefund: 0n,
+        exceptionError: new evmQrl.QRLVMError('QRL nonce overflow'),
+      }
+    } else if (tx.isContractCreation() && (await isContract(stateManager, createdAddress!))) {
       execution = failedCreation(
         new Uint8Array(0),
         executionGasLimit,

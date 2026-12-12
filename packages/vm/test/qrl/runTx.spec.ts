@@ -156,6 +156,46 @@ describe('runQRLTx', () => {
     }
   })
 
+  it('takes an account past its last nonce as go-qrl does when the nonce is not checked', async () => {
+    // From go-qrl, for a message whose account checks are skipped: a call
+    // starts the account over at nonce 0, and a creation fails with all of
+    // its gas left but the intrinsic gas, the nonce staying where it is.
+    const lastNonce = 2n ** 64n - 1n
+    const sender = address(1)
+    const context = { chainId: 1n, baseFee: 7n, noBaseFee: false }
+    const fees = { nonce: lastNonce, gasTipCap: 2n, gasFeeCap: 100n, gasLimit: 1000000n }
+
+    const called = new stateQrl.QRLStateManager()
+    await called.setNonce(sender, lastNonce)
+    await called.setBalance(sender, 10n ** 18n)
+    const call = await qrl.runQRLTx({
+      tx: tx({ ...fees, value: 2000n }),
+      stateManager: called,
+      sender,
+      skipNonce: true,
+      context,
+    })
+    assert.strictEqual(call.status, 1)
+    assert.strictEqual(call.gasUsed, 21000n)
+    assert.strictEqual(await called.getNonce(sender), 0n)
+    assert.strictEqual(await called.getBalance(sender), 10n ** 18n - 21000n * 9n - 2000n)
+
+    const created = new stateQrl.QRLStateManager()
+    await created.setNonce(sender, lastNonce)
+    await created.setBalance(sender, 10n ** 18n)
+    const creation = await qrl.runQRLTx({
+      tx: tx({ ...fees, to: undefined, value: 2000n, data: new Uint8Array(4) }),
+      stateManager: created,
+      sender,
+      skipNonce: true,
+      context,
+    })
+    assert.strictEqual(creation.status, 0)
+    assert.strictEqual(creation.gasUsed, 53018n)
+    assert.strictEqual(await created.getNonce(sender), lastNonce)
+    assert.strictEqual(await created.getBalance(sender), 10n ** 18n - 53018n * 9n)
+  })
+
   it('rejects fee cap below base fee or priority tip', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)
