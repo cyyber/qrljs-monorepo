@@ -227,7 +227,11 @@ describe('runQRLTx contract creation', () => {
     await assertRejects(
       () =>
         qrl.runQRLTx({
-          tx: createTx({ data: new Uint8Array(evmQrl.QRL_MAX_INIT_CODE_SIZE + 1) }),
+          // With the gas for it: go-qrl looks at the intrinsic gas first.
+          tx: createTx({
+            data: new Uint8Array(evmQrl.QRL_MAX_INIT_CODE_SIZE + 1),
+            gasLimit: 1000000n,
+          }),
           stateManager,
           sender,
           context: { chainId: 1n },

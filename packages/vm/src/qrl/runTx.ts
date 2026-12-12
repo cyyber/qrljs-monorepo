@@ -26,8 +26,10 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
   const sender = await resolveSender(options)
 
   validateChainId(tx, context)
-  const effectiveGasPrice = effectiveQrlGasPrice(tx, context)
 
+  // The checks are made in the order go-qrl makes them: a transaction that
+  // fails more than one is refused with the error of the first.
+  //
   // go-qrl checks the nonce and the kind of the sending account together, and
   // skips both for a call that is only simulated.
   if (options.skipNonce !== true) {
@@ -35,7 +37,13 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
     await validateSenderHasNoCode(stateManager, sender)
   }
 
-  validateQrlInitCodeSize(tx)
+  const effectiveGasPrice = effectiveQrlGasPrice(tx, context)
+
+  const maxGasCost = tx.gasLimit * tx.gasFeeCap
+  const upfrontCost = maxGasCost + tx.value
+  if (options.skipBalance !== true && (await stateManager.getBalance(sender)) < upfrontCost) {
+    throw qrlRunTxError('INSUFFICIENT_FUNDS', 'QRL sender has insufficient funds')
+  }
 
   const intrinsicGas = qrlIntrinsicGas(tx)
   if (tx.gasLimit < intrinsicGas) {
@@ -43,11 +51,7 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
   }
   const executionGasLimit = tx.gasLimit - intrinsicGas
 
-  const maxGasCost = tx.gasLimit * tx.gasFeeCap
-  const upfrontCost = maxGasCost + tx.value
-  if (options.skipBalance !== true && (await stateManager.getBalance(sender)) < upfrontCost) {
-    throw qrlRunTxError('INSUFFICIENT_FUNDS', 'QRL sender has insufficient funds')
-  }
+  validateQrlInitCodeSize(tx)
 
   const evm = options.evm ?? new evmQrl.QRLEVM({ stateManager })
   let createdAddress: qrl.QRLAddress | undefined

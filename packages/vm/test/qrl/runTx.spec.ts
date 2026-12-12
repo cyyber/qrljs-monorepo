@@ -72,6 +72,70 @@ describe('runQRLTx', () => {
     )
   })
 
+  it('refuses a transaction with the error go-qrl gives first', async () => {
+    // From go-qrl: a transaction that breaks several rules is refused for its
+    // nonce, then for the code of its sender, then for its fees, then for the
+    // funds of its sender, then for its intrinsic gas, and last for the size
+    // of its init code.
+    const stateManager = new stateQrl.QRLStateManager()
+    const contract = address(1)
+    const poor = address(3)
+    const rich = address(4)
+    for (const account of [contract, poor, rich]) {
+      await stateManager.setNonce(account, 5n)
+      await stateManager.setBalance(account, account === rich ? 10n ** 18n : 1000n)
+    }
+    await stateManager.putCode(contract, new Uint8Array([0]))
+
+    const refusal = async (
+      sender: utilQrl.QRLAddress,
+      data: Partial<txQrl.QRLDynamicFeeTxData>,
+    ): Promise<string> => {
+      // A creation with too much init code and too little gas, a fee cap
+      // below the tip and the base fee, and a nonce that is behind.
+      const everything = {
+        nonce: 4n,
+        gasTipCap: 5n,
+        gasFeeCap: 3n,
+        gasLimit: 20000n,
+        to: undefined,
+        value: 2000n,
+        data: new Uint8Array(evmQrl.QRL_MAX_INIT_CODE_SIZE + 1),
+      }
+      try {
+        await qrl.runQRLTx({
+          tx: tx({ ...everything, ...data }),
+          stateManager,
+          sender,
+          context: { chainId: 1n, baseFee: 7n, noBaseFee: false },
+        })
+      } catch (error) {
+        return (error as qrl.QRLRunTxError).code
+      }
+      return 'ran'
+    }
+
+    assert.strictEqual(await refusal(contract, {}), 'NONCE_TOO_LOW')
+    assert.strictEqual(await refusal(contract, { nonce: 6n }), 'NONCE_TOO_HIGH')
+    assert.strictEqual(await refusal(contract, { nonce: 5n }), 'SENDER_NOT_EOA')
+    assert.strictEqual(await refusal(poor, { nonce: 5n }), 'FEE_CAP_BELOW_TIP')
+    assert.strictEqual(await refusal(poor, { nonce: 5n, gasTipCap: 0n }), 'FEE_CAP_BELOW_BASE_FEE')
+    const fees = { nonce: 5n, gasTipCap: 2n, gasFeeCap: 100n }
+    assert.strictEqual(await refusal(poor, fees), 'INSUFFICIENT_FUNDS')
+    assert.strictEqual(await refusal(rich, fees), 'INTRINSIC_GAS_TOO_LOW')
+    assert.strictEqual(
+      await refusal(rich, { ...fees, gasLimit: 1000000n }),
+      'INIT_CODE_SIZE_EXCEEDED',
+    )
+    for (const account of [contract, poor, rich]) {
+      assert.strictEqual(await stateManager.getNonce(account), 5n)
+      assert.strictEqual(
+        await stateManager.getBalance(account),
+        account === rich ? 10n ** 18n : 1000n,
+      )
+    }
+  })
+
   it('rejects fee cap below base fee or priority tip', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)
