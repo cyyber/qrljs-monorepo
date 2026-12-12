@@ -84,4 +84,23 @@ describe('QRLUint512', () => {
       qrl.QRL_WORD_MAX - 0x7fn,
     )
   })
+
+  it('counts leading zero bits of the 512-bit word as go-qrl does', () => {
+    // The vectors of go-qrl's TestCLZ (core/vm/instructions_test.go).
+    const clz = (value: bigint) => qrl.QRLUint512.fromBigInt(value).clz().toBigInt()
+
+    assert.strictEqual(clz(0n), 512n)
+    assert.strictEqual(clz(1n), 511n)
+    assert.strictEqual(clz(1n << 255n), 256n)
+    assert.strictEqual(clz(1n << 256n), 255n)
+    assert.strictEqual(clz(1n << 511n), 0n)
+    assert.strictEqual(clz(qrl.QRL_WORD_MAX), 0n)
+
+    // For every bit position i, 2^i is the smallest value whose top bit is i
+    // and 2^(i+1) - 1 is the largest.
+    for (let i = 0n; i < qrl.QRL_WORD_BITS; i++) {
+      assert.strictEqual(clz(1n << i), qrl.QRL_WORD_BITS - 1n - i)
+      assert.strictEqual(clz((1n << (i + 1n)) - 1n), qrl.QRL_WORD_BITS - 1n - i)
+    }
+  })
 })

@@ -230,6 +230,9 @@ export class QRLInterpreter {
           case 0x1d:
             binary(stack, (shift, value) => value.sar(shift))
             break
+          case 0x1e:
+            stack.replaceTop(stack.peek().clz())
+            break
           case 0x20: {
             const offset = toSafeNumber(stack.pop())
             const size = toSafeNumber(stack.pop())

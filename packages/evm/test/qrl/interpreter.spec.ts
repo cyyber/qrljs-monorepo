@@ -356,6 +356,23 @@ describe('QRLEVM interpreter', () => {
     assert.strictEqual(result.gasUsed, 66n)
   })
 
+  it('counts leading zero bits with CLZ at fast-step gas', async () => {
+    const evm = new qrl.QRLEVM()
+    const one = await evm.runCode({
+      gasLimit: 100n,
+      code: new Uint8Array([0x60, 0x01, 0x1e, 0x00]),
+    })
+    const zero = await evm.runCode({
+      code: new Uint8Array([0x5f, 0x1e, 0x00]),
+    })
+
+    assert.isUndefined(one.exceptionError)
+    assert.strictEqual(one.stack?.pop().toBigInt(), 511n)
+    assert.strictEqual(one.gasUsed, 8n)
+    assert.isUndefined(zero.exceptionError)
+    assert.strictEqual(zero.stack?.pop().toBigInt(), 512n)
+  })
+
   it('returns out-of-gas when dynamic memory gas exceeds the limit', async () => {
     const evm = new qrl.QRLEVM()
     const result = await evm.runCode({

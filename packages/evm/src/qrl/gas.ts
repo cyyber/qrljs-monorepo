@@ -114,6 +114,7 @@ export function qrlBaseGas(opcode: number): bigint {
     case 0x06:
     case 0x07:
     case 0x0b:
+    case 0x1e:
     case 0x47:
       return QRL_GAS.fastStep
 

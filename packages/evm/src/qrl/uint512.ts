@@ -52,6 +52,12 @@ export class QRLUint512 {
     return this.value === 0n
   }
 
+  /** Counts the leading zero bits of the 512-bit word: 512 for zero. */
+  public clz(): QRLUint512 {
+    const bitLength = this.value === 0n ? 0 : this.value.toString(2).length
+    return new QRLUint512(QRL_WORD_BITS - BigInt(bitLength))
+  }
+
   public add(other: QRLUint512): QRLUint512 {
     return new QRLUint512(this.value + other.value)
   }

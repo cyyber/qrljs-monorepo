@@ -31,6 +31,7 @@ describe('QRL gas accounting helpers', () => {
     assert.strictEqual(qrl.qrlBaseGas(0x01), 3n)
     assert.strictEqual(qrl.qrlBaseGas(0x02), 5n)
     assert.strictEqual(qrl.qrlBaseGas(0x08), 8n)
+    assert.strictEqual(qrl.qrlBaseGas(0x1e), 5n)
     assert.strictEqual(qrl.qrlBaseGas(0x57), 10n)
     assert.strictEqual(qrl.qrlBaseGas(0x40), 20n)
     assert.strictEqual(qrl.qrlBaseGas(0x30), 2n)
