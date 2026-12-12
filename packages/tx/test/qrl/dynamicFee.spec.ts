@@ -192,16 +192,17 @@ describe('QRLDynamicFeeTransaction', () => {
 
     const checksummedAddress = qrlUtil.QRLAddress.fromString(ADDRESS).toString()
 
+    // The names and the forms go-qrl gives the fields of a transaction.
     assert.deepEqual(tx.toJSON(), {
-      type: '0x02',
+      type: '0x2',
       chainId: '0x1',
       nonce: '0x2',
-      gasTipCap: '0x3',
-      gasFeeCap: '0x7',
-      gasLimit: '0x5208',
       to: checksummedAddress,
+      gas: '0x5208',
+      maxPriorityFeePerGas: '0x3',
+      maxFeePerGas: '0x7',
       value: '0x2a',
-      data: '0x1234',
+      input: '0x1234',
       accessList: [
         {
           address: checksummedAddress,
@@ -212,6 +213,7 @@ describe('QRLDynamicFeeTransaction', () => {
       extraParams: '0x0405',
       signature: '0x06',
       publicKey: '0x07',
+      hash: bytesToHex(tx.hash()),
     })
   })
 

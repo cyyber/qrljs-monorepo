@@ -147,17 +147,18 @@ export class QRLDynamicFeeTransaction {
     return concatBytes(new Uint8Array([this.type]), RLP.encode(this.raw() as Input))
   }
 
+  /** The transaction under the names go-qrl gives its fields in JSON. */
   public toJSON() {
     return {
-      type: `0x${this.type.toString(16).padStart(2, '0')}`,
+      type: `0x${this.type.toString(16)}`,
       chainId: `0x${this.chainId.toString(16)}`,
       nonce: `0x${this.nonce.toString(16)}`,
-      gasTipCap: `0x${this.gasTipCap.toString(16)}`,
-      gasFeeCap: `0x${this.gasFeeCap.toString(16)}`,
-      gasLimit: `0x${this.gasLimit.toString(16)}`,
       to: this.to?.toString(),
+      gas: `0x${this.gasLimit.toString(16)}`,
+      maxPriorityFeePerGas: `0x${this.gasTipCap.toString(16)}`,
+      maxFeePerGas: `0x${this.gasFeeCap.toString(16)}`,
       value: `0x${this.value.toString(16)}`,
-      data: bytesToHex(this.data),
+      input: bytesToHex(this.data),
       accessList: this.accessList.map((tuple) => ({
         address: tuple.address.toString(),
         storageKeys: tuple.storageKeys.map((key) => bytesToHex(key)),
@@ -166,6 +167,7 @@ export class QRLDynamicFeeTransaction {
       extraParams: bytesToHex(this.extraParams),
       signature: bytesToHex(this.signature),
       publicKey: bytesToHex(this.publicKey),
+      hash: bytesToHex(this.hash()),
     }
   }
 
