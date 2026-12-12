@@ -280,21 +280,122 @@ function toBytes(v: Input): Uint8Array {
  * @returns Uint8Array of encoded data
  **/
 export function encode(input: Input): Uint8Array {
-  if (Array.isArray(input)) {
-    const output: Uint8Array[] = []
-    let outputLength = 0
-    for (let i = 0; i < input.length; i++) {
-      const encoded = encode(input[i])
-      output.push(encoded)
-      outputLength += encoded.length
+  if (!Array.isArray(input)) {
+    const inputBuf = toBytes(input)
+    if (inputBuf.length === 1 && inputBuf[0] < 128) {
+      return inputBuf
     }
-    return concatBytes(encodeLength(outputLength, 192), ...output)
+    return concatBytes(encodeLength(inputBuf.length, 128), inputBuf)
   }
-  const inputBuf = toBytes(input)
-  if (inputBuf.length === 1 && inputBuf[0] < 128) {
-    return inputBuf
+
+  // The lists being encoded are kept on a stack of their own and not one call
+  // deep each, and the output is written in one go once the length of every
+  // list is known, so that the call stack bounds neither how deep the lists
+  // nest nor how many items they hold: go-qrl encodes lists of any depth and
+  // length. `parts` is what the output is made of, in order: the bytes of a
+  // string, or for a list its place in `lengths`, the lengths of the lists.
+  const parts: (Uint8Array | number)[] = []
+  const lengths: number[] = []
+  const outer: OpenList[] = []
+  // The lists being encoded, to tell a list that contains itself: it has no end.
+  const open = new Set<Input[]>([input])
+  let list = openList(input, parts, lengths)
+  let outputLength: number
+
+  for (;;) {
+    if (list.next < list.items.length) {
+      const item = list.items[list.next++]
+      if (Array.isArray(item)) {
+        if (open.has(item)) {
+          throw QRLJSErrorWithoutCode('encode: received a list that contains itself')
+        }
+        open.add(item)
+        outer.push(list)
+        list = openList(item, parts, lengths)
+      } else {
+        const bytes = toBytes(item)
+        parts.push(bytes)
+        list.length +=
+          bytes.length === 1 && bytes[0] < 128 ? 1 : headerLength(bytes.length) + bytes.length
+      }
+      continue
+    }
+
+    lengths[list.place] = list.length
+    const length = headerLength(list.length) + list.length
+    const parent = outer.pop()
+    if (parent === undefined) {
+      outputLength = length
+      break
+    }
+    open.delete(list.items)
+    parent.length += length
+    list = parent
   }
-  return concatBytes(encodeLength(inputBuf.length, 128), inputBuf)
+
+  const output = new Uint8Array(outputLength)
+  let offset = 0
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]
+    if (typeof part === 'number') {
+      offset = writeHeader(output, offset, lengths[part], 192)
+    } else if (part.length === 1 && part[0] < 128) {
+      output[offset++] = part[0]
+    } else {
+      offset = writeHeader(output, offset, part.length, 128)
+      output.set(part, offset)
+      offset += part.length
+    }
+  }
+  return output
+}
+
+/** A list being encoded. */
+interface OpenList {
+  items: Input[]
+  /** The item to take next. */
+  next: number
+  /** The place of the list in the lengths of the lists. */
+  place: number
+  /** The length of the items taken so far, encoded. */
+  length: number
+}
+
+function openList(items: Input[], parts: (Uint8Array | number)[], lengths: number[]): OpenList {
+  const place = lengths.length
+  lengths.push(0)
+  parts.push(place)
+  return { items, next: 0, place, length: 0 }
+}
+
+/** The number of bytes in the header of a string or a list of `length` bytes. */
+function headerLength(length: number): number {
+  if (length < 56) {
+    return 1
+  }
+  let size = 2
+  for (let rest = Math.floor(length / 256); rest > 0; rest = Math.floor(rest / 256)) {
+    size++
+  }
+  return size
+}
+
+/**
+ * Writes the header of a string or a list of `length` bytes at `offset`.
+ * @returns where the header ends
+ */
+function writeHeader(output: Uint8Array, offset: number, length: number, base: number): number {
+  if (length < 56) {
+    output[offset] = base + length
+    return offset + 1
+  }
+  const end = offset + headerLength(length)
+  output[offset] = base + 54 + end - offset
+  for (let at = end - 1, rest = length; at > offset; at--) {
+    output[at] = rest % 256
+    rest = Math.floor(rest / 256)
+  }
+  return end
 }
 
 /**

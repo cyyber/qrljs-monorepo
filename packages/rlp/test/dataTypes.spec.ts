@@ -4,6 +4,8 @@ import { RLP, utils } from '../src/index.ts'
 
 import { bytesToUtf8 } from './utils.ts'
 
+import type { NestedUint8Array } from '../src/index.ts'
+
 const { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } = utils
 
 describe('utils', () => {
@@ -369,10 +371,46 @@ describe('deeply nested lists:', () => {
     assert.deepEqual(decoded.remainder, Uint8Array.from([0x01, 0x02]))
   })
 
+  it('should encode lists nested to any depth as go-qrl does', () => {
+    // go-qrl: rlp.EncodeToBytes of these lists gives what is written by hand here.
+    let value: NestedUint8Array = []
+    for (let i = 1; i < depth; i++) {
+      value = [value]
+    }
+    assert.deepEqual(RLP.encode(value), nestedLists(depth))
+  })
+
+  it('should not encode a list that contains itself', () => {
+    const list: NestedUint8Array = []
+    list.push([list])
+    assert.throws(() => RLP.encode(list), 'received a list that contains itself')
+
+    // A list that is twice in a list does not contain itself.
+    const twice: NestedUint8Array = []
+    assert.deepEqual(
+      RLP.encode([twice, [twice], twice]),
+      Uint8Array.from([0xc4, 0xc0, 0xc1, 0xc0, 0xc0]),
+    )
+  })
+
   it('should not decode a wrong item however deep it is', () => {
     // A single byte under a prefix, and a string that runs past its list.
     assert.throws(() => RLP.decode(nestedLists(depth, [0x81, 0x05])), 'invalid prefix')
     assert.throws(() => RLP.decode(nestedLists(depth, [0x83, 0x01])), 'out-of-bounds')
+  })
+})
+
+describe('long lists:', () => {
+  it('should encode a list of any length as go-qrl does', () => {
+    // More items than a call takes as arguments.
+    const count = 300000
+    const encoded = RLP.encode(new Array(count).fill(Uint8Array.from([])))
+
+    // 0xfa and the length in three bytes, then the empty string for each item.
+    assert.deepEqual(encoded.subarray(0, 4), Uint8Array.from([0xfa, 0x04, 0x93, 0xe0]))
+    assert.strictEqual(encoded.length, 4 + count)
+    assert.isTrue(encoded.subarray(4).every((byte) => byte === 0x80))
+    assert.strictEqual(RLP.decode(encoded).length, count)
   })
 })
 
