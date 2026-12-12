@@ -196,6 +196,44 @@ describe('runQRLTx', () => {
     assert.strictEqual(await created.getBalance(sender), 10n ** 18n - 53018n * 9n)
   })
 
+  it('drops an empty account that a transaction touches as go-qrl does', async () => {
+    // go-qrl keeps no empty account that a transaction touched: one without
+    // nonce, balance and code, as a genesis can put in a state. A transfer of
+    // nothing touches the account it is made to, and a fee of nothing the
+    // coinbase.
+    const sender = address(1)
+    const empty = address(2)
+    const failing = address(3)
+    const emptyIsLeftBy = async (
+      data: Partial<txQrl.QRLDynamicFeeTxData>,
+      coinbase = address(9),
+    ): Promise<boolean> => {
+      const stateManager = new stateQrl.QRLStateManager()
+      await stateManager.setBalance(sender, 10n ** 18n)
+      await stateManager.putAccount(empty, new stateQrl.QRLAccount())
+      await stateManager.putCode(failing, new Uint8Array([0xfe]))
+      await qrl.runQRLTx({
+        tx: tx({ gasFeeCap: 100n, ...data }),
+        stateManager,
+        sender,
+        context: { chainId: 1n, baseFee: 7n, noBaseFee: false, coinbase },
+      })
+      return stateManager.accountExists(empty)
+    }
+
+    assert.isFalse(await emptyIsLeftBy({ to: empty }))
+    assert.isFalse(await emptyIsLeftBy({ to: empty, data: new Uint8Array([1, 2]) }))
+    assert.isTrue(await emptyIsLeftBy({ to: empty, value: 5n }))
+    assert.isTrue(await emptyIsLeftBy({ to: address(4) }))
+
+    // As the coinbase, it is touched by a fee of nothing, also of a
+    // transaction that fails, and kept by a fee.
+    assert.isFalse(await emptyIsLeftBy({ gasTipCap: 0n }, empty))
+    assert.isFalse(await emptyIsLeftBy({ gasTipCap: 5n, gasFeeCap: 7n }, empty))
+    assert.isFalse(await emptyIsLeftBy({ gasTipCap: 0n, to: failing }, empty))
+    assert.isTrue(await emptyIsLeftBy({ gasTipCap: 2n }, empty))
+  })
+
   it('refuses a transaction that does not fit in the gas its block has left', async () => {
     // From go-qrl: the gas limit of a transaction is taken out of the gas of
     // its block, after the funds of the sender are checked and before the

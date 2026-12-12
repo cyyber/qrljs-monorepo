@@ -176,12 +176,15 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
       await stateManager.revert()
       await refundRemainingGas(stateManager, sender, execution, intrinsicGas, effectiveGasPrice)
       await payCoinbase(stateManager, context.coinbase, execution, intrinsicGas, gasTip)
+      await stateManager.cleanupTouchedAccounts()
       return buildResult(tx, sender, effectiveGasPrice, execution, intrinsicGas, 0, createdAddress)
     }
 
     await refundRemainingGas(stateManager, sender, execution, intrinsicGas, effectiveGasPrice)
     await payCoinbase(stateManager, context.coinbase, execution, intrinsicGas, gasTip)
     await stateManager.commit()
+    // The transaction ends: go-qrl drops the empty accounts it touched.
+    await stateManager.cleanupTouchedAccounts()
 
     return buildResult(tx, sender, effectiveGasPrice, execution, intrinsicGas, 1, createdAddress)
   } catch (error) {
@@ -317,9 +320,8 @@ async function transferValue(
   to: qrl.QRLAddress,
   value: bigint,
 ): Promise<void> {
-  if (value === 0n) {
-    return
-  }
+  // A transfer of nothing still touches the account it is made to, as in
+  // go-qrl, which drops an empty account that was touched.
   await stateManager.subBalance(from, value)
   await stateManager.addBalance(to, value)
 }
@@ -332,10 +334,7 @@ async function refundRemainingGas(
   effectiveGasPrice: bigint,
 ): Promise<void> {
   const refundableGas = execution.gasRemaining + cappedGasRefund(execution, intrinsicGas)
-  const refund = refundableGas * effectiveGasPrice
-  if (refund > 0n) {
-    await stateManager.addBalance(sender, refund)
-  }
+  await stateManager.addBalance(sender, refundableGas * effectiveGasPrice)
 }
 
 // The coinbase is paid for the gas the transaction used, failed or not.
@@ -346,10 +345,8 @@ async function payCoinbase(
   intrinsicGas: bigint,
   gasTip: bigint,
 ): Promise<void> {
-  const fee = chargedGasUsed(execution, intrinsicGas) * gasTip
-  if (fee > 0n) {
-    await stateManager.addBalance(coinbase, fee)
-  }
+  // A fee of nothing still touches the coinbase.
+  await stateManager.addBalance(coinbase, chargedGasUsed(execution, intrinsicGas) * gasTip)
 }
 
 function qrlTxWarmedAccounts(
