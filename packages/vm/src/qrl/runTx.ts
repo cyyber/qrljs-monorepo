@@ -28,8 +28,11 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
   validateChainId(tx, context)
   const effectiveGasPrice = effectiveQrlGasPrice(tx, context)
 
+  // go-qrl checks the nonce and the kind of the sending account together, and
+  // skips both for a call that is only simulated.
   if (options.skipNonce !== true) {
     await validateNonce(stateManager, sender, tx.nonce)
+    await validateSenderHasNoCode(stateManager, sender)
   }
 
   validateQrlInitCodeSize(tx)
@@ -236,6 +239,15 @@ async function validateNonce(
   }
   if (stateNonce > txNonce) {
     throw qrlRunTxError('NONCE_TOO_LOW', 'QRL transaction nonce is lower than state nonce')
+  }
+}
+
+async function validateSenderHasNoCode(
+  stateManager: stateQrl.QRLStateManager,
+  sender: qrl.QRLAddress,
+): Promise<void> {
+  if ((await stateManager.getCodeSize(sender)) !== 0) {
+    throw qrlRunTxError('SENDER_NOT_EOA', 'QRL transaction sender is a contract')
   }
 }
 

@@ -123,6 +123,32 @@ describe('runQRLTx', () => {
     assert.strictEqual(await stateManager.getNonce(sender), 6n)
   })
 
+  it('rejects a sender that has code as go-qrl does', async () => {
+    const stateManager = new stateQrl.QRLStateManager()
+    const sender = address(1)
+    await stateManager.setBalance(sender, 1000n)
+    await stateManager.putCode(sender, new Uint8Array([0x00]))
+
+    await assertRejects(
+      () => qrl.runQRLTx({ tx: tx(), stateManager, sender, context: { chainId: 1n } }),
+      'SENDER_NOT_EOA',
+    )
+    assert.strictEqual(await stateManager.getNonce(sender), 0n)
+    assert.strictEqual(await stateManager.getBalance(sender), 1000n)
+
+    // go-qrl leaves the check out, with that of the nonce, for a call that is
+    // only simulated.
+    const result = await qrl.runQRLTx({
+      tx: tx(),
+      stateManager,
+      sender,
+      context: { chainId: 1n },
+      skipNonce: true,
+    })
+
+    assert.strictEqual(result.status, 1)
+  })
+
   it('executes a call, increments nonce, transfers value, and returns data', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)
