@@ -51,7 +51,6 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
   if (tx.isContractCreation()) {
     const createNonce = await stateManager.getNonce(sender)
     createdAddress = createQRLContractAddress(sender, createNonce)
-    await ensureNoContractCollision(stateManager, createdAddress)
   }
 
   const warmedAccounts = qrlTxWarmedAccounts(tx, sender, context, createdAddress)
@@ -64,7 +63,13 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
   try {
     let execution: evmQrl.QRLExecutionResult
 
-    if (tx.isContractCreation()) {
+    if (tx.isContractCreation() && (await isContract(stateManager, createdAddress!))) {
+      execution = failedCreation(
+        new Uint8Array(0),
+        executionGasLimit,
+        'QRL contract address collision',
+      )
+    } else if (tx.isContractCreation()) {
       // A contract starts at nonce 1, the first nonce of what it creates.
       await stateManager.setNonce(createdAddress!, 1n)
       await transferValue(stateManager, sender, createdAddress!, tx.value)
@@ -101,15 +106,11 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
           // its gas.
           const depositGas = evmQrl.qrlCodeDepositGas(execution.returnValue.length)
           if (execution.gasRemaining < depositGas) {
-            execution = {
-              returnValue: execution.returnValue,
-              gasUsed: executionGasLimit,
-              gasRemaining: 0n,
-              gasRefund: 0n,
-              exceptionError: new evmQrl.QRLVMError(
-                'QRL contract creation code storage out of gas',
-              ),
-            }
+            execution = failedCreation(
+              execution.returnValue,
+              executionGasLimit,
+              'QRL contract creation code storage out of gas',
+            )
           } else {
             await stateManager.putCode(createdAddress!, execution.returnValue)
             execution = {
@@ -340,15 +341,28 @@ function cappedGasRefund(execution: evmQrl.QRLExecutionResult, intrinsicGas: big
   return execution.gasRefund < maxRefund ? execution.gasRefund : maxRefund
 }
 
-async function ensureNoContractCollision(
+async function isContract(
   stateManager: stateQrl.QRLStateManager,
   address: qrl.QRLAddress,
-): Promise<void> {
-  if (
-    (await stateManager.getNonce(address)) !== 0n ||
-    (await stateManager.getCodeSize(address)) !== 0
-  ) {
-    throw qrlRunTxError('CONTRACT_ADDRESS_COLLISION', 'QRL contract address collision')
+): Promise<boolean> {
+  return (
+    (await stateManager.getNonce(address)) !== 0n || (await stateManager.getCodeSize(address)) !== 0
+  )
+}
+
+// A creation that fails for another reason than a revert of its init code
+// uses all the gas of the transaction.
+function failedCreation(
+  returnValue: Uint8Array,
+  gasLimit: bigint,
+  message: string,
+): evmQrl.QRLExecutionResult {
+  return {
+    returnValue,
+    gasUsed: gasLimit,
+    gasRemaining: 0n,
+    gasRefund: 0n,
+    exceptionError: new evmQrl.QRLVMError(message),
   }
 }
 

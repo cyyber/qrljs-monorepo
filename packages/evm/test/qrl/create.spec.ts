@@ -231,6 +231,24 @@ describe('QRLEVM create opcodes', () => {
     assert.strictEqual(await stateManager.getNonce(created), 0n)
   })
 
+  it('takes all the gas of a creation onto an existing contract as go-qrl does', async () => {
+    // CREATE2 of empty init code with salt 0, twice: the second lands on the
+    // contract the first created, and loses the gas forwarded to it.
+    const stateManager = new stateQrl.QRLStateManager()
+    const creator = address(12)
+    const result = await new qrl.QRLEVM({ stateManager }).runCode({
+      to: creator,
+      gasLimit: 200_000n,
+      code: hexToBytes('0x6000600060006000f5506000600060006000f560005260406000f3'),
+    })
+
+    // The gas go-qrl uses.
+    assert.isUndefined(result.exceptionError)
+    assert.strictEqual(result.gasUsed, 197891n)
+    assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), 0n)
+    assert.strictEqual(await stateManager.getNonce(creator), 2n)
+  })
+
   it('warms the address of the contract it creates as go-qrl does', async () => {
     const creator = address(10)
     const created = bytesToHex(utilQrl.createQRLContractAddress(creator, 0n).toBytes()).slice(2)

@@ -899,7 +899,7 @@ export class QRLInterpreter {
       (await this.stateManager.getNonce(address)) !== 0n ||
       (await this.stateManager.getCodeSize(address)) !== 0
     ) {
-      return nestedCreateError(address, options.gasLimit, 'QRL contract address collision')
+      return nestedCreateFailure(address, options.gasLimit, 'QRL contract address collision')
     }
 
     const gasRefundSnapshot = this.gasState.gasRefund
@@ -963,16 +963,11 @@ export class QRLInterpreter {
         this.gasState.gasRefund = gasRefundSnapshot
         this.gasState.transientStorage.revertTo(transientSnapshot)
         this.gasState.accessList.revertTo(accessSnapshot)
-        return {
+        return nestedCreateFailure(
           address,
-          result: {
-            returnValue: new Uint8Array(0),
-            gasUsed: options.gasLimit,
-            gasRemaining: 0n,
-            gasRefund: gasRefundSnapshot,
-            exceptionError: new QRLVMError('QRL contract creation code storage out of gas'),
-          },
-        }
+          options.gasLimit,
+          'QRL contract creation code storage out of gas',
+        )
       }
 
       await this.stateManager.putCode(address, result.returnValue)
@@ -1212,6 +1207,25 @@ function nestedCreateError(
       returnValue: new Uint8Array(0),
       gasUsed: 0n,
       gasRemaining: gasLimit,
+      gasRefund: 0n,
+      exceptionError: new QRLVMError(message),
+    },
+  }
+}
+
+// A creation that fails for another reason than a revert of its init code
+// loses the gas it was given.
+function nestedCreateFailure(
+  address: qrl.QRLAddress,
+  gasLimit: bigint,
+  message: string,
+): QRLNestedCreateResult {
+  return {
+    address,
+    result: {
+      returnValue: new Uint8Array(0),
+      gasUsed: gasLimit,
+      gasRemaining: 0n,
       gasRefund: 0n,
       exceptionError: new QRLVMError(message),
     },

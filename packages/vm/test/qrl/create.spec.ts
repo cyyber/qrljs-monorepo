@@ -140,23 +140,36 @@ describe('runQRLTx contract creation', () => {
     assert.strictEqual(await reverting.getNonce(createdAddress), 0n)
   })
 
-  it('rejects contract address collisions', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+  it('fails a creation onto an existing contract with all its gas as go-qrl does', async () => {
     const sender = address(1)
     const createdAddress = qrl.createQRLContractAddress(sender, 0n)
-    await stateManager.setBalance(sender, 1000n)
-    await stateManager.putCode(createdAddress, new Uint8Array([0x00]))
 
-    await assertRejects(
-      () =>
-        qrl.runQRLTx({
-          tx: createTx(),
-          stateManager,
-          sender,
-          context: { chainId: 1n },
-        }),
-      'CONTRACT_ADDRESS_COLLISION',
-    )
+    // The address holds code in the one case and a nonce in the other. go-qrl
+    // includes the transaction, failed, with its nonce and all its gas used.
+    for (const occupy of [
+      (stateManager: stateQrl.QRLStateManager) =>
+        stateManager.putCode(createdAddress, new Uint8Array([0x00])),
+      (stateManager: stateQrl.QRLStateManager) => stateManager.setNonce(createdAddress, 1n),
+    ]) {
+      const stateManager = new stateQrl.QRLStateManager()
+      await stateManager.setBalance(sender, 1000n)
+      await occupy(stateManager)
+      const code = await stateManager.getCode(createdAddress)
+
+      const result = await qrl.runQRLTx({
+        tx: createTx({ gasLimit: 100_000n, value: 5n }),
+        stateManager,
+        sender,
+        context: { chainId: 1n },
+      })
+
+      assert.strictEqual(result.status, 0)
+      assert.strictEqual(result.gasUsed, 100_000n)
+      assert.strictEqual(await stateManager.getNonce(sender), 1n)
+      assert.strictEqual(await stateManager.getBalance(sender), 1000n)
+      assert.deepEqual(await stateManager.getCode(createdAddress), code)
+      assert.strictEqual(await stateManager.getBalance(createdAddress), 0n)
+    }
   })
 
   it('does not store code when init execution reverts', async () => {
