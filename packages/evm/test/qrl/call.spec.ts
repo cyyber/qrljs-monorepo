@@ -257,6 +257,33 @@ describe('QRLEVM call opcodes', () => {
     }
   })
 
+  it('fails a static frame at the depth limit for what it may not do as go-qrl does', async () => {
+    // A contract that counts its way down through STATICCALLs to itself. The
+    // frame at the depth limit then sends value with a CALL, or runs CREATE,
+    // and would return 0xaa after it. In go-qrl that frame fails, as a static
+    // frame does at any depth, so the count of its caller comes back: 0x400.
+    const descent = '600035a061040014610023576001016000526040600060406000305afa5060406000f35b'
+    const after = '5060aa60005260406000f3'
+
+    for (const attempt of ['6000600060006000600160f66000f1', '600060006000f0']) {
+      const stateManager = new stateQrl.QRLStateManager()
+      const contract = address(19)
+      await stateManager.putCode(contract, hexToBytes(`0x${descent}${attempt}${after}`))
+
+      const result = await new qrl.QRLEVM({ stateManager }).runCall({
+        to: contract,
+        gasLimit: 10_000_000_000_000n,
+        // The destination of a transaction is warm.
+        warmedAccounts: [contract],
+      })
+
+      // The gas go-qrl uses.
+      assert.isUndefined(result.exceptionError)
+      assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), 0x400n)
+      assert.strictEqual(result.gasUsed, 1152833n)
+    }
+  })
+
   it('limits QRL child call gas with the 63/64 rule', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const caller = address(15)

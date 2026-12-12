@@ -871,15 +871,16 @@ export class QRLInterpreter {
   private async runNestedCreateInner(
     options: QRLNestedCreateOptions,
   ): Promise<QRLNestedCreateResult> {
+    // A static frame fails on the attempt, whatever would become of it.
+    if (options.message.isStatic) {
+      throw new QRLVMError('QRL static execution cannot create contracts')
+    }
     if (options.message.depth >= QRL_CALL_CREATE_DEPTH) {
       return nestedCreateError(
         qrl.QRLAddress.zero(),
         options.gasLimit,
         'QRL call/create depth exceeded',
       )
-    }
-    if (options.message.isStatic) {
-      throw new QRLVMError('QRL static execution cannot create contracts')
     }
 
     const creator = options.message.to
@@ -1050,15 +1051,16 @@ export class QRLInterpreter {
   }
 
   private async runNestedCallInner(options: QRLNestedCallOptions): Promise<QRLExecutionResult> {
+    // A static frame fails on the attempt, whatever would become of it.
+    if (options.kind === 'call' && options.isStatic && options.value !== 0n) {
+      throw new QRLVMError('QRL static execution cannot transfer value')
+    }
     if (options.message.depth >= QRL_CALL_CREATE_DEPTH) {
       return nestedCallError(
         options.gasLimit,
         'QRL call/create depth exceeded',
         this.gasState.gasRefund,
       )
-    }
-    if (options.kind === 'call' && options.isStatic && options.value !== 0n) {
-      throw new QRLVMError('QRL static execution cannot transfer value')
     }
     // A call the caller cannot fund does not run, and keeps its gas.
     if (
