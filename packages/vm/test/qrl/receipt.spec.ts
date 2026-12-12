@@ -71,7 +71,9 @@ describe('QRL VM receipts', () => {
     assert.deepEqual([...receipt.logs[0].data], [6, 7])
   })
 
-  it('omits created address for failed creation result', () => {
+  it('keeps the created address of a failed creation as go-qrl does', () => {
+    // go-qrl gives the receipt of every creation the address of its contract,
+    // whether the creation went through or not.
     const receipt = qrl.createQRLReceiptFromRunTxResult({
       result: {
         txHash: new Uint8Array(64).fill(1),
@@ -89,6 +91,7 @@ describe('QRL VM receipts', () => {
     })
 
     assert.strictEqual(receipt.status, 0)
-    assert.strictEqual(receipt.createdAddress, undefined)
+    assert.isTrue(receipt.createdAddress?.equals(address(3)))
+    assert.strictEqual(receipt.toJSON().contractAddress, address(3).toString())
   })
 })

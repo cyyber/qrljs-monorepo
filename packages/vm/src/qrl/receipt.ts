@@ -22,7 +22,9 @@ export function createQRLReceiptFromRunTxResult(
     transactionIndex: options.transactionIndex,
     from: result.sender,
     to: result.to,
-    createdAddress: result.status === 1 ? result.createdAddress : undefined,
+    // As in go-qrl, the receipt of a creation has the address also when the
+    // creation failed.
+    createdAddress: result.createdAddress,
     status: result.status,
     gasUsed: result.gasUsed,
     cumulativeGasUsed: options.cumulativeGasUsed ?? result.gasUsed,
