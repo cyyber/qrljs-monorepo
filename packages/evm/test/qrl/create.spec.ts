@@ -1,6 +1,6 @@
 import { keccak_512 } from '@noble/hashes/sha3.js'
 import { qrl as stateQrl } from '@theqrl/statemanager'
-import { hexToBytes, qrl as utilQrl } from '@theqrl/util'
+import { bytesToHex, hexToBytes, qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
@@ -188,6 +188,32 @@ describe('QRLEVM create opcodes', () => {
     assert.strictEqual(created.gasUsed, 32042n)
     assert.isUndefined(created2.exceptionError)
     assert.strictEqual(created2.gasUsed, 32057n)
+  })
+
+  it('warms the address of the contract it creates as go-qrl does', async () => {
+    const creator = address(10)
+    const created = bytesToHex(utilQrl.createQRLContractAddress(creator, 0n).toBytes()).slice(2)
+
+    // The gas of each case is go-qrl's.
+    for (const [code, gasUsed] of [
+      // CREATE of empty init code, then BALANCE of the address it pushed.
+      ['600060006000f03160005260406000f3', 32124n],
+      // The same with EXTCODESIZE, and with CREATE2 and BALANCE.
+      ['600060006000f03b60005260406000f3', 32124n],
+      ['6000600060006000f53160005260406000f3', 32127n],
+      // CREATE of init code that reverts, then BALANCE of the address the
+      // contract would have had: it is warm although nothing was created.
+      [`6460006000fd6000526005603b6000f0509f${created}3160005260406000f3`, 32146n],
+    ] as const) {
+      const result = await new qrl.QRLEVM().runCode({
+        to: creator,
+        gasLimit: 10_000_000n,
+        code: hexToBytes(`0x${code}`),
+      })
+
+      assert.isUndefined(result.exceptionError, code)
+      assert.strictEqual(result.gasUsed, gasUsed, code)
+    }
   })
 
   it('fails the frame on init code over the size limit as go-qrl does', async () => {

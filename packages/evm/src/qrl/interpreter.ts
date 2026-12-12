@@ -891,6 +891,9 @@ export class QRLInterpreter {
     }
 
     await this.stateManager.incrementNonce(creator)
+    // The address stays warm for the creating frame even when the creation
+    // fails.
+    this.markWarmAccount(address)
     if (
       (await this.stateManager.getNonce(address)) !== 0n ||
       (await this.stateManager.getCodeSize(address)) !== 0

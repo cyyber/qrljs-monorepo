@@ -55,6 +55,24 @@ describe('runQRLTx contract creation', () => {
     assert.strictEqual(await stateManager.getBalance(expectedAddress), 9n)
   })
 
+  it('warms the created address for its own init code as go-qrl does', async () => {
+    const stateManager = new stateQrl.QRLStateManager()
+    const sender = address(1)
+    await stateManager.setBalance(sender, 1000n)
+
+    // ADDRESS BALANCE POP STOP: go-qrl uses 53158 gas, the BALANCE of the
+    // contract being created costing the warm 100.
+    const result = await qrl.runQRLTx({
+      tx: createTx({ data: new Uint8Array([0x30, 0x31, 0x50, 0x00]) }),
+      stateManager,
+      sender,
+      context: { chainId: 1n },
+    })
+
+    assert.strictEqual(result.status, 1)
+    assert.strictEqual(result.gasUsed, 53158n)
+  })
+
   it('rejects contract address collisions', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)

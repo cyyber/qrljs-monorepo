@@ -54,7 +54,7 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
     await ensureNoContractCollision(stateManager, createdAddress)
   }
 
-  const warmedAccounts = qrlTxWarmedAccounts(tx, sender, context)
+  const warmedAccounts = qrlTxWarmedAccounts(tx, sender, context, createdAddress)
   const warmedStorage = qrlTxWarmedStorage(tx)
 
   await stateManager.subBalance(sender, tx.gasLimit * effectiveGasPrice)
@@ -230,10 +230,14 @@ function qrlTxWarmedAccounts(
   tx: txQrl.QRLDynamicFeeTransaction,
   sender: qrl.QRLAddress,
   context: NormalizedQRLRunTxContext,
+  createdAddress?: qrl.QRLAddress,
 ): qrl.QRLAddress[] {
   const accounts = [sender, context.coinbase]
   if (tx.to !== undefined) {
     accounts.push(tx.to)
+  }
+  if (createdAddress !== undefined) {
+    accounts.push(createdAddress)
   }
   return accounts
 }
