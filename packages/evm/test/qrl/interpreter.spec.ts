@@ -339,6 +339,52 @@ describe('QRLEVM interpreter', () => {
     }
   })
 
+  it('takes offsets beyond the safe integer range as go-qrl does', async () => {
+    // PUSH9 2^64, an offset no JS number holds exactly.
+    const far = '68010000000000000000'
+    // MSTORE the top of the stack at 0 and return that word.
+    const returnTop = '60005260406000f3'
+    const run = (code: string) =>
+      new qrl.QRLEVM().runCode({ gasLimit: 10_000_000n, code: hexToBytes(`0x${code}`) })
+    const emptyHash = qrl.QRLUint512.fromBytes(keccak_256(new Uint8Array(0))).toBigInt()
+
+    // The gas and the returned word of each case are go-qrl's.
+    for (const [code, gasUsed, word] of [
+      // CALLDATALOAD, CALLDATACOPY and CODECOPY read zeros past the end.
+      [`${far}35${returnTop}`, 21n, 0n],
+      [`6020${far}60003760406000f3`, 24n, 0n],
+      [`6020${far}60003960406000f3`, 24n, 0n],
+      // An empty memory range lies nowhere: KECCAK256, LOG0 and CALL.
+      [`6000${far}20${returnTop}`, 51n, emptyHash],
+      [`6000${far}c059${returnTop}`, 398n, 0n],
+      [`6000${far}6000${far}600061123461fffff15901${returnTop}`, 2641n, 1n],
+      // A JUMPI that is not taken does not look at its destination.
+      [`6000${far}576001${returnTop}`, 34n, 1n],
+    ] as const) {
+      const result = await run(code)
+
+      assert.isUndefined(result.exceptionError, code)
+      assert.strictEqual(result.gasUsed, gasUsed, code)
+      assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), word, code)
+    }
+
+    const returned = await run(`6000${far}f3`)
+    assert.isUndefined(returned.exceptionError)
+    assert.strictEqual(returned.gasUsed, 6n)
+    assert.strictEqual(returned.returnValue.length, 0)
+
+    const reverted = await run(`6000${far}fd`)
+    assert.instanceOf(reverted.exceptionError, qrl.QRLVMRevert)
+    assert.strictEqual(reverted.gasUsed, 6n)
+
+    // A range that is not empty still fails there, as does a taken jump.
+    for (const code of [`6001${far}52`, `${far}51`, `${far}56`, `6000${far}60003e`]) {
+      const failed = await run(code)
+      assert.instanceOf(failed.exceptionError, qrl.QRLVMError, code)
+      assert.strictEqual(failed.gasUsed, 10_000_000n, code)
+    }
+  })
+
   it('charges return and log memory/data gas', async () => {
     const evm = new qrl.QRLEVM()
     const returned = await evm.runCode({

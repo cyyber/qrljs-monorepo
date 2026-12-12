@@ -237,8 +237,7 @@ export class QRLInterpreter {
             stack.replaceTop(stack.peek().clz())
             break
           case 0x20: {
-            const offset = toSafeNumber(stack.pop())
-            const size = toSafeNumber(stack.pop())
+            const { offset, size } = toMemoryRange(stack.pop(), stack.pop())
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               hashSizeBytes: size,
               memoryTargetBytes: memoryTarget(offset, size),
@@ -247,8 +246,7 @@ export class QRLInterpreter {
             break
           }
           case 0x21: {
-            const offset = toSafeNumber(stack.pop())
-            const size = toSafeNumber(stack.pop())
+            const { offset, size } = toMemoryRange(stack.pop(), stack.pop())
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               hashSizeBytes: size,
               memoryTargetBytes: memoryTarget(offset, size),
@@ -276,7 +274,7 @@ export class QRLInterpreter {
             stack.push(QRLUint512.fromBigInt(message.value))
             break
           case 0x35: {
-            const offset = toSafeNumber(stack.pop())
+            const offset = toDataOffset(stack.pop())
             stack.push(QRLUint512.fromBytes(readPadded(message.data, offset, 64)))
             break
           }
@@ -284,9 +282,9 @@ export class QRLInterpreter {
             stack.push(QRLUint512.fromBigInt(BigInt(message.data.length)))
             break
           case 0x37: {
-            const memOffset = toSafeNumber(stack.pop())
-            const dataOffset = toSafeNumber(stack.pop())
-            const size = toSafeNumber(stack.pop())
+            const memOffsetWord = stack.pop()
+            const dataOffset = toDataOffset(stack.pop())
+            const { offset: memOffset, size } = toMemoryRange(memOffsetWord, stack.pop())
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               copySizeBytes: size,
               memoryTargetBytes: memoryTarget(memOffset, size),
@@ -298,9 +296,9 @@ export class QRLInterpreter {
             stack.push(QRLUint512.fromBigInt(BigInt(code.length)))
             break
           case 0x39: {
-            const memOffset = toSafeNumber(stack.pop())
-            const codeOffset = toSafeNumber(stack.pop())
-            const size = toSafeNumber(stack.pop())
+            const memOffsetWord = stack.pop()
+            const codeOffset = toDataOffset(stack.pop())
+            const { offset: memOffset, size } = toMemoryRange(memOffsetWord, stack.pop())
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               copySizeBytes: size,
               memoryTargetBytes: memoryTarget(memOffset, size),
@@ -319,9 +317,9 @@ export class QRLInterpreter {
           }
           case 0x3c: {
             const address = qrl.QRLAddress.fromBytes(stack.pop().toBytes64())
-            const memOffset = toSafeNumber(stack.pop())
-            const codeOffset = toSafeNumber(stack.pop())
-            const size = toSafeNumber(stack.pop())
+            const memOffsetWord = stack.pop()
+            const codeOffset = toDataOffset(stack.pop())
+            const { offset: memOffset, size } = toMemoryRange(memOffsetWord, stack.pop())
             gasUsed = this.chargeAccountAccess(gasUsed, message.gasLimit, address)
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               copySizeBytes: size,
@@ -338,9 +336,10 @@ export class QRLInterpreter {
             stack.push(QRLUint512.fromBigInt(BigInt(returnData.length)))
             break
           case 0x3e: {
-            const memOffset = toSafeNumber(stack.pop())
+            const memOffsetWord = stack.pop()
+            // Unlike call data and code, return data cannot be read past its end.
             const dataOffset = toSafeNumber(stack.pop())
-            const size = toSafeNumber(stack.pop())
+            const { offset: memOffset, size } = toMemoryRange(memOffsetWord, stack.pop())
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               copySizeBytes: size,
               memoryTargetBytes: memoryTarget(memOffset, size),
@@ -464,9 +463,11 @@ export class QRLInterpreter {
             break
           }
           case 0x57: {
-            const dest = toSafeNumber(stack.pop())
+            const destWord = stack.pop()
             const condition = stack.pop()
             if (!condition.isZero()) {
+              // The destination only has to be valid when the jump is taken.
+              const dest = toSafeNumber(destWord)
               assertJumpdest(jumpdests, dest)
               pc = dest
             }
@@ -710,8 +711,7 @@ export class QRLInterpreter {
             break
           }
           case 0xf3: {
-            const offset = toSafeNumber(stack.pop())
-            const size = toSafeNumber(stack.pop())
+            const { offset, size } = toMemoryRange(stack.pop(), stack.pop())
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               memoryTargetBytes: memoryTarget(offset, size),
             })
@@ -727,8 +727,7 @@ export class QRLInterpreter {
             )
           }
           case 0xfd: {
-            const offset = toSafeNumber(stack.pop())
-            const size = toSafeNumber(stack.pop())
+            const { offset, size } = toMemoryRange(stack.pop(), stack.pop())
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               memoryTargetBytes: memoryTarget(offset, size),
             })
@@ -1286,8 +1285,7 @@ function popCreateArgs(stack: QRLStack): {
 } {
   return {
     value: stack.pop().toBigInt(),
-    offset: toSafeNumber(stack.pop()),
-    size: toSafeNumber(stack.pop()),
+    ...toMemoryRange(stack.pop(), stack.pop()),
   }
 }
 
@@ -1299,8 +1297,7 @@ function popCreate2Args(stack: QRLStack): {
 } {
   return {
     value: stack.pop().toBigInt(),
-    offset: toSafeNumber(stack.pop()),
-    size: toSafeNumber(stack.pop()),
+    ...toMemoryRange(stack.pop(), stack.pop()),
     salt: stack.pop().toBytes64(),
   }
 }
@@ -1314,14 +1311,19 @@ function popCallArgs(stack: QRLStack): {
   outOffset: number
   outSize: number
 } {
+  const gasLimit = stack.pop().toBigInt()
+  const target = qrl.QRLAddress.fromBytes(stack.pop().toBytes64())
+  const value = stack.pop().toBigInt()
+  const input = toMemoryRange(stack.pop(), stack.pop())
+  const output = toMemoryRange(stack.pop(), stack.pop())
   return {
-    gasLimit: stack.pop().toBigInt(),
-    target: qrl.QRLAddress.fromBytes(stack.pop().toBytes64()),
-    value: stack.pop().toBigInt(),
-    inOffset: toSafeNumber(stack.pop()),
-    inSize: toSafeNumber(stack.pop()),
-    outOffset: toSafeNumber(stack.pop()),
-    outSize: toSafeNumber(stack.pop()),
+    gasLimit,
+    target,
+    value,
+    inOffset: input.offset,
+    inSize: input.size,
+    outOffset: output.offset,
+    outSize: output.size,
   }
 }
 
@@ -1333,13 +1335,17 @@ function popStaticCallArgs(stack: QRLStack): {
   outOffset: number
   outSize: number
 } {
+  const gasLimit = stack.pop().toBigInt()
+  const target = qrl.QRLAddress.fromBytes(stack.pop().toBytes64())
+  const input = toMemoryRange(stack.pop(), stack.pop())
+  const output = toMemoryRange(stack.pop(), stack.pop())
   return {
-    gasLimit: stack.pop().toBigInt(),
-    target: qrl.QRLAddress.fromBytes(stack.pop().toBytes64()),
-    inOffset: toSafeNumber(stack.pop()),
-    inSize: toSafeNumber(stack.pop()),
-    outOffset: toSafeNumber(stack.pop()),
-    outSize: toSafeNumber(stack.pop()),
+    gasLimit,
+    target,
+    inOffset: input.offset,
+    inSize: input.size,
+    outOffset: output.offset,
+    outSize: output.size,
   }
 }
 
@@ -1377,8 +1383,7 @@ function popLog(
   if (isStatic) {
     throw new QRLVMError('QRL static execution cannot emit logs')
   }
-  const offset = toSafeNumber(stack.pop())
-  const dataSize = toSafeNumber(stack.pop())
+  const { offset, size: dataSize } = toMemoryRange(stack.pop(), stack.pop())
   const topics: Uint8Array[] = []
   for (let i = 0; i < topicCount; i++) {
     topics.push(stack.pop().toBytes64())
@@ -1410,6 +1415,23 @@ function toSafeNumber(value: QRLUint512): number {
     throw new QRLVMError(`QRL value exceeds safe JS integer=${bigint.toString()}`)
   }
   return Number(bigint)
+}
+
+// A range of memory, from its offset and size on the stack. An empty range
+// touches no memory, so its offset can be any word.
+function toMemoryRange(offset: QRLUint512, size: QRLUint512): { offset: number; size: number } {
+  const sizeBytes = toSafeNumber(size)
+  if (sizeBytes === 0) {
+    return { offset: 0, size: 0 }
+  }
+  return { offset: toSafeNumber(offset), size: sizeBytes }
+}
+
+// An offset into call data or code, which read as zeros past their end
+// however far the offset lies beyond it.
+function toDataOffset(value: QRLUint512): number {
+  const offset = value.toBigInt()
+  return offset > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(offset)
 }
 
 function readPadded(source: Uint8Array, offset: number, size: number): Uint8Array {
