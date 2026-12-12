@@ -24,6 +24,8 @@ interface QRLStateLayer {
   accounts: Map<string, QRLAccount | undefined>
   code: Map<string, Uint8Array>
   storage: Map<string, Map<string, Uint8Array>>
+  /** The accounts that were touched while empty, to be dropped if they still are. */
+  touched: Set<string>
 }
 
 export interface QRLStateManagerOptions {
@@ -87,11 +89,47 @@ export class QRLStateManager {
 
   public async addBalance(address: qrl.QRLAddress, amount: bigint): Promise<void> {
     const balance = normalizeBalance(amount)
+    if (balance === 0n) {
+      // As in go-qrl, an account that is given nothing is touched and no more.
+      await this.touchAccount(address)
+      return
+    }
     await this.setBalance(address, (await this.getBalance(address)) + balance)
+  }
+
+  /**
+   * go-qrl keeps no empty account that a transaction has touched: one without
+   * nonce, balance and code, which only the genesis can have put in the state.
+   * The touch is noted here, and undone if it is reverted.
+   * cleanupTouchedAccounts drops the account, if it is still empty then.
+   */
+  public async touchAccount(address: qrl.QRLAddress): Promise<void> {
+    if (this.getAccountSync(address)?.isEmpty() === true) {
+      this.topLayer().touched.add(addressKey(address))
+    }
+  }
+
+  /**
+   * Drops the accounts that were touched and are empty, with their storage,
+   * as go-qrl does when a transaction ends and before it takes a state root.
+   */
+  public async cleanupTouchedAccounts(): Promise<void> {
+    const layer = this.topLayer()
+    for (const key of layer.touched) {
+      if (layer.accounts.get(key)?.isEmpty() === true) {
+        layer.accounts.set(key, undefined)
+        layer.code.delete(key)
+        layer.storage.delete(key)
+      }
+    }
+    layer.touched.clear()
   }
 
   public async subBalance(address: qrl.QRLAddress, amount: bigint): Promise<void> {
     const balance = normalizeBalance(amount)
+    if (balance === 0n) {
+      return
+    }
     const current = await this.getBalance(address)
     if (balance > current) {
       throw QRLJSErrorWithoutCode('QRL account balance underflow')
@@ -152,6 +190,9 @@ export class QRLStateManager {
    * Keccak-512 hash of its address.
    */
   public async getStateRoot(): Promise<Uint8Array> {
+    // go-qrl takes no root of a state with touched empty accounts in it.
+    await this.cleanupTouchedAccounts()
+
     const trie = new MerklePatriciaTrie()
     const layer = this.topLayer()
 
@@ -276,6 +317,7 @@ function emptyLayer(): QRLStateLayer {
     accounts: new Map(),
     code: new Map(),
     storage: new Map(),
+    touched: new Set(),
   }
 }
 
@@ -299,7 +341,7 @@ function copyLayer(layer: QRLStateLayer): QRLStateLayer {
     accounts.set(address, account?.clone())
   }
 
-  return { accounts, code, storage }
+  return { accounts, code, storage, touched: new Set(layer.touched) }
 }
 
 function addressKey(address: qrl.QRLAddress): string {

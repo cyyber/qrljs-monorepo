@@ -52,6 +52,75 @@ describe('QRLStateManager', () => {
     await assertRejects(() => state.setNonce(addr, stateQrl.QRL_STATE_NONCE_MAX + 1n))
   })
 
+  it('gives and takes nothing as go-qrl does', async () => {
+    // From go-qrl: the root of a state with an empty account, which has
+    // storage, beside one with a balance, and the root after AddBalance of
+    // nothing touched the empty one, which go-qrl then drops.
+    const empty = address(1)
+    const funded = address(2)
+    const missing = address(3)
+    const slot = new Uint8Array(64)
+    slot[63] = 1
+    const value = new Uint8Array(64)
+    value[63] = 0x2a
+    const state = new stateQrl.QRLStateManager()
+    await state.putAccount(empty, new stateQrl.QRLAccount())
+    await state.putStorage(empty, slot, value)
+    await state.setBalance(funded, 5n)
+    const withEmpty = `0x${'8506e95b641fc65328bad2190a167dbcc35ca770adfa740d508a93ae09df163c'}${'37ebc110938b6f0f6a14df47ede483b602ec25dec7d9b4e4af510b16fb34474d'}`
+    const withoutEmpty = `0x${'8e6f115c71388593666a7ef2cd630b7488f25150ec2a8fb0db08f7e0d117d061'}${'b2a3e88c4cf556e7c2a813367337b36be568657cc89c602ac30aaee89251ddb8'}`
+
+    assert.strictEqual(bytesToHex(await state.getStateRoot()), withEmpty)
+
+    // Nothing given to an account that is not there does not make it, and
+    // nothing taken touches no account.
+    await state.addBalance(missing, 0n)
+    await state.subBalance(missing, 0n)
+    await state.subBalance(empty, 0n)
+    await state.addBalance(funded, 0n)
+    await state.touchAccount(funded)
+    await state.cleanupTouchedAccounts()
+    assert.isFalse(await state.accountExists(missing))
+    assert.isTrue(await state.accountExists(empty))
+    assert.strictEqual(await state.getBalance(funded), 5n)
+    assert.strictEqual(bytesToHex(await state.getStateRoot()), withEmpty)
+
+    // A touch that is reverted is undone.
+    await state.checkpoint()
+    await state.addBalance(empty, 0n)
+    await state.revert()
+    await state.cleanupTouchedAccounts()
+    assert.isTrue(await state.accountExists(empty))
+
+    // Touched and then given something, the account is empty no more, and
+    // keeps its storage.
+    const kept = state.shallowCopy()
+    await kept.addBalance(empty, 0n)
+    await kept.addBalance(empty, 1n)
+    await kept.cleanupTouchedAccounts()
+    assert.strictEqual(await kept.getBalance(empty), 1n)
+    assert.deepEqual(await kept.getStorage(empty, slot), value)
+
+    // Touched, it is there until the transaction ends, and then dropped with
+    // its storage.
+    await state.checkpoint()
+    await state.addBalance(empty, 0n)
+    await state.commit()
+    assert.isTrue(await state.accountExists(empty))
+    await state.cleanupTouchedAccounts()
+    assert.isFalse(await state.accountExists(empty))
+    assert.deepEqual(await state.getStorage(empty, slot), new Uint8Array(64))
+    assert.strictEqual(bytesToHex(await state.getStateRoot()), withoutEmpty)
+
+    // A state root is of the state without the touched empty accounts.
+    const rooted = new stateQrl.QRLStateManager()
+    await rooted.putAccount(empty, new stateQrl.QRLAccount())
+    await rooted.setBalance(funded, 5n)
+    await rooted.addBalance(empty, 0n)
+    assert.strictEqual(bytesToHex(await rooted.getStateRoot()), withoutEmpty)
+    assert.isFalse(await rooted.accountExists(empty))
+  })
+
   it('stores code defensively and updates the account code hash', async () => {
     const state = new stateQrl.QRLStateManager()
     const addr = address(3)
