@@ -1,3 +1,5 @@
+import { qrl as txQrl } from '@theqrl/tx'
+
 import type { qrl } from '@theqrl/util'
 
 import { createQRLLogsBloom } from './bloom.ts'
@@ -6,6 +8,7 @@ import type { QRLLog } from './log.ts'
 import {
   copyBytes,
   hex,
+  numberQuantity,
   optionalHex,
   optionalNumberQuantity,
   optionalQuantity,
@@ -33,6 +36,7 @@ export interface QRLReceiptData {
 }
 
 export interface QRLReceiptJSON {
+  type: QRLJSONHex
   transactionHash: QRLJSONHex
   blockHash?: QRLJSONHex
   blockNumber?: QRLJSONHex
@@ -150,6 +154,8 @@ export class QRLReceipt {
 
   public toJSON(): QRLReceiptJSON {
     return {
+      // The type of the transaction: go-qrl has the one.
+      type: numberQuantity(txQrl.QRL_DYNAMIC_FEE_TX_TYPE),
       transactionHash: hex(this._txHash),
       blockHash: optionalHex(this._blockHash),
       blockNumber: optionalQuantity(this.blockNumber),

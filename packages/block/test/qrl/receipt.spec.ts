@@ -27,6 +27,8 @@ describe('QRLReceipt', () => {
     const creation = receipt({ to: undefined, createdAddress })
 
     assert.strictEqual(success.toJSON().status, '0x1')
+    // go-qrl gives a receipt the type of its transaction.
+    assert.strictEqual(success.toJSON().type, '0x2')
     assert.strictEqual(failure.toJSON().status, '0x0')
     assert.strictEqual(creation.toJSON().contractAddress, createdAddress.toString())
   })
