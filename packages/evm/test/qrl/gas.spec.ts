@@ -66,7 +66,7 @@ describe('QRL gas accounting helpers', () => {
     assert.strictEqual(qrl.qrlKeccak256DynamicGas(65), 12n)
     assert.strictEqual(qrl.qrlLogDynamicGas(2, 10), 1205n)
     assert.strictEqual(qrl.qrlCreateInitCodeGas(65), 4n)
-    assert.strictEqual(qrl.qrlCreate2InitCodeGas(65), 16n)
+    assert.strictEqual(qrl.qrlCreate2InitCodeGas(65), 28n)
     assert.strictEqual(qrl.qrlExpDynamicGas(0), 10n)
     assert.strictEqual(qrl.qrlExpDynamicGas(3), 160n)
   })
@@ -74,7 +74,7 @@ describe('QRL gas accounting helpers', () => {
   it('combines dynamic gas by opcode without executing it', () => {
     assert.strictEqual(qrl.qrlDynamicGas(0x20, { hashSizeBytes: 65, memoryTargetBytes: 64 }), 15n)
     assert.strictEqual(qrl.qrlDynamicGas(0xc2, { logDataSizeBytes: 10 }), 1205n)
-    assert.strictEqual(qrl.qrlDynamicGas(0xf5, { initCodeSizeBytes: 65 }), 16n)
+    assert.strictEqual(qrl.qrlDynamicGas(0xf5, { initCodeSizeBytes: 65 }), 28n)
     assert.strictEqual(
       qrl.qrlDynamicGas(0x52, { memoryCurrentBytes: 64, memoryTargetBytes: 128 }),
       3n,

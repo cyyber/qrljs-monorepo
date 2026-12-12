@@ -1,6 +1,6 @@
 import { keccak_512 } from '@noble/hashes/sha3.js'
 import { qrl as stateQrl } from '@theqrl/statemanager'
-import { qrl as utilQrl } from '@theqrl/util'
+import { hexToBytes, qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
@@ -187,6 +187,27 @@ describe('QRLEVM create opcodes', () => {
     assert.isUndefined(created.exceptionError)
     assert.strictEqual(created.gasUsed, 32042n)
     assert.isUndefined(created2.exceptionError)
-    assert.strictEqual(created2.gasUsed, 32051n)
+    assert.strictEqual(created2.gasUsed, 32057n)
+  })
+
+  it('prices the CREATE2 init code hash at the Keccak-512 word gas as go-qrl does', async () => {
+    // PUSH1 salt, PUSH size, PUSH1 offset, PUSH1 value, CREATE2, then return
+    // the created address. The gas is what go-qrl's QRVM charges.
+    const tenWords = '600061028060006000f560005260406000f3'
+    const oneWord = '6000604060006000f560005260406000f3'
+
+    for (const [code, gasUsed] of [
+      [tenWords, 32194n],
+      [oneWord, 32041n],
+    ] as const) {
+      const result = await new qrl.QRLEVM().runCode({
+        to: address(8),
+        gasLimit: 10_000_000n,
+        code: hexToBytes(`0x${code}`),
+      })
+
+      assert.isUndefined(result.exceptionError)
+      assert.strictEqual(result.gasUsed, gasUsed)
+    }
   })
 })

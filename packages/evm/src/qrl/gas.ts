@@ -247,8 +247,9 @@ export function qrlCreateInitCodeGas(sizeBytes: bigint | number): bigint {
   return qrlWordGas(sizeBytes) * QRL_GAS.initCodeWord
 }
 
+// CREATE2 hashes its init code with Keccak-512 to derive the address.
 export function qrlCreate2InitCodeGas(sizeBytes: bigint | number): bigint {
-  return qrlCreateInitCodeGas(sizeBytes) + qrlKeccak256DynamicGas(sizeBytes)
+  return qrlCreateInitCodeGas(sizeBytes) + qrlKeccak512DynamicGas(sizeBytes)
 }
 
 export function qrlExpDynamicGas(exponentByteLength: bigint | number): bigint {
