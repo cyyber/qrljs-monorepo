@@ -185,6 +185,33 @@ describe('QRLTransaction', () => {
     )
   })
 
+  it('rejects a serialized integer with leading zero bytes as go-qrl does', () => {
+    const tx = qrl.createQRLDynamicFeeTransaction(
+      txData({ to: qrlUtil.QRLAddress.fromString(ADDRESS), value: 5n }),
+    )
+    const serializeWithField = (index: number, field: Uint8Array) => {
+      const raw: Uint8Array[] = tx.raw() as unknown as Uint8Array[]
+      raw[index] = field
+      return Uint8Array.from([qrl.QRL_DYNAMIC_FEE_TX_TYPE, ...RLP.encode(raw)])
+    }
+
+    // The chain id, the nonce, the tip, the fee cap, the gas limit and the value.
+    for (const index of [0, 1, 2, 3, 4, 6]) {
+      const field = (tx.raw() as unknown as Uint8Array[])[index]
+      assert.doesNotThrow(() =>
+        qrl.QRLDynamicFeeTransaction.fromSerialized(serializeWithField(index, field)),
+      )
+      // The same number with a zero byte before it, and zero as a byte of its own.
+      for (const padded of [Uint8Array.from([0, ...field]), new Uint8Array([0])]) {
+        assert.throws(
+          () => qrl.QRLDynamicFeeTransaction.fromSerialized(serializeWithField(index, padded)),
+          /leading zero bytes/,
+          `field ${index}`,
+        )
+      }
+    }
+  })
+
   it('rejects unsupported serialized transaction types', () => {
     assert.throws(() => qrl.QRLDynamicFeeTransaction.fromSerialized(new Uint8Array([1, 2, 3])))
     assert.throws(() => qrl.QRLTransaction.fromSerialized(new Uint8Array([1, 2, 3])))

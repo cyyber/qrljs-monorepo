@@ -216,13 +216,13 @@ export class QRLDynamicFeeTransaction {
 
     const toBytes = asBytes(to)
     return new QRLDynamicFeeTransaction({
-      chainId: bytesToBigInt(asBytes(chainId)),
-      nonce: bytesToBigInt(asBytes(nonce)),
-      gasTipCap: bytesToBigInt(asBytes(gasTipCap)),
-      gasFeeCap: bytesToBigInt(asBytes(gasFeeCap)),
-      gasLimit: bytesToBigInt(asBytes(gasLimit)),
+      chainId: asInteger('chainId', chainId),
+      nonce: asInteger('nonce', nonce),
+      gasTipCap: asInteger('gasTipCap', gasTipCap),
+      gasFeeCap: asInteger('gasFeeCap', gasFeeCap),
+      gasLimit: asInteger('gasLimit', gasLimit),
       to: toBytes.length === 0 ? undefined : qrl.QRLAddress.fromBytes(toBytes),
-      value: bytesToBigInt(asBytes(value)),
+      value: asInteger('value', value),
       data: asBytes(data),
       accessList: accessListFromBytes(accessList),
       descriptor: asBytes(descriptor),
@@ -318,6 +318,15 @@ function asBytes(value: unknown): Uint8Array {
     throw QRLJSErrorWithoutCode('Invalid QRL dynamic fee transaction scalar field')
   }
   return value
+}
+
+// go-qrl takes an integer in its shortest form only: without leading zero bytes.
+function asInteger(name: string, value: unknown): bigint {
+  const bytes = asBytes(value)
+  if (bytes[0] === 0) {
+    throw QRLJSErrorWithoutCode(`QRL ${name} has leading zero bytes`)
+  }
+  return bytesToBigInt(bytes)
 }
 
 // go-qrl hashes a transaction, and the fields its signature covers, with Keccak-512.
