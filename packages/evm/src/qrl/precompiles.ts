@@ -18,7 +18,10 @@ const SHA256_PER_WORD_GAS = 12n
 const IDENTITY_BASE_GAS = 15n
 const IDENTITY_PER_WORD_GAS = 3n
 const DEPOSIT_ROOT_SHA256_OPS = 238n
-const BIG_MODEXP_MIN_GAS = 200n
+const BIG_MODEXP_MIN_GAS = 500n
+// EIP-7823: the base, the exponent and the modulus are at most 8192 bits long.
+const BIG_MODEXP_MAX_LENGTH = 1024n
+const UINT64_MAX = 2n ** 64n - 1n
 
 const ZERO_CHUNK = new Uint8Array(32)
 
@@ -49,8 +52,23 @@ export function runQRLPrecompile(
     }
   }
 
+  let returnValue: Uint8Array
+  try {
+    returnValue = qrlPrecompileOutput(address, input)
+  } catch (error) {
+    // A precompile that rejects its input consumes all the gas of the call.
+    return {
+      returnValue: new Uint8Array(0),
+      gasUsed: gasLimit,
+      gasRemaining: 0n,
+      gasRefund: 0n,
+      exceptionError:
+        error instanceof QRLVMError ? error : new QRLVMError((error as Error).message),
+    }
+  }
+
   return {
-    returnValue: qrlPrecompileOutput(address, input),
+    returnValue,
     gasUsed,
     gasRemaining: gasLimit - gasUsed,
     gasRefund,
@@ -118,11 +136,17 @@ function bigModExpGas(input: Uint8Array): bigint {
     expHead = bytesToBigInt(getData(payload, baseLen, expLen))
   }
 
+  // EIP-7883, as in go-qrl: 16 gas per exponent byte beyond the first 32, a
+  // multiplication complexity of 16 up to 32 bytes and of 2 * ceil(x / 8)^2
+  // above, no divisor, and a minimum of 500 gas.
   const msb = expHead === 0n ? 0n : BigInt(expHead.toString(2).length - 1)
-  const adjustedExpLen = (expLen > 32n ? (expLen - 32n) * 8n : 0n) + msb
+  const adjustedExpLen = (expLen > 32n ? (expLen - 32n) * 16n : 0n) + msb
   const maxLen = baseLen > modLen ? baseLen : modLen
-  let gas = ((maxLen + 7n) / 8n) ** 2n
-  gas = (gas * (adjustedExpLen > 1n ? adjustedExpLen : 1n)) / 3n
+  const multComplexity = maxLen <= 32n ? 16n : 2n * ((maxLen + 7n) / 8n) ** 2n
+  const gas = multComplexity * (adjustedExpLen > 1n ? adjustedExpLen : 1n)
+  if (gas > UINT64_MAX) {
+    return UINT64_MAX
+  }
   return gas < BIG_MODEXP_MIN_GAS ? BIG_MODEXP_MIN_GAS : gas
 }
 
@@ -130,6 +154,13 @@ function bigModExp(input: Uint8Array): Uint8Array {
   const baseLen = bytesToBigInt(getData(input, 0, 32))
   const expLen = bytesToBigInt(getData(input, 32, 32))
   const modLen = bytesToBigInt(getData(input, 64, 32))
+  if (
+    baseLen > BIG_MODEXP_MAX_LENGTH ||
+    expLen > BIG_MODEXP_MAX_LENGTH ||
+    modLen > BIG_MODEXP_MAX_LENGTH
+  ) {
+    throw new QRLVMError('QRL modexp base, exponent or modulus length exceeds 1024 bytes')
+  }
   const payload = input.length > 96 ? input.slice(96) : new Uint8Array(0)
 
   if (baseLen === 0n && modLen === 0n) {

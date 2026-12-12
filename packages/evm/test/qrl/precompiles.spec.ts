@@ -130,6 +130,42 @@ describe('QRL precompiles', () => {
     }
   })
 
+  it('rejects a modexp length field above 1024 bytes', () => {
+    // The cases of go-qrl's TestPrecompiledModExpLengthLimit.
+    const word = (value: bigint) => {
+      const bytes = new Uint8Array(32)
+      new DataView(bytes.buffer).setBigUint64(24, value)
+      return bytes
+    }
+    // A length of 2^64, which truncates to zero when read as a uint64.
+    const overflow = new Uint8Array(32)
+    overflow[23] = 1
+    const run = (baseLen: Uint8Array, expLen: Uint8Array, modLen: Uint8Array) =>
+      qrl.runQRLPrecompile(
+        precompileAddress(5),
+        Uint8Array.from([...baseLen, ...expLen, ...modLen]),
+        2n ** 64n - 1n,
+        0n,
+      )
+
+    const atLimit = run(word(1024n), word(1024n), word(1024n))
+    assert.isUndefined(atLimit.exceptionError)
+    assert.strictEqual(atLimit.returnValue.length, 1024)
+
+    for (const [name, result] of [
+      ['base over the limit', run(word(1025n), word(0n), word(0n))],
+      ['exponent over the limit', run(word(0n), word(1025n), word(0n))],
+      ['modulus over the limit', run(word(0n), word(0n), word(1025n))],
+      ['base overflows uint64', run(overflow, word(0n), word(0n))],
+      ['exponent overflows uint64', run(word(0n), overflow, word(0n))],
+      ['modulus overflows uint64', run(word(0n), word(0n), overflow)],
+    ] as const) {
+      assert.instanceOf(result.exceptionError, qrl.QRLVMError, name)
+      assert.strictEqual(result.gasRemaining, 0n, name)
+      assert.strictEqual(result.returnValue.length, 0, name)
+    }
+  })
+
   it('fails precompile execution when supplied gas is too low', () => {
     const result = qrl.runQRLPrecompile(precompileAddress(2), new Uint8Array(65), 71n, 0n)
 
