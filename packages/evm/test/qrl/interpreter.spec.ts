@@ -1,5 +1,5 @@
-import { keccak_256 } from '@noble/hashes/sha3.js'
-import { qrl as utilQrl } from '@theqrl/util'
+import { keccak_256, keccak_512 } from '@noble/hashes/sha3.js'
+import { bytesToHex, qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
@@ -354,6 +354,45 @@ describe('QRLEVM interpreter', () => {
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(result.stack?.pop().toBigInt(), 1024n)
     assert.strictEqual(result.gasUsed, 66n)
+  })
+
+  it('hashes memory with KECCAK512 into a full 64-byte word', async () => {
+    const evm = new qrl.QRLEVM()
+    // PUSH1 0x2a PUSH0 MSTORE PUSH1 0x40 PUSH0 KECCAK512 PUSH0 MSTORE
+    // PUSH1 0x40 PUSH0 RETURN
+    const word = await evm.runCode({
+      code: new Uint8Array([
+        0x60, 0x2a, 0x5f, 0x52, 0x60, 0x40, 0x5f, 0x21, 0x5f, 0x52, 0x60, 0x40, 0x5f, 0xf3,
+      ]),
+    })
+    // PUSH0 PUSH0 KECCAK512 PUSH0 MSTORE PUSH1 0x40 PUSH0 RETURN
+    const empty = await evm.runCode({
+      code: new Uint8Array([0x5f, 0x5f, 0x21, 0x5f, 0x52, 0x60, 0x40, 0x5f, 0xf3]),
+    })
+
+    const hashedData = new Uint8Array(64)
+    hashedData[63] = 0x2a
+    assert.isUndefined(word.exceptionError)
+    assert.deepEqual([...word.returnValue], [...keccak_512(hashedData)])
+    assert.isUndefined(empty.exceptionError)
+    assert.strictEqual(
+      bytesToHex(empty.returnValue),
+      '0x0eab42de4c3ceb9235fc91acffe746b29c29a8c366b7c60e4e67c466f36a4304' +
+        'c00fa9caf9d87976ba469bcbe06713b435f091ef2769fb160cdab33d3670680e',
+    )
+  })
+
+  it('charges KECCAK512 gas per 64-byte word', async () => {
+    const evm = new qrl.QRLEVM()
+    // PUSH1 size PUSH0 KECCAK512: 3 + 2 + 60 gas, 12 a word hashed and 3 a
+    // word of new memory.
+    const gasFor = async (size: number) =>
+      (await evm.runCode({ code: new Uint8Array([0x60, size, 0x5f, 0x21, 0x00]) })).gasUsed
+
+    assert.strictEqual(await gasFor(0), 65n)
+    assert.strictEqual(await gasFor(1), 80n)
+    assert.strictEqual(await gasFor(64), 80n)
+    assert.strictEqual(await gasFor(65), 95n)
   })
 
   it('counts leading zero bits with CLZ at fast-step gas', async () => {

@@ -1,4 +1,4 @@
-import { keccak_256 } from '@noble/hashes/sha3.js'
+import { keccak_256, keccak_512 } from '@noble/hashes/sha3.js'
 import type { qrl as stateQrl } from '@theqrl/statemanager'
 import { qrl } from '@theqrl/util'
 import type { QRLTraceListener } from './trace.ts'
@@ -241,6 +241,17 @@ export class QRLInterpreter {
               memoryTargetBytes: memoryTarget(offset, size),
             })
             stack.push(QRLUint512.fromBytes(keccak_256(memory.getCopy(offset, size))))
+            break
+          }
+          case 0x21: {
+            const offset = toSafeNumber(stack.pop())
+            const size = toSafeNumber(stack.pop())
+            gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
+              hashSizeBytes: size,
+              memoryTargetBytes: memoryTarget(offset, size),
+            })
+            // The 64-byte hash fills the whole word.
+            stack.push(QRLUint512.fromBytes(keccak_512(memory.getCopy(offset, size))))
             break
           }
           case 0x30:

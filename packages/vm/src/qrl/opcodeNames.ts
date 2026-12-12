@@ -30,6 +30,7 @@ const NAMED: Record<number, string> = {
   0x1d: 'SAR',
   0x1e: 'CLZ',
   0x20: 'KECCAK256',
+  0x21: 'KECCAK512',
   0x30: 'ADDRESS',
   0x31: 'BALANCE',
   0x32: 'ORIGIN',

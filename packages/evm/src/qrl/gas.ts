@@ -24,6 +24,8 @@ export const QRL_GAS = {
   jumpdest: 1n,
   keccak256: 30n,
   keccak256Word: 6n,
+  keccak512: 60n,
+  keccak512Word: 12n,
   log: 375n,
   logData: 8n,
   logTopic: 375n,
@@ -129,6 +131,8 @@ export function qrlBaseGas(opcode: number): bigint {
 
     case 0x20:
       return QRL_GAS.keccak256
+    case 0x21:
+      return QRL_GAS.keccak512
 
     case 0x31:
     case 0x3b:
@@ -222,6 +226,10 @@ export function qrlCopyGas(sizeBytes: bigint | number): bigint {
 
 export function qrlKeccak256DynamicGas(sizeBytes: bigint | number): bigint {
   return qrlWordGas(sizeBytes) * QRL_GAS.keccak256Word
+}
+
+export function qrlKeccak512DynamicGas(sizeBytes: bigint | number): bigint {
+  return qrlWordGas(sizeBytes) * QRL_GAS.keccak512Word
 }
 
 export function qrlLogDynamicGas(
@@ -384,6 +392,8 @@ export function qrlDynamicGas(opcode: number, options: QRLDynamicGasOptions = {}
   switch (opcode) {
     case 0x20:
       return memoryGas + qrlKeccak256DynamicGas(options.hashSizeBytes ?? 0n)
+    case 0x21:
+      return memoryGas + qrlKeccak512DynamicGas(options.hashSizeBytes ?? 0n)
     case 0x37:
     case 0x39:
     case 0x3c:
