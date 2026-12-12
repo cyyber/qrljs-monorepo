@@ -1066,6 +1066,18 @@ export class QRLInterpreter {
     if (options.kind === 'call' && options.isStatic && options.value !== 0n) {
       throw new QRLVMError('QRL static execution cannot transfer value')
     }
+    // A call the caller cannot fund does not run, and keeps its gas.
+    if (
+      options.kind === 'call' &&
+      options.value !== 0n &&
+      (await this.stateManager.getBalance(options.message.to)) < options.value
+    ) {
+      return nestedCallError(
+        options.gasLimit,
+        'QRL account balance underflow',
+        this.gasState.gasRefund,
+      )
+    }
 
     const isDelegateCall = options.kind === 'delegatecall'
     const address = isDelegateCall ? options.message.to : options.target

@@ -230,6 +230,33 @@ describe('QRLEVM call opcodes', () => {
     }
   })
 
+  it('returns the gas of a call its caller cannot fund as go-qrl does', async () => {
+    // A CALL with value 1 that forwards 65535 gas to an empty account. The gas
+    // is go-qrl's, and the same whether the caller has the 1 to send or not.
+    const target = utilQrl.QRLAddress.fromBytes(hexToBytes(`0x${'00'.repeat(62)}1234`))
+    const code = hexToBytes('0x6000600060006000600161123461fffff160005260406000f3')
+
+    for (const [balance, succeeded] of [
+      [1000n, 1n],
+      [0n, 0n],
+    ] as const) {
+      const stateManager = new stateQrl.QRLStateManager()
+      const caller = address(18)
+      await stateManager.setBalance(caller, balance)
+
+      const result = await new qrl.QRLEVM({ stateManager }).runCode({
+        to: caller,
+        gasLimit: 10_000_000n,
+        code,
+      })
+
+      assert.isUndefined(result.exceptionError)
+      assert.strictEqual(result.gasUsed, 34336n)
+      assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), succeeded)
+      assert.strictEqual(await stateManager.getBalance(target), succeeded)
+    }
+  })
+
   it('limits QRL child call gas with the 63/64 rule', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const caller = address(15)
