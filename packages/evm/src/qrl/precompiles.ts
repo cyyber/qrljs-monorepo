@@ -232,7 +232,8 @@ function bigModExp(input: Uint8Array): Uint8Array {
 }
 
 function modPow(baseInput: bigint, exponentInput: bigint, modulus: bigint): bigint {
-  let result = 1n
+  // Reduced, so that a zero exponent gives 0 modulo 1.
+  let result = 1n % modulus
   let base = baseInput % modulus
   let exponent = exponentInput
   while (exponent > 0n) {

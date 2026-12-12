@@ -174,6 +174,25 @@ describe('QRL precompiles', () => {
     }
   })
 
+  it('reduces a zero exponent modulo one to zero as go-qrl does', () => {
+    // 2^0 mod 1, which go-qrl answers with 0x00.
+    const word = (value: number) => {
+      const bytes = new Uint8Array(32)
+      bytes[31] = value
+      return bytes
+    }
+    const result = qrl.runQRLPrecompile(
+      precompileAddress(5),
+      Uint8Array.from([...word(1), ...word(1), ...word(1), 2, 0, 1]),
+      500n,
+      0n,
+    )
+
+    assert.isUndefined(result.exceptionError)
+    assert.strictEqual(result.gasUsed, 500n)
+    assert.strictEqual(bytesToHex(result.returnValue), '0x00')
+  })
+
   it('matches go-qrl SHAKE256 output and gas at address 0x06', () => {
     // From go-qrl: the output and the required gas of its shake256hash
     // precompile, which always returns 64 bytes.
