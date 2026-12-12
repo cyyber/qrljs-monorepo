@@ -18,6 +18,12 @@ export interface QRLRunTxOptions {
   context?: QRLRunTxContext
   skipBalance?: boolean
   skipNonce?: boolean
+  /**
+   * The gas the transactions before this one have used in its block. Given,
+   * the gas limit of the transaction has to fit in the gas the block has
+   * left, of the gas limit in the context, as go-qrl has it.
+   */
+  blockGasUsed?: bigint
 }
 
 const QRL_MAX_FEE_PER_GAS = (1n << 256n) - 1n
@@ -46,6 +52,14 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
   const upfrontCost = maxGasCost + tx.value
   if (options.skipBalance !== true && (await stateManager.getBalance(sender)) < upfrontCost) {
     throw qrlRunTxError('INSUFFICIENT_FUNDS', 'QRL sender has insufficient funds')
+  }
+
+  // go-qrl takes the gas limit of a transaction out of the gas of its block.
+  if (options.blockGasUsed !== undefined && tx.gasLimit > context.gasLimit - options.blockGasUsed) {
+    throw qrlRunTxError(
+      'GAS_LIMIT_REACHED',
+      'QRL transaction gas limit is above the gas left in the block',
+    )
   }
 
   const intrinsicGas = qrlIntrinsicGas(tx)

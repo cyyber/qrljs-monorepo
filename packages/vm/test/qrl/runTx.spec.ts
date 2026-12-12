@@ -196,6 +196,52 @@ describe('runQRLTx', () => {
     assert.strictEqual(await created.getBalance(sender), 10n ** 18n - 53018n * 9n)
   })
 
+  it('refuses a transaction that does not fit in the gas its block has left', async () => {
+    // From go-qrl: the gas limit of a transaction is taken out of the gas of
+    // its block, after the funds of the sender are checked and before the
+    // intrinsic gas is, and what the transaction does not use goes back.
+    const stateManager = new stateQrl.QRLStateManager()
+    const sender = address(1)
+    await stateManager.setBalance(sender, 10n ** 18n)
+    const context = { chainId: 1n, baseFee: 7n, noBaseFee: false, gasLimit: 100000n }
+    const fees = { gasTipCap: 2n, gasFeeCap: 100n }
+    const refusal = async (
+      data: Partial<txQrl.QRLDynamicFeeTxData>,
+      blockGasUsed?: bigint,
+      from = sender,
+    ): Promise<string> => {
+      try {
+        await qrl.runQRLTx({
+          tx: tx({ ...fees, nonce: await stateManager.getNonce(from), ...data }),
+          stateManager,
+          sender: from,
+          context,
+          blockGasUsed,
+        })
+      } catch (error) {
+        return (error as qrl.QRLRunTxError).code
+      }
+      return 'ran'
+    }
+
+    assert.strictEqual(await refusal({ gasLimit: 50000n }, 50001n), 'GAS_LIMIT_REACHED')
+    assert.strictEqual(await refusal({ gasLimit: 100001n }, 0n), 'GAS_LIMIT_REACHED')
+    assert.strictEqual(await refusal({ gasLimit: 20000n }, 90000n), 'GAS_LIMIT_REACHED')
+    assert.strictEqual(
+      await refusal({ gasLimit: 50000n }, 50001n, address(3)),
+      'INSUFFICIENT_FUNDS',
+    )
+    assert.strictEqual(await stateManager.getNonce(sender), 0n)
+    assert.strictEqual(await stateManager.getBalance(sender), 10n ** 18n)
+
+    // It fits exactly, and uses 21000 of what it was given.
+    assert.strictEqual(await refusal({ gasLimit: 50000n }, 50000n), 'ran')
+    assert.strictEqual(await refusal({ gasLimit: 79000n }, 21000n), 'ran')
+    assert.strictEqual(await refusal({ gasLimit: 79001n }, 42000n), 'GAS_LIMIT_REACHED')
+    // Without the gas used in the block, the block is not looked at.
+    assert.strictEqual(await refusal({ gasLimit: 200000n }), 'ran')
+  })
+
   it('rejects fee cap below base fee or priority tip', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)
