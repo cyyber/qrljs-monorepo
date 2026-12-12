@@ -97,6 +97,19 @@ describe('QRLBlockHeader', () => {
     assert.throws(() => new qrl.QRLBlockHeader({ number: -1n }))
   })
 
+  it('holds the gas and the time to 64 bits as go-qrl does', () => {
+    // go-qrl has the gas limit, the gas used and the time of a header as
+    // 64-bit integers, and the number and the base fee as big ones.
+    const max = (1n << 64n) - 1n
+    for (const field of ['gasLimit', 'gasUsed', 'timestamp'] as const) {
+      assert.strictEqual(new qrl.QRLBlockHeader({ [field]: max })[field], max)
+      assert.throws(() => new qrl.QRLBlockHeader({ [field]: max + 1n }), field)
+    }
+    for (const field of ['number', 'baseFee'] as const) {
+      assert.strictEqual(new qrl.QRLBlockHeader({ [field]: max + 1n })[field], max + 1n)
+    }
+  })
+
   it('defensively copies byte fields from constructor inputs', () => {
     const parentHash = new Uint8Array(64).fill(1)
     const transactionsRoot = new Uint8Array(64).fill(2)

@@ -21,6 +21,8 @@ import {
 import type { Input } from '@theqrl/rlp'
 import type { QRLJSONHex } from './utils.ts'
 
+const MAX_UINT64 = (1n << 64n) - 1n
+
 export interface QRLBlockHeaderData {
   parentHash?: Uint8Array
   number?: bigint
@@ -111,6 +113,16 @@ export class QRLBlockHeader {
     ] as const) {
       if (value < 0n) {
         throw qrlBlockError(`QRL header ${name} must be non-negative`)
+      }
+    }
+    // go-qrl holds the gas and the time of a header in 64 bits each.
+    for (const [name, value] of [
+      ['timestamp', this.timestamp],
+      ['gasLimit', this.gasLimit],
+      ['gasUsed', this.gasUsed],
+    ] as const) {
+      if (value > MAX_UINT64) {
+        throw qrlBlockError(`QRL header ${name} must fit in 64 bits`)
       }
     }
 
