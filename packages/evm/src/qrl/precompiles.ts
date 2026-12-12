@@ -17,7 +17,7 @@ const SHA256_BASE_GAS = 60n
 const SHA256_PER_WORD_GAS = 12n
 const IDENTITY_BASE_GAS = 15n
 const IDENTITY_PER_WORD_GAS = 3n
-const DEPOSIT_ROOT_SHA256_OPS = 238n
+const DEPOSIT_ROOT_GAS = 18000n
 const BIG_MODEXP_MIN_GAS = 500n
 // EIP-7823: the base, the exponent and the modulus are at most 8192 bits long.
 const BIG_MODEXP_MAX_LENGTH = 1024n
@@ -78,7 +78,7 @@ export function runQRLPrecompile(
 export function qrlPrecompileGas(address: qrl.QRLAddress, input: Uint8Array): bigint {
   switch (precompileId(address)) {
     case PRECOMPILE_DEPOSIT_ROOT:
-      return (wordGas(64) * SHA256_PER_WORD_GAS + SHA256_BASE_GAS) * DEPOSIT_ROOT_SHA256_OPS
+      return DEPOSIT_ROOT_GAS
     case PRECOMPILE_SHA256:
       return wordGas(input.length) * SHA256_PER_WORD_GAS + SHA256_BASE_GAS
     case PRECOMPILE_IDENTITY:
@@ -192,16 +192,23 @@ function modPow(baseInput: bigint, exponentInput: bigint, modulus: bigint): bigi
   return result
 }
 
+// The SSZ hash tree root of the deposit data. As in go-qrl, the input is its
+// fields concatenated without padding, in SSZ field order:
+//
+//   pubkey(2592) || withdrawal_recipient(64) || amount(8, little-endian) ||
+//   randao_commitment(64) || signature(4627)
 function depositRoot(input: Uint8Array): Uint8Array {
   const publicKey = getData(input, 0, 2592)
-  const withdrawalCredentials = getData(input, 2592, 64)
+  const withdrawalRecipient = getData(input, 2592, 64)
   const amount = getData(input, 2656, 8)
-  const signature = getData(input, 2664, 4627)
+  const randaoCommitment = getData(input, 2664, 64)
+  const signature = getData(input, 2728, 4627)
 
   return merkleize([
     merkleize(chunks(publicKey)),
-    merkleize(chunks(withdrawalCredentials)),
+    merkleize(chunks(withdrawalRecipient)),
     amountChunk(amount),
+    merkleize(chunks(randaoCommitment)),
     merkleize(chunks(signature)),
   ])
 }
