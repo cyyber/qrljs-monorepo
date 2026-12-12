@@ -67,6 +67,7 @@ const NAMED: Record<number, string> = {
   0x59: 'MSIZE',
   0x5a: 'GAS',
   0x5b: 'JUMPDEST',
+  0x5e: 'MCOPY',
   0x5f: 'PUSH0',
   0xf0: 'CREATE',
   0xf1: 'CALL',

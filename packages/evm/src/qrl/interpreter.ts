@@ -463,6 +463,24 @@ export class QRLInterpreter {
             break
           case 0x5b:
             break
+          case 0x5e: {
+            const dst = stack.pop()
+            const src = stack.pop()
+            const size = toSafeNumber(stack.pop())
+            if (size === 0) {
+              // An empty copy touches no memory, whatever its offsets are.
+              break
+            }
+            const dstOffset = toSafeNumber(dst)
+            const srcOffset = toSafeNumber(src)
+            gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
+              copySizeBytes: size,
+              memoryTargetBytes: memoryTarget(Math.max(dstOffset, srcOffset), size),
+            })
+            // getCopy returns a copy, so overlapping ranges are safe.
+            memory.set(dstOffset, size, memory.getCopy(srcOffset, size))
+            break
+          }
           case 0x5f:
             stack.push(QRLUint512.zero())
             break

@@ -106,6 +106,7 @@ export function qrlBaseGas(opcode: number): bigint {
     case 0x51:
     case 0x52:
     case 0x53:
+    case 0x5e:
       return QRL_GAS.fastestStep
 
     case 0x02:
@@ -387,6 +388,7 @@ export function qrlDynamicGas(opcode: number, options: QRLDynamicGasOptions = {}
     case 0x39:
     case 0x3c:
     case 0x3e:
+    case 0x5e:
       return memoryGas + qrlCopyGas(options.copySizeBytes ?? 0n)
     case 0x0a:
       return qrlExpDynamicGas(options.exponentByteLength ?? 0n)
