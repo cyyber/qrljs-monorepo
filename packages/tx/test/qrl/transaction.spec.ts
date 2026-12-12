@@ -1,6 +1,7 @@
 import { assert, describe, it } from 'vitest'
 
-import { bytesToHex } from '@theqrl/util'
+import { RLP } from '@theqrl/rlp'
+import { bytesToHex, qrl as qrlUtil } from '@theqrl/util'
 
 import { qrl } from '../../src/index.ts'
 
@@ -100,6 +101,28 @@ describe('QRLTransaction', () => {
       bytesToHex(changedAuth.getMessageToSign()),
     )
     assert.notStrictEqual(bytesToHex(tx.hash()), bytesToHex(changedAuth.hash()))
+  })
+
+  it('rejects a serialized access list storage key that is not 64 bytes', () => {
+    const address = qrlUtil.QRLAddress.fromString(ADDRESS)
+    const tx = qrl.createQRLDynamicFeeTransaction(
+      txData({ accessList: [{ address, storageKeys: [new Uint8Array(64).fill(7)] }] }),
+    )
+    const serializeWithStorageKey = (storageKey: Uint8Array) => {
+      const raw = tx.raw()
+      raw[8][0][1][0] = storageKey
+      return Uint8Array.from([qrl.QRL_DYNAMIC_FEE_TX_TYPE, ...RLP.encode(raw)])
+    }
+
+    const decoded = qrl.QRLDynamicFeeTransaction.fromSerialized(
+      serializeWithStorageKey(new Uint8Array(64).fill(8)),
+    )
+    assert.strictEqual(bytesToHex(decoded.accessList[0].storageKeys[0]), `0x${'08'.repeat(64)}`)
+    assert.throws(
+      () =>
+        qrl.QRLDynamicFeeTransaction.fromSerialized(serializeWithStorageKey(new Uint8Array(32))),
+      /storage key length=32/,
+    )
   })
 
   it('rejects unsupported serialized transaction types', () => {

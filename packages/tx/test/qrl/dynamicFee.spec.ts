@@ -78,6 +78,20 @@ describe('QRLDynamicFeeTransaction', () => {
     )
   })
 
+  it('accepts only 64-byte access list storage keys', () => {
+    const withStorageKey = (storageKey: Uint8Array) =>
+      qrl.createQRLDynamicFeeTransaction({
+        ...baseTxData(),
+        accessList: [
+          { address: qrlUtil.QRLAddress.fromString(ADDRESS), storageKeys: [storageKey] },
+        ],
+      })
+
+    assert.doesNotThrow(() => withStorageKey(new Uint8Array(64)))
+    assert.throws(() => withStorageKey(new Uint8Array(32)), /storage key length=32/)
+    assert.throws(() => withStorageKey(new Uint8Array(65)), /storage key length=65/)
+  })
+
   it('defaults optional fields', () => {
     const tx = qrl.createQRLDynamicFeeTransaction(baseTxData())
 
@@ -96,7 +110,7 @@ describe('QRLDynamicFeeTransaction', () => {
     const extraParams = new Uint8Array([4])
     const signature = new Uint8Array([5])
     const publicKey = new Uint8Array([6])
-    const storageKey = new Uint8Array([7])
+    const storageKey = new Uint8Array(64).fill(7)
     const tx = qrl.createQRLDynamicFeeTransaction({
       ...baseTxData(),
       data,
@@ -124,12 +138,12 @@ describe('QRLDynamicFeeTransaction', () => {
     assert.strictEqual(bytesToHex(tx.extraParams), '0x04')
     assert.strictEqual(bytesToHex(tx.signature), '0x05')
     assert.strictEqual(bytesToHex(tx.publicKey), '0x06')
-    assert.strictEqual(bytesToHex(tx.accessList[0].storageKeys[0]), '0x07')
+    assert.strictEqual(bytesToHex(tx.accessList[0].storageKeys[0]), `0x${'07'.repeat(64)}`)
   })
 
   it('formats JSON with QRL address, hex quantities, and access list entries', () => {
-    const storageKey = new Uint8Array(32)
-    storageKey[31] = 0x7b
+    const storageKey = new Uint8Array(64)
+    storageKey[63] = 0x7b
     const tx = qrl.createQRLDynamicFeeTransaction({
       ...baseTxData(),
       to: ADDRESS,
@@ -162,7 +176,7 @@ describe('QRLDynamicFeeTransaction', () => {
       accessList: [
         {
           address: checksummedAddress,
-          storageKeys: ['0x000000000000000000000000000000000000000000000000000000000000007b'],
+          storageKeys: [`0x${'00'.repeat(63)}7b`],
         },
       ],
       descriptor: '0x010203',
@@ -173,7 +187,7 @@ describe('QRLDynamicFeeTransaction', () => {
   })
 
   it('returns defensive copies from raw and signingRaw', () => {
-    const storageKey = new Uint8Array(32)
+    const storageKey = new Uint8Array(64)
     storageKey[0] = 0x07
     const tx = qrl.createQRLDynamicFeeTransaction({
       ...baseTxData(),

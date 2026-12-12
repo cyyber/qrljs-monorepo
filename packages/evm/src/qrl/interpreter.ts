@@ -415,7 +415,7 @@ export class QRLInterpreter {
             break
           }
           case 0x54: {
-            const key = stack.peek().toBytes32()
+            const key = stack.peek().toBytes64()
             const accessKey = storageAccessKey(message.to, key)
             const warmAccess = this.gasState.accessedStorage.has(accessKey)
             gasUsed = consumeGas(gasUsed, message.gasLimit, qrlSLoadDynamicGas(warmAccess))
@@ -429,7 +429,7 @@ export class QRLInterpreter {
             if (message.isStatic) {
               throw new QRLVMError('QRL static execution cannot write storage')
             }
-            const key = stack.pop().toBytes32()
+            const key = stack.pop().toBytes64()
             const value = stack.pop().toBytes64()
             const accessKey = storageAccessKey(message.to, key)
             const warmAccess = this.gasState.accessedStorage.has(accessKey)

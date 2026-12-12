@@ -21,8 +21,8 @@ describe('QRLEVM state opcodes', () => {
     })
     assert.isUndefined(store.exceptionError)
 
-    const key = new Uint8Array(32)
-    key[31] = 1
+    const key = new Uint8Array(64)
+    key[63] = 1
     const stored = await stateManager.getStorage(addr, key)
     assert.strictEqual(stored.length, 64)
     assert.strictEqual(stored[63], 0x2a)
@@ -33,6 +33,54 @@ describe('QRLEVM state opcodes', () => {
     })
     assert.isUndefined(load.exceptionError)
     assert.strictEqual(load.returnValue[63], 0x2a)
+  })
+
+  it('keys storage slots by all 512 bits', async () => {
+    const stateManager = new stateQrl.QRLStateManager()
+    const addr = address(1)
+    const evm = new qrl.QRLEVM({ stateManager })
+    // Slot 2^256 + 1 and slot 1 differ only above the low 32 bytes.
+    const highKey = new Uint8Array(64)
+    highKey[31] = 1
+    highKey[63] = 1
+    const lowKey = new Uint8Array(64)
+    lowKey[63] = 1
+
+    const result = await evm.runCode({
+      to: addr,
+      code: Uint8Array.from([
+        // PUSH1 0x2a PUSH33 2^256+1 SSTORE
+        0x60,
+        0x2a,
+        0x80,
+        ...highKey.subarray(31),
+        0x55,
+        // PUSH1 1 SLOAD PUSH0 MSTORE
+        0x60,
+        0x01,
+        0x54,
+        0x5f,
+        0x52,
+        // PUSH33 2^256+1 SLOAD PUSH1 0x40 MSTORE
+        0x80,
+        ...highKey.subarray(31),
+        0x54,
+        0x60,
+        0x40,
+        0x52,
+        // PUSH1 0x80 PUSH0 RETURN
+        0x60,
+        0x80,
+        0x5f,
+        0xf3,
+      ]),
+    })
+
+    assert.isUndefined(result.exceptionError)
+    assert.strictEqual(result.returnValue[63], 0)
+    assert.strictEqual(result.returnValue[127], 0x2a)
+    assert.strictEqual((await stateManager.getStorage(addr, highKey))[63], 0x2a)
+    assert.isTrue(stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(addr, lowKey)))
   })
 
   it('reads balances through BALANCE and SELFBALANCE', async () => {
@@ -128,16 +176,16 @@ describe('QRLEVM state opcodes', () => {
     })
     assert.instanceOf(revertResult.exceptionError, qrl.QRLVMRevert)
 
-    const key = new Uint8Array(32)
-    key[31] = 1
+    const key = new Uint8Array(64)
+    key[63] = 1
     assert.isTrue(stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(addr, key)))
   })
 
   it('charges cold and warm QRL SLOAD gas', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const addr = address(8)
-    const key = new Uint8Array(32)
-    key[31] = 1
+    const key = new Uint8Array(64)
+    key[63] = 1
     const value = new Uint8Array(64)
     value[63] = 0x2a
     await stateManager.putStorage(addr, key, value)
@@ -165,8 +213,8 @@ describe('QRLEVM state opcodes', () => {
   it('charges QRL SSTORE create/noop/clear gas and refunds', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const addr = address(9)
-    const key = new Uint8Array(32)
-    key[31] = 1
+    const key = new Uint8Array(64)
+    key[63] = 1
     const value = new Uint8Array(64)
     value[63] = 0x2a
     await stateManager.putStorage(addr, key, value)
@@ -213,16 +261,16 @@ describe('QRLEVM state opcodes', () => {
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(result.gasUsed, 22211n)
     assert.strictEqual(result.gasRefund, 19900n)
-    const key = new Uint8Array(32)
-    key[31] = 1
+    const key = new Uint8Array(64)
+    key[63] = 1
     assert.isTrue(stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(addr, key)))
   })
 
   it('rolls SSTORE clear refunds back when execution reverts', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const addr = address(21)
-    const key = new Uint8Array(32)
-    key[31] = 1
+    const key = new Uint8Array(64)
+    key[63] = 1
     const value = new Uint8Array(64)
     value[63] = 0x2a
     await stateManager.putStorage(addr, key, value)
@@ -243,8 +291,8 @@ describe('QRLEVM state opcodes', () => {
     const stateManager = new stateQrl.QRLStateManager()
     const parent = address(22)
     const child = address(23)
-    const key = new Uint8Array(32)
-    key[31] = 1
+    const key = new Uint8Array(64)
+    key[63] = 1
     const value = new Uint8Array(64)
     value[63] = 0x2a
     await stateManager.putStorage(child, key, value)
@@ -292,8 +340,8 @@ describe('QRLEVM state opcodes', () => {
     assert.strictEqual(result.gasUsed, 2306n)
     assert.strictEqual(result.gasRemaining, 0n)
     assert.strictEqual(result.gasRefund, 0n)
-    const key = new Uint8Array(32)
-    key[31] = 1
+    const key = new Uint8Array(64)
+    key[63] = 1
     assert.isTrue(stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(addr, key)))
   })
 

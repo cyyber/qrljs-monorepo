@@ -76,8 +76,8 @@ describe('QRLStateManager', () => {
   it('stores 64-byte storage values behind 32-byte keys', async () => {
     const state = new stateQrl.QRLStateManager()
     const addr = address(4)
-    const key = new Uint8Array(32)
-    key[31] = 1
+    const key = new Uint8Array(64)
+    key[63] = 1
     const value = new Uint8Array(64)
     value[63] = 42
 
@@ -91,13 +91,14 @@ describe('QRLStateManager', () => {
     stored[63] = 2
     assert.strictEqual((await state.getStorage(addr, key))[63], 42)
 
-    await assertRejects(() => state.getStorage(addr, new Uint8Array(31)))
+    await assertRejects(() => state.getStorage(addr, new Uint8Array(63)))
+    await assertRejects(() => state.getStorage(addr, new Uint8Array(32)))
     await assertRejects(() => state.putStorage(addr, key, new Uint8Array(32)))
   })
 
   it('clears storage only for the selected account', async () => {
     const state = new stateQrl.QRLStateManager()
-    const key = new Uint8Array(32)
+    const key = new Uint8Array(64)
     const value = new Uint8Array(64)
     value[0] = 1
 
@@ -112,9 +113,9 @@ describe('QRLStateManager', () => {
   it('derives deterministic state and storage roots', async () => {
     const state = new stateQrl.QRLStateManager()
     const addr = address(9)
-    const key = new Uint8Array(32)
+    const key = new Uint8Array(64)
     const value = new Uint8Array(64)
-    key[31] = 1
+    key[63] = 1
     value[63] = 2
 
     const emptyRoot = bytesToHex(await state.getStateRoot())
@@ -177,9 +178,9 @@ describe('QRLStateManager', () => {
   it('reverts account deletion together with code and storage', async () => {
     const state = new stateQrl.QRLStateManager()
     const addr = address(10)
-    const key = new Uint8Array(32)
+    const key = new Uint8Array(64)
     const value = new Uint8Array(64)
-    key[31] = 1
+    key[63] = 1
     value[63] = 2
 
     await state.setBalance(addr, 9n)
@@ -202,10 +203,10 @@ describe('QRLStateManager', () => {
   it('commits code and storage changes over previous values', async () => {
     const state = new stateQrl.QRLStateManager()
     const addr = address(11)
-    const key = new Uint8Array(32)
+    const key = new Uint8Array(64)
     const first = new Uint8Array(64)
     const second = new Uint8Array(64)
-    key[31] = 1
+    key[63] = 1
     first[63] = 1
     second[63] = 2
 
@@ -224,10 +225,10 @@ describe('QRLStateManager', () => {
   it('keeps shallow copies isolated while a checkpoint is active', async () => {
     const state = new stateQrl.QRLStateManager()
     const addr = address(12)
-    const key = new Uint8Array(32)
+    const key = new Uint8Array(64)
     const base = new Uint8Array(64)
     const changed = new Uint8Array(64)
-    key[31] = 1
+    key[63] = 1
     base[63] = 1
     changed[63] = 2
 

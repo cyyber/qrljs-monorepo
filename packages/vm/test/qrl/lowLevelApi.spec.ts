@@ -72,7 +72,7 @@ describe('QRL low-level VM API', () => {
   it('simulates a state-changing call by reverting an outer checkpoint', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const target = address(3)
-    const storageKey = new Uint8Array(32)
+    const storageKey = new Uint8Array(64)
     const evm = new evmQrl.QRLEVM({ stateManager })
 
     // PUSH1 0x2a; PUSH0; SSTORE; STOP

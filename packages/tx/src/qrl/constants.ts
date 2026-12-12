@@ -1,2 +1,3 @@
 export const QRL_DYNAMIC_FEE_TX_TYPE = 0x02
 export const QRL_DESCRIPTOR_BYTES = 3
+export const QRL_ACCESS_LIST_STORAGE_KEY_BYTES = 64

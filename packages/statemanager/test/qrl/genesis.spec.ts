@@ -20,7 +20,7 @@ describe('QRL genesis loader', () => {
   it('loads prefunded accounts, code, nonce, and storage', async () => {
     const state = new stateQrl.QRLStateManager()
     const address = utilQrl.QRLAddress.fromString(ADDRESS)
-    const key = `0x${'01'.repeat(32)}`
+    const key = `0x${'01'.repeat(64)}`
     const value = `0x${'02'.repeat(64)}`
 
     await stateQrl.applyQRLGenesisState(state, {
@@ -80,7 +80,17 @@ describe('QRL genesis loader', () => {
       stateQrl.applyQRLGenesisState(state, {
         [ADDRESS]: {
           storage: {
-            [`0x${'01'.repeat(32)}`]: '0x02',
+            [`0x${'01'.repeat(32)}`]: `0x${'02'.repeat(64)}`,
+          },
+        },
+      }),
+    )
+
+    await assertRejects(() =>
+      stateQrl.applyQRLGenesisState(state, {
+        [ADDRESS]: {
+          storage: {
+            [`0x${'01'.repeat(64)}`]: '0x02',
           },
         },
       }),

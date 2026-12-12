@@ -101,7 +101,7 @@ describe('QRLEVM call opcodes', () => {
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(result.stack?.pop().toBigInt(), 0n)
     assert.isTrue(
-      stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(target, new Uint8Array(32))),
+      stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(target, new Uint8Array(64))),
     )
   })
 
@@ -123,9 +123,9 @@ describe('QRLEVM call opcodes', () => {
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(result.stack?.pop().toBigInt(), 1n)
     assert.deepEqual([...result.returnValue], [...caller.toBytes()])
-    assert.strictEqual((await stateManager.getStorage(caller, new Uint8Array(32)))[63], 0x2a)
+    assert.strictEqual((await stateManager.getStorage(caller, new Uint8Array(64)))[63], 0x2a)
     assert.isTrue(
-      stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(target, new Uint8Array(32))),
+      stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(target, new Uint8Array(64))),
     )
   })
 

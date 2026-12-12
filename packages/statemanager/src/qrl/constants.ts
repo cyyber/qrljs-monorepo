@@ -3,7 +3,7 @@ import { hexToBytes } from '@theqrl/util'
 import type { PrefixedHexString } from '@theqrl/util'
 
 export const QRL_STATE_NONCE_MAX = 2n ** 64n - 1n
-export const QRL_STORAGE_KEY_BYTES = 32
+export const QRL_STORAGE_KEY_BYTES = 64
 export const QRL_STORAGE_VALUE_BYTES = 64
 export const QRL_STATE_HASH_BYTES = 32
 

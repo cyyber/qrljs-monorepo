@@ -234,7 +234,7 @@ describe('QRLEVM interpreter', () => {
         0x60, 0x2a, 0x5f, 0x55, 0x60, 0x2a, 0x5f, 0x52, 0x60, 0x7b, 0x60, 0x40, 0x5f, 0xc1, 0x00,
       ]),
     })
-    const stored = await evm.stateManager.getStorage(utilQrl.QRLAddress.zero(), new Uint8Array(32))
+    const stored = await evm.stateManager.getStorage(utilQrl.QRLAddress.zero(), new Uint8Array(64))
 
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(stored[63], 0x2a)

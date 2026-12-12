@@ -232,8 +232,8 @@ describe('runQRLTx', () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)
     const receiver = address(2)
-    const key = new Uint8Array(32)
-    key[31] = 1
+    const key = new Uint8Array(64)
+    key[63] = 1
     const value = new Uint8Array(64)
     value[63] = 0x2a
     await stateManager.setBalance(sender, 100000n)
@@ -277,7 +277,7 @@ describe('runQRLTx', () => {
   it('charges calldata and access-list intrinsic gas', async () => {
     const transaction = tx({
       data: new Uint8Array([0x00, 0x01]),
-      accessList: [{ address: address(3), storageKeys: [new Uint8Array(32), new Uint8Array(32)] }],
+      accessList: [{ address: address(3), storageKeys: [new Uint8Array(64), new Uint8Array(64)] }],
     })
 
     assert.strictEqual(qrl.qrlIntrinsicGas(transaction), 27220n)
@@ -305,8 +305,8 @@ describe('runQRLTx', () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)
     const receiver = address(2)
-    const key = new Uint8Array(32)
-    key[31] = 1
+    const key = new Uint8Array(64)
+    key[63] = 1
     await stateManager.setBalance(sender, 100000n)
     await stateManager.putStorage(receiver, key, new Uint8Array(64).fill(0x2a))
     await stateManager.putCode(receiver, new Uint8Array([0x60, 0x01, 0x54, 0x00]))
