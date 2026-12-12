@@ -10,3 +10,9 @@ export const QRL_INITIAL_BASE_FEE = 100_000_000_000n
 export const QRL_ELASTICITY_MULTIPLIER = 2n
 /** The base fee moves by at most one part in this many from a block to the next. */
 export const QRL_BASE_FEE_CHANGE_DENOMINATOR = 8n
+/** The most bytes the extra data of a header may have. */
+export const QRL_MAX_EXTRA_DATA_BYTES = 32
+/** The lowest gas limit a block may have. */
+export const QRL_MIN_GAS_LIMIT = 5000n
+/** The highest gas limit a block may have. */
+export const QRL_MAX_GAS_LIMIT = 20_000_000n

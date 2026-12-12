@@ -137,6 +137,75 @@ describe('QRLBlockHeader', () => {
     assert.strictEqual(qrl.QRL_INITIAL_BASE_FEE, 100000000000n)
   })
 
+  it('checks a header against its parent in the order of go-qrl', () => {
+    // The rules of go-qrl's verifyHeader, each with the limits it has in
+    // go-qrl's params, and the first of them for a header that breaks several.
+    const parent = new qrl.QRLBlockHeader({
+      number: 10n,
+      timestamp: 1000n,
+      gasLimit: 10000000n,
+      gasUsed: 10000000n,
+      baseFee: 1000n,
+    })
+    const child: qrl.QRLBlockHeaderData = {
+      parentHash: parent.hash(),
+      number: 11n,
+      timestamp: 1001n,
+      gasLimit: 5000n,
+      gasUsed: 5000n,
+      baseFee: 1125n,
+      extraData: new Uint8Array(32),
+    }
+    const refusal = (data: qrl.QRLBlockHeaderData): string => {
+      try {
+        new qrl.QRLBlockHeader({ ...child, ...data }).validate(parent)
+      } catch (error) {
+        assert.instanceOf(error, qrl.QRLBlockValidationError)
+        return (error as qrl.QRLBlockValidationError).code
+      }
+      return ''
+    }
+
+    assert.strictEqual(refusal({}), '')
+    assert.strictEqual(refusal({ gasLimit: 20000000n, gasUsed: 20000000n }), '')
+    assert.strictEqual(refusal({ gasLimit: 20000000n, gasUsed: 0n, extraData: undefined }), '')
+
+    assert.strictEqual(refusal({ parentHash: new Uint8Array(64).fill(1) }), 'UNKNOWN_ANCESTOR')
+    assert.strictEqual(refusal({ extraData: new Uint8Array(33) }), 'EXTRA_DATA_TOO_LONG')
+    assert.strictEqual(refusal({ timestamp: 1000n }), 'INVALID_TIMESTAMP')
+    assert.strictEqual(refusal({ timestamp: 999n }), 'INVALID_TIMESTAMP')
+    assert.strictEqual(refusal({ gasLimit: 20000001n }), 'GAS_LIMIT_TOO_HIGH')
+    assert.strictEqual(refusal({ gasUsed: 5001n }), 'GAS_USED_ABOVE_GAS_LIMIT')
+    assert.strictEqual(refusal({ number: 10n }), 'INVALID_NUMBER')
+    assert.strictEqual(refusal({ number: 12n }), 'INVALID_NUMBER')
+    assert.strictEqual(refusal({ gasLimit: 4999n, gasUsed: 0n }), 'GAS_LIMIT_TOO_LOW')
+    assert.strictEqual(refusal({ baseFee: 1124n }), 'INVALID_BASE_FEE')
+    assert.strictEqual(refusal({ baseFee: 1126n }), 'INVALID_BASE_FEE')
+    assert.strictEqual(refusal({ baseFee: 1000n }), 'INVALID_BASE_FEE')
+
+    // More than one rule broken: the first of go-qrl's order.
+    const broken: Array<[string, qrl.QRLBlockHeaderData]> = [
+      ['UNKNOWN_ANCESTOR', { parentHash: new Uint8Array(64) }],
+      ['EXTRA_DATA_TOO_LONG', { extraData: new Uint8Array(33) }],
+      ['INVALID_TIMESTAMP', { timestamp: 1n }],
+      ['GAS_LIMIT_TOO_HIGH', { gasLimit: 20000001n }],
+      ['GAS_USED_ABOVE_GAS_LIMIT', { gasUsed: 20000002n }],
+      ['INVALID_NUMBER', { number: 13n }],
+      ['INVALID_BASE_FEE', { baseFee: 1n }],
+    ]
+    for (let first = 0; first < broken.length; first++) {
+      let data: qrl.QRLBlockHeaderData = {}
+      for (const [, change] of broken.slice(first)) {
+        data = { ...data, ...change }
+      }
+      assert.strictEqual(refusal(data), broken[first][0])
+    }
+    // A gas limit below the lowest is looked at after the gas used and the number.
+    assert.strictEqual(refusal({ gasLimit: 4999n }), 'GAS_USED_ABOVE_GAS_LIMIT')
+    assert.strictEqual(refusal({ gasLimit: 4999n, gasUsed: 0n, number: 12n }), 'INVALID_NUMBER')
+    assert.strictEqual(refusal({ gasLimit: 4999n, gasUsed: 0n, baseFee: 1n }), 'GAS_LIMIT_TOO_LOW')
+  })
+
   it('reads a header back from its bytes', () => {
     const header = new qrl.QRLBlockHeader({
       parentHash: new Uint8Array(64).fill(1),

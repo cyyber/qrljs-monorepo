@@ -1,9 +1,15 @@
 import { keccak_512 } from '@noble/hashes/sha3.js'
 import { RLP } from '@theqrl/rlp'
-import { bytesToBigInt, qrl } from '@theqrl/util'
+import { bytesToBigInt, equalsBytes, qrl } from '@theqrl/util'
 
-import { QRL_BASE_FEE_CHANGE_DENOMINATOR, QRL_ELASTICITY_MULTIPLIER } from './constants.ts'
-import { qrlBlockError } from './errors.ts'
+import {
+  QRL_BASE_FEE_CHANGE_DENOMINATOR,
+  QRL_ELASTICITY_MULTIPLIER,
+  QRL_MAX_EXTRA_DATA_BYTES,
+  QRL_MAX_GAS_LIMIT,
+  QRL_MIN_GAS_LIMIT,
+} from './constants.ts'
+import { qrlBlockError, qrlBlockValidationError } from './errors.ts'
 import {
   bigintToRLP,
   copyBytes,
@@ -235,6 +241,63 @@ export class QRLBlockHeader {
     const delta =
       ((gasTarget - this.gasUsed) * this.baseFee) / gasTarget / QRL_BASE_FEE_CHANGE_DENOMINATOR
     return this.baseFee - delta
+  }
+
+  /**
+   * Checks the header against the header of its parent, as go-qrl does and in
+   * its order: a header that breaks more than one rule is refused for the
+   * first. Throws a QRLBlockValidationError whose code names the rule.
+   */
+  public validate(parent: QRLBlockHeader): void {
+    // go-qrl looks the parent up by the hash the header has for it.
+    if (!equalsBytes(this.parentHash, parent.cachedHash)) {
+      throw qrlBlockValidationError(
+        'UNKNOWN_ANCESTOR',
+        'QRL header is not of the parent it is checked against',
+      )
+    }
+    if (this.extraData.length > QRL_MAX_EXTRA_DATA_BYTES) {
+      throw qrlBlockValidationError(
+        'EXTRA_DATA_TOO_LONG',
+        `QRL header extra data is longer than ${QRL_MAX_EXTRA_DATA_BYTES} bytes`,
+      )
+    }
+    if (this.timestamp <= parent.timestamp) {
+      throw qrlBlockValidationError(
+        'INVALID_TIMESTAMP',
+        'QRL header time is not after the time of its parent',
+      )
+    }
+    if (this.gasLimit > QRL_MAX_GAS_LIMIT) {
+      throw qrlBlockValidationError(
+        'GAS_LIMIT_TOO_HIGH',
+        `QRL header gas limit is above ${QRL_MAX_GAS_LIMIT}`,
+      )
+    }
+    if (this.gasUsed > this.gasLimit) {
+      throw qrlBlockValidationError(
+        'GAS_USED_ABOVE_GAS_LIMIT',
+        'QRL header gas used is above its gas limit',
+      )
+    }
+    if (this.number - parent.number !== 1n) {
+      throw qrlBlockValidationError(
+        'INVALID_NUMBER',
+        'QRL header number is not the one after the number of its parent',
+      )
+    }
+    if (this.gasLimit < QRL_MIN_GAS_LIMIT) {
+      throw qrlBlockValidationError(
+        'GAS_LIMIT_TOO_LOW',
+        `QRL header gas limit is below ${QRL_MIN_GAS_LIMIT}`,
+      )
+    }
+    if (this.baseFee !== parent.calcNextBaseFee()) {
+      throw qrlBlockValidationError(
+        'INVALID_BASE_FEE',
+        'QRL header base fee is not the one its parent gives it',
+      )
+    }
   }
 
   public hash(): Uint8Array {
