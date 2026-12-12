@@ -1,6 +1,6 @@
 import { keccak_512 } from '@noble/hashes/sha3.js'
 import { qrl as stateQrl } from '@theqrl/statemanager'
-import { qrl as utilQrl } from '@theqrl/util'
+import { hexToBytes, qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
@@ -360,6 +360,36 @@ describe('QRLEVM state opcodes', () => {
     const key = new Uint8Array(64)
     key[63] = 1
     assert.isTrue(stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(addr, key)))
+  })
+
+  it('makes what a failed sub-call touched cold again as go-qrl does', async () => {
+    // The contract calls itself. The callee touches account 0x99 or storage
+    // slot 5 and then reverts, fails or stops, and the caller touches the
+    // same again. The gas of each case is go-qrl's.
+    for (const [code, gasUsed] of [
+      // BALANCE in a callee that reverts.
+      ['36601b576000600060016000305afa5060993160005260406000f35b60993160006000fd', 5376n],
+      // SLOAD in a callee that reverts.
+      ['36601d5760006000600160003061fffffa5060055460005260406000f35b60055460006000fd', 4377n],
+      // BALANCE in a callee that ends on INVALID.
+      ['36601d57600060006001600030611000fa5060993160005260406000f35b609931fe', 6848n],
+      // BALANCE and SLOAD in a callee that stops, which leaves them warm.
+      ['36601d5760006000600160003061fffffa5060993160005260406000f35b60993100', 2871n],
+      ['36601d5760006000600160003061fffffa5060055460005260406000f35b60055400', 2371n],
+    ] as const) {
+      const stateManager = new stateQrl.QRLStateManager()
+      const contract = address(14)
+      await stateManager.putCode(contract, hexToBytes(`0x${code}`))
+
+      const result = await new qrl.QRLEVM({ stateManager }).runCall({
+        to: contract,
+        gasLimit: 10_000_000n,
+        warmedAccounts: [contract],
+      })
+
+      assert.isUndefined(result.exceptionError, code)
+      assert.strictEqual(result.gasUsed, gasUsed, code)
+    }
   })
 
   it('charges cold and warm account access for BALANCE and EXTCODE opcodes', async () => {

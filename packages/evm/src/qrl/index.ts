@@ -1,3 +1,4 @@
+export * from './accessList.ts'
 export * from './errors.ts'
 export * from './evm.ts'
 export * from './gas.ts'
