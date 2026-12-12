@@ -363,8 +363,14 @@ export class QRLInterpreter {
           }
           case 0x40: {
             const blockNumber = stack.pop().toBigInt()
+            // Only the 256 blocks before the current one have a hash here.
+            const current = this.context.blockNumber
+            const oldest = current < 257n ? 0n : current - 256n
+            const hash =
+              blockNumber >= oldest && blockNumber < current
+                ? this.context.blockHashes.get(blockNumber)
+                : undefined
             // A block hash is 64 bytes: it fills the whole word.
-            const hash = this.context.blockHashes.get(blockNumber)
             stack.push(hash === undefined ? QRLUint512.zero() : QRLUint512.fromBytes(hash))
             break
           }

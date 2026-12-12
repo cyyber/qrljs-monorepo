@@ -186,6 +186,46 @@ describe('QRLEVM interpreter', () => {
     assert.strictEqual(unknownBlock.stack?.pop().toBigInt(), 0n)
   })
 
+  it('gives BLOCKHASH the 256 blocks before the current one as go-qrl does', async () => {
+    const hashOf = (blockNumber: bigint) => new Uint8Array(64).fill(Number(blockNumber % 251n) + 1)
+    // Every block up to 1001 has a hash on offer.
+    const blockHashes = new Map(
+      Array.from({ length: 1002 }, (_, index) => [BigInt(index), hashOf(BigInt(index))]),
+    )
+
+    // Whether go-qrl answers with the hash, for a block number asked in a
+    // block: neither the block itself nor one more than 256 back has one.
+    for (const [current, asked, answered] of [
+      [1000n, 743n, false],
+      [1000n, 744n, true],
+      [1000n, 745n, true],
+      [1000n, 999n, true],
+      [1000n, 1000n, false],
+      [1000n, 1001n, false],
+      [1000n, 0n, false],
+      [100n, 0n, true],
+      [100n, 99n, true],
+      [100n, 100n, false],
+      [256n, 0n, true],
+      [257n, 0n, false],
+      [257n, 1n, true],
+      [0n, 0n, false],
+    ] as const) {
+      const result = await new qrl.QRLEVM({
+        context: { blockNumber: current, blockHashes },
+      }).runCode({
+        code: new Uint8Array([0x61, Number(asked >> 8n), Number(asked & 0xffn), 0x40, 0x00]),
+      })
+
+      assert.isUndefined(result.exceptionError)
+      assert.deepEqual(
+        result.stack?.pop().toBytes64(),
+        answered ? hashOf(asked) : new Uint8Array(64),
+        `block ${asked} asked in block ${current}`,
+      )
+    }
+  })
+
   it('reports INVALID opcode as an execution error', async () => {
     const evm = new qrl.QRLEVM()
     const result = await evm.runCode({ code: new Uint8Array([0xfe]) })
