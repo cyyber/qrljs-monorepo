@@ -32,108 +32,120 @@ function encodeLength(len: number, offset: number): Uint8Array {
   return Uint8Array.from(hexToBytes(firstByte + hexLength))
 }
 
+/** Throws if an item that ends at `end` reaches past `limit`, the end of what holds it. */
+function checkBounds(end: number, limit: number) {
+  if (end > limit) {
+    throw QRLJSErrorWithoutCode('invalid RLP (safeSlice): end slice of Uint8Array out-of-bounds')
+  }
+}
+
 /**
- * Slices a Uint8Array, throws if the slice goes out-of-bounds of the Uint8Array.
- * E.g. `safeSlice(hexToBytes('aa'), 1, 2)` will throw.
+ * Slices a Uint8Array, throws if the slice goes past `limit`: the end of the
+ * Uint8Array, or of the list the slice is taken from.
+ * E.g. `safeSlice(hexToBytes('aa'), 1, 2, 1)` will throw.
  * @param input
  * @param start
  * @param end
+ * @param limit
  */
-function safeSlice(input: Uint8Array, start: number, end: number) {
-  if (end > input.length) {
-    throw QRLJSErrorWithoutCode('invalid RLP (safeSlice): end slice of Uint8Array out-of-bounds')
-  }
+function safeSlice(input: Uint8Array, start: number, end: number, limit: number) {
+  checkBounds(end, limit)
   return input.slice(start, end)
 }
 
 /** Decode an input with RLP */
 function _decode(input: Uint8Array): Decoded {
-  let length: number, lLength: number, data: Uint8Array, innerRemainder: Uint8Array, d: Decoded
-  const decoded = []
-  const firstByte = input[0]
+  // The lists being read are kept on a stack of their own and not one call
+  // deep each, so that the call stack does not bound how deep they nest:
+  // go-qrl reads lists nested to any depth. `items` is the innermost list
+  // being read and `end` where it ends in the input, `outer` holds the lists
+  // around it. Outside any list `end` is the end of the input.
+  const outer: { items: NestedUint8Array; end: number }[] = []
+  let items: NestedUint8Array | undefined
+  let end = input.length
+  let offset = 0
 
-  if (firstByte <= 0x7f) {
-    // a single byte whose value is in the [0x00, 0x7f] range, that byte is its own RLP encoding.
-    return {
-      data: input.slice(0, 1),
-      remainder: input.subarray(1),
-    }
-  } else if (firstByte <= 0xb7) {
-    // string is 0-55 bytes long. A single byte with value 0x80 plus the length of the string followed by the string
-    // The range of the first byte is [0x80, 0xb7]
-    length = firstByte - 0x7f
+  for (;;) {
+    const firstByte = input[offset]
 
-    // set 0x80 null to 0
-    if (firstByte === 0x80) {
-      data = Uint8Array.from([])
+    if (firstByte <= 0xbf) {
+      let data: Uint8Array
+      if (firstByte <= 0x7f) {
+        // a single byte whose value is in the [0x00, 0x7f] range, that byte is its own RLP encoding.
+        data = input.slice(offset, offset + 1)
+        offset += 1
+      } else if (firstByte <= 0xb7) {
+        // string is 0-55 bytes long. A single byte with value 0x80 plus the length of the string followed by the string
+        // The range of the first byte is [0x80, 0xb7]
+        const length = firstByte - 0x7f
+        data = safeSlice(input, offset + 1, offset + length, end)
+
+        if (length === 2 && data[0] < 0x80) {
+          throw QRLJSErrorWithoutCode(
+            'invalid RLP encoding: invalid prefix, single byte < 0x80 are not prefixed',
+          )
+        }
+        offset += length
+      } else {
+        // string is greater than 55 bytes long. A single byte with the value (0xb7 plus the length of the length),
+        // followed by the length, followed by the string
+        const lLength = firstByte - 0xb6
+        if (end - offset - 1 < lLength) {
+          throw QRLJSErrorWithoutCode('invalid RLP: not enough bytes for string length')
+        }
+        const length = decodeLength(safeSlice(input, offset + 1, offset + lLength, end))
+        if (length <= 55) {
+          throw QRLJSErrorWithoutCode('invalid RLP: expected string length to be greater than 55')
+        }
+        data = safeSlice(input, offset + lLength, offset + lLength + length, end)
+        offset += lLength + length
+      }
+
+      if (items === undefined) {
+        return { data, remainder: input.subarray(offset) }
+      }
+      items.push(data)
     } else {
-      data = safeSlice(input, 1, length)
+      // A list: `start` and `stop` are where its items start and end.
+      let start: number
+      let stop: number
+      if (firstByte <= 0xf7) {
+        // a list between 0-55 bytes long
+        const length = firstByte - 0xbf
+        start = offset + 1
+        stop = offset + length
+        checkBounds(stop, end)
+      } else {
+        // a list over 55 bytes long
+        const lLength = firstByte - 0xf6
+        const length = decodeLength(safeSlice(input, offset + 1, offset + lLength, end))
+        if (length < 56) {
+          throw QRLJSErrorWithoutCode('invalid RLP: encoded list too short')
+        }
+        start = offset + lLength
+        stop = start + length
+        if (stop > end) {
+          throw QRLJSErrorWithoutCode('invalid RLP: total length is larger than the data')
+        }
+      }
+
+      if (items !== undefined) {
+        outer.push({ items, end })
+      }
+      items = []
+      end = stop
+      offset = start
     }
 
-    if (length === 2 && data[0] < 0x80) {
-      throw QRLJSErrorWithoutCode(
-        'invalid RLP encoding: invalid prefix, single byte < 0x80 are not prefixed',
-      )
-    }
-
-    return {
-      data,
-      remainder: input.subarray(length),
-    }
-  } else if (firstByte <= 0xbf) {
-    // string is greater than 55 bytes long. A single byte with the value (0xb7 plus the length of the length),
-    // followed by the length, followed by the string
-    lLength = firstByte - 0xb6
-    if (input.length - 1 < lLength) {
-      throw QRLJSErrorWithoutCode('invalid RLP: not enough bytes for string length')
-    }
-    length = decodeLength(safeSlice(input, 1, lLength))
-    if (length <= 55) {
-      throw QRLJSErrorWithoutCode('invalid RLP: expected string length to be greater than 55')
-    }
-    data = safeSlice(input, lLength, length + lLength)
-
-    return {
-      data,
-      remainder: input.subarray(length + lLength),
-    }
-  } else if (firstByte <= 0xf7) {
-    // a list between 0-55 bytes long
-    length = firstByte - 0xbf
-    innerRemainder = safeSlice(input, 1, length)
-    while (innerRemainder.length) {
-      d = _decode(innerRemainder)
-      decoded.push(d.data)
-      innerRemainder = d.remainder
-    }
-
-    return {
-      data: decoded,
-      remainder: input.subarray(length),
-    }
-  } else {
-    // a list over 55 bytes long
-    lLength = firstByte - 0xf6
-    length = decodeLength(safeSlice(input, 1, lLength))
-    if (length < 56) {
-      throw QRLJSErrorWithoutCode('invalid RLP: encoded list too short')
-    }
-    const totalLength = lLength + length
-    if (totalLength > input.length) {
-      throw QRLJSErrorWithoutCode('invalid RLP: total length is larger than the data')
-    }
-
-    innerRemainder = safeSlice(input, lLength, totalLength)
-
-    while (innerRemainder.length) {
-      d = _decode(innerRemainder)
-      decoded.push(d.data)
-      innerRemainder = d.remainder
-    }
-
-    return {
-      data: decoded,
-      remainder: input.subarray(totalLength),
+    // A list that ends here is complete and goes into the list around it.
+    while (items !== undefined && offset === end) {
+      const parent = outer.pop()
+      if (parent === undefined) {
+        return { data: items, remainder: input.subarray(offset) }
+      }
+      parent.items.push(items)
+      items = parent.items
+      end = parent.end
     }
   }
 }

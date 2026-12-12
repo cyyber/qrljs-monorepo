@@ -327,6 +327,55 @@ describe('nested lists:', () => {
   })
 })
 
+function listHeader(length: number): number[] {
+  if (length < 56) return [0xc0 + length]
+  if (length < 0x100) return [0xf8, length]
+  if (length < 0x10000) return [0xf9, length >> 8, length & 0xff]
+  return [0xfa, length >> 16, (length >> 8) & 0xff, length & 0xff]
+}
+
+// The encoding of `depth` lists, one inside the other, around `innermost`,
+// with every header written by hand.
+function nestedLists(depth: number, innermost: number[] = []): Uint8Array {
+  const headers: number[][] = []
+  let length = innermost.length
+  for (let i = 0; i < depth; i++) {
+    const header = listHeader(length)
+    headers.push(header)
+    length += header.length
+  }
+  return Uint8Array.from([...headers.reverse().flat(), ...innermost])
+}
+
+describe('deeply nested lists:', () => {
+  // More lists, one inside the other, than there is room for calls on the stack.
+  const depth = 50000
+
+  it('should decode lists nested to any depth as go-qrl does', () => {
+    // go-qrl: rlp.DecodeBytes reads these lists into an interface value.
+    let value = RLP.decode(nestedLists(depth))
+    let levels = 0
+    while (Array.isArray(value)) {
+      assert.isAtMost(value.length, 1)
+      levels++
+      value = value[0]
+    }
+    assert.strictEqual(levels, depth)
+  })
+
+  it('should give what follows deeply nested lists as the remainder', () => {
+    const decoded = RLP.decode(Uint8Array.from([...nestedLists(depth), 0x01, 0x02]), true)
+    assert.isTrue(Array.isArray(decoded.data))
+    assert.deepEqual(decoded.remainder, Uint8Array.from([0x01, 0x02]))
+  })
+
+  it('should not decode a wrong item however deep it is', () => {
+    // A single byte under a prefix, and a string that runs past its list.
+    assert.throws(() => RLP.decode(nestedLists(depth, [0x81, 0x05])), 'invalid prefix')
+    assert.throws(() => RLP.decode(nestedLists(depth, [0x83, 0x01])), 'out-of-bounds')
+  })
+})
+
 describe('typed lists:', () => {
   const valueList = [
     [1, 2, 3],
