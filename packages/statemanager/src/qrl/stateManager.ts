@@ -1,4 +1,4 @@
-import { keccak_256 } from '@noble/hashes/sha3.js'
+import { keccak_512 } from '@noble/hashes/sha3.js'
 import { MerklePatriciaTrie } from '@theqrl/mpt'
 import { RLP } from '@theqrl/rlp'
 import {
@@ -109,7 +109,7 @@ export class QRLStateManager {
     this.topLayer().code.set(key, codeCopy)
     this.putAccountSync(
       address,
-      this.getOrCreateAccount(address).with({ codeHash: keccak_256(codeCopy) }),
+      this.getOrCreateAccount(address).with({ codeHash: keccak_512(codeCopy) }),
     )
   }
 
@@ -147,6 +147,10 @@ export class QRLStateManager {
     this.topLayer().storage.delete(addressKey(address))
   }
 
+  /**
+   * The root of the account trie as go-qrl derives it: an account is stored under the
+   * Keccak-512 hash of its address.
+   */
   public async getStateRoot(): Promise<Uint8Array> {
     const trie = new MerklePatriciaTrie()
     const layer = this.topLayer()
@@ -161,12 +165,16 @@ export class QRLStateManager {
       const address = qrl.QRLAddress.fromHex(addressHex as PrefixedHexString)
       const storageRoot = await this.getAccountStorageRoot(address)
       const stateAccount = account.with({ storageRoot })
-      await trie.put(hexToBytes(addressHex as PrefixedHexString), encodeStateAccount(stateAccount))
+      await trie.put(keccak_512(address.toBytes()), encodeStateAccount(stateAccount))
     }
 
     return trie.root()
   }
 
+  /**
+   * The root of an account's storage trie as go-qrl derives it: a value is stored without
+   * its leading zero bytes, RLP encoded, under the Keccak-512 hash of its slot.
+   */
   public async getAccountStorageRoot(address: qrl.QRLAddress): Promise<Uint8Array> {
     const trie = new MerklePatriciaTrie()
     const accountStorage = this.topLayer().storage.get(addressKey(address))
@@ -178,7 +186,10 @@ export class QRLStateManager {
       left.localeCompare(right),
     )) {
       if (!isEmptyQRLStorageValue(value)) {
-        await trie.put(hexToBytes(key as PrefixedHexString), value)
+        await trie.put(
+          keccak_512(hexToBytes(key as PrefixedHexString)),
+          RLP.encode(stripLeadingZeros(value)),
+        )
       }
     }
 
@@ -241,7 +252,7 @@ export class QRLStateManager {
         this.topLayer().code.set(addressKey(address), code)
         this.putAccountSync(
           address,
-          this.getOrCreateAccount(address).with({ codeHash: keccak_256(code) }),
+          this.getOrCreateAccount(address).with({ codeHash: keccak_512(code) }),
         )
       }
 
@@ -320,6 +331,14 @@ function parseGenesisBytes(value: Uint8Array | string): Uint8Array {
     throw QRLJSErrorWithoutCode(`Invalid QRL genesis hex bytes=${value}`)
   }
   return hexToBytes(value as PrefixedHexString)
+}
+
+function stripLeadingZeros(bytes: Uint8Array): Uint8Array {
+  let start = 0
+  while (start < bytes.length && bytes[start] === 0) {
+    start++
+  }
+  return bytes.subarray(start)
 }
 
 function encodeStateAccount(account: QRLAccount): Uint8Array {

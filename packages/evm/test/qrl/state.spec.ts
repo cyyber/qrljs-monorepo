@@ -1,4 +1,4 @@
-import { keccak_256 } from '@noble/hashes/sha3.js'
+import { keccak_512 } from '@noble/hashes/sha3.js'
 import { qrl as stateQrl } from '@theqrl/statemanager'
 import { qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
@@ -148,7 +148,7 @@ describe('QRLEVM state opcodes', () => {
       code: new Uint8Array([0x9f, ...target.toBytes(), 0x3f, 0x00]),
     })
     assert.isUndefined(codeHash.exceptionError)
-    assert.deepEqual(codeHash.stack?.pop().toBytes32(), keccak_256(code))
+    assert.deepEqual(codeHash.stack?.pop().toBytes64(), keccak_512(code))
 
     const missingHash = await evm.runCode({
       to: contract,
@@ -156,6 +156,23 @@ describe('QRLEVM state opcodes', () => {
     })
     assert.isUndefined(missingHash.exceptionError)
     assert.strictEqual(missingHash.stack?.pop().toBigInt(), 0n)
+
+    // As in go-qrl, an account without nonce, balance and code hashes to zero,
+    // and a funded one without code to the Keccak-512 hash of no bytes.
+    const emptyAccount = address(8)
+    const fundedAccount = address(9)
+    await stateManager.putAccount(emptyAccount, stateQrl.QRLAccount.empty())
+    await stateManager.setBalance(fundedAccount, 1n)
+    const hashOf = async (account: utilQrl.QRLAddress) => {
+      const result = await evm.runCode({
+        to: contract,
+        code: new Uint8Array([0x9f, ...account.toBytes(), 0x3f, 0x00]),
+      })
+      assert.isUndefined(result.exceptionError)
+      return result.stack?.pop()
+    }
+    assert.strictEqual((await hashOf(emptyAccount))?.toBigInt(), 0n)
+    assert.deepEqual((await hashOf(fundedAccount))?.toBytes64(), stateQrl.QRL_EMPTY_CODE_HASH)
   })
 
   it('rejects static SSTORE and reverts state changes on failure', async () => {
@@ -400,7 +417,7 @@ describe('QRLEVM state opcodes', () => {
     assert.strictEqual(codeSize.stack?.pop().toBigInt(), BigInt(code.length))
     assert.isUndefined(codeHash.exceptionError)
     assert.strictEqual(codeHash.gasUsed, 2603n)
-    assert.deepEqual(codeHash.stack?.pop().toBytes32(), keccak_256(code))
+    assert.deepEqual(codeHash.stack?.pop().toBytes64(), keccak_512(code))
     assert.isUndefined(codeCopy.exceptionError)
     assert.strictEqual(codeCopy.gasUsed, 2617n)
   })

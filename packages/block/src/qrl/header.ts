@@ -11,9 +11,11 @@ import {
   qrlEmptyRootHash,
   qrlZeroBloom,
   qrlZeroHash,
+  qrlZeroRoot,
   quantity,
   validateBloom,
   validateHash,
+  validateRoot,
 } from './utils.ts'
 
 import type { Input } from '@theqrl/rlp'
@@ -80,22 +82,22 @@ export class QRLBlockHeader {
     this.gasUsed = data.gasUsed ?? 0n
     this.baseFee = data.baseFee ?? 0n
     this.coinbase = data.coinbase ?? qrl.QRLAddress.zero()
-    this.transactionsRoot = validateHash(
+    this.transactionsRoot = validateRoot(
       'QRL header transactionsRoot',
       data.transactionsRoot ?? qrlEmptyRootHash(),
     )
-    this.receiptsRoot = validateHash(
+    this.receiptsRoot = validateRoot(
       'QRL header receiptsRoot',
       data.receiptsRoot ?? qrlEmptyRootHash(),
     )
-    this.stateRoot = validateHash('QRL header stateRoot', data.stateRoot ?? qrlZeroHash())
+    this.stateRoot = validateRoot('QRL header stateRoot', data.stateRoot ?? qrlZeroRoot())
     this.logsBloom =
       data.logsBloom === undefined
         ? qrlZeroBloom()
         : validateBloom('QRL header logsBloom', data.logsBloom)
     this.random = validateHash('QRL header random', data.random ?? qrlZeroHash())
     this.extraData = copyBytes(data.extraData ?? new Uint8Array(0))
-    this.withdrawalsRoot = validateHash(
+    this.withdrawalsRoot = validateRoot(
       'QRL header withdrawalsRoot',
       data.withdrawalsRoot ?? qrlEmptyRootHash(),
     )

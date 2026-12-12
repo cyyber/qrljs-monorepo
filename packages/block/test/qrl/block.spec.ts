@@ -118,6 +118,60 @@ describe('QRLBlock', () => {
     assert.strictEqual(bytesToHex(block.header.receiptsRoot), bytesToHex(receiptsRoot))
   })
 
+  it('matches go-qrl receipt trie roots', async () => {
+    // Receipts and their roots from go-qrl's state transition tests
+    // (cmd/qrvm/testdata/<n>/exp.json). None of them has logs.
+    const cases: Array<{
+      name: string
+      receipts: Array<{ status: 0 | 1; gasUsed: bigint; cumulativeGasUsed: bigint }>
+      receiptsRoot: string
+    }> = [
+      {
+        name: 'testdata/1',
+        receipts: [{ status: 1, gasUsed: 21000n, cumulativeGasUsed: 21000n }],
+        receiptsRoot: `0x${'51ece6b2a68fbac8cf3b31b1d278f53fd757e37a4fb667ba788ad5d69cee4729'}${'82552ccd3cb815d91be5410d888117821abece487b39ebcff64ac56b546cf94f'}`,
+      },
+      {
+        name: 'testdata/13',
+        receipts: [
+          { status: 0, gasUsed: 34000n, cumulativeGasUsed: 34000n },
+          { status: 0, gasUsed: 34000n, cumulativeGasUsed: 68000n },
+        ],
+        receiptsRoot: `0x${'2b2d66750c0162059dbd8bc4046732b69f5cb92daa06015596572dce2f37c910'}${'2330eed8632a303e3942246150c8f23c7a2b7f93fa0c40d128f7437358984160'}`,
+      },
+      {
+        name: 'testdata/24',
+        receipts: [
+          { status: 1, gasUsed: 43105n, cumulativeGasUsed: 43105n },
+          { status: 1, gasUsed: 23205n, cumulativeGasUsed: 66310n },
+        ],
+        receiptsRoot: `0x${'e4ec33a3bf731e7703eb5144215bf42dded3f7cdbd1e5293629c18d705cb37d0'}${'bf146239e021dbed32eaef655db339bf506121ca11c7c577aca8f5c933f076d8'}`,
+      },
+    ]
+
+    for (const testCase of cases) {
+      const receipts = testCase.receipts.map(
+        (data) =>
+          new qrl.QRLReceipt({
+            txHash: new Uint8Array(32),
+            from: address(2),
+            to: address(3),
+            ...data,
+          }),
+      )
+      assert.strictEqual(
+        bytesToHex(await qrl.genQRLReceiptsRoot(receipts)),
+        testCase.receiptsRoot,
+        testCase.name,
+      )
+    }
+    // go-qrl's types.EmptyReceiptsHash.
+    assert.strictEqual(
+      bytesToHex(await qrl.genQRLReceiptsRoot([])),
+      `0x${'a088c353acbb4ba1d73c451acd04ce0c09dc20b5991305555c66d143aa763dc6'}${'29084179101f69d2fef68731dd99c81a8357595303d53eace341a141df4cb52e'}`,
+    )
+  })
+
   it('aggregates receipt blooms into the generated header', () => {
     const log = new qrl.QRLLog({
       address: address(6),

@@ -1,4 +1,4 @@
-import { keccak_256 } from '@noble/hashes/sha3.js'
+import { keccak_512 } from '@noble/hashes/sha3.js'
 import { bytesToHex, equalsBytes, qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
 
@@ -69,11 +69,11 @@ describe('QRLStateManager', () => {
 
     const account = await state.getAccount(addr)
     assert.isTrue(
-      equalsBytes(account?.codeHash ?? new Uint8Array(), keccak_256(new Uint8Array([1, 2, 3]))),
+      equalsBytes(account?.codeHash ?? new Uint8Array(), keccak_512(new Uint8Array([1, 2, 3]))),
     )
   })
 
-  it('stores 64-byte storage values behind 32-byte keys', async () => {
+  it('stores 64-byte storage values behind 64-byte keys', async () => {
     const state = new stateQrl.QRLStateManager()
     const addr = address(4)
     const key = new Uint8Array(64)
@@ -124,10 +124,7 @@ describe('QRLStateManager', () => {
     await state.putStorage(addr, key, value)
     const storageRoot = bytesToHex(await state.getStateRoot())
 
-    assert.strictEqual(
-      emptyRoot,
-      '0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421',
-    )
+    assert.strictEqual(emptyRoot, bytesToHex(stateQrl.QRL_EMPTY_ROOT_HASH))
     assert.notStrictEqual(balanceRoot, emptyRoot)
     assert.notStrictEqual(storageRoot, balanceRoot)
     assert.strictEqual(storageRoot, bytesToHex(await state.getStateRoot()))

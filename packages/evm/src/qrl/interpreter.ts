@@ -352,7 +352,12 @@ export class QRLInterpreter {
             const address = qrl.QRLAddress.fromBytes(stack.pop().toBytes64())
             gasUsed = this.chargeAccountAccess(gasUsed, message.gasLimit, address)
             const account = await this.stateManager.getAccount(address)
-            stack.push(QRLUint512.fromBytes(account?.codeHash ?? new Uint8Array(32)))
+            // The 64-byte Keccak-512 code hash, or zero for an empty account.
+            stack.push(
+              account === undefined || account.isEmpty()
+                ? QRLUint512.zero()
+                : QRLUint512.fromBytes(account.codeHash),
+            )
             break
           }
           case 0x40: {

@@ -7,6 +7,9 @@ function address(byte: number): utilQrl.QRLAddress {
   return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
 }
 
+// go-qrl's types.EmptyRootHash.
+const EMPTY_ROOT = `0x${'a088c353acbb4ba1d73c451acd04ce0c09dc20b5991305555c66d143aa763dc6'}${'29084179101f69d2fef68731dd99c81a8357595303d53eace341a141df4cb52e'}`
+
 describe('QRLBlockHeader', () => {
   it('uses deterministic defaults and hash copies', () => {
     const first = new qrl.QRLBlockHeader()
@@ -18,18 +21,9 @@ describe('QRLBlockHeader', () => {
     assert.strictEqual(first.number, 0n)
     assert.strictEqual(first.timestamp, 0n)
     assert.strictEqual(first.hash().length, 32)
-    assert.strictEqual(
-      first.toJSON().transactionsRoot,
-      '0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421',
-    )
-    assert.strictEqual(
-      first.toJSON().receiptsRoot,
-      '0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421',
-    )
-    assert.strictEqual(
-      first.toJSON().withdrawalsRoot,
-      '0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421',
-    )
+    assert.strictEqual(first.toJSON().transactionsRoot, EMPTY_ROOT)
+    assert.strictEqual(first.toJSON().receiptsRoot, EMPTY_ROOT)
+    assert.strictEqual(first.toJSON().withdrawalsRoot, EMPTY_ROOT)
     assert.strictEqual(first.raw().length, 14)
     assert.strictEqual(bytesToHex(first.hash()), bytesToHex(second.hash()))
     assert.notStrictEqual(bytesToHex(first.hash()), bytesToHex(firstHash))
@@ -60,19 +54,22 @@ describe('QRLBlockHeader', () => {
   it('validates fixed-width fields', () => {
     assert.throws(() => new qrl.QRLBlockHeader({ parentHash: new Uint8Array(31) }))
     assert.throws(() => new qrl.QRLBlockHeader({ logsBloom: new Uint8Array(255) }))
-    assert.throws(() => new qrl.QRLBlockHeader({ withdrawalsRoot: new Uint8Array(31) }))
+    assert.throws(() => new qrl.QRLBlockHeader({ withdrawalsRoot: new Uint8Array(63) }))
+    for (const root of ['stateRoot', 'transactionsRoot', 'receiptsRoot', 'withdrawalsRoot']) {
+      assert.throws(() => new qrl.QRLBlockHeader({ [root]: new Uint8Array(32) }), root)
+    }
     assert.throws(() => new qrl.QRLBlockHeader({ number: -1n }))
   })
 
   it('defensively copies byte fields from constructor inputs', () => {
     const parentHash = new Uint8Array(32).fill(1)
-    const transactionsRoot = new Uint8Array(32).fill(2)
-    const receiptsRoot = new Uint8Array(32).fill(3)
-    const stateRoot = new Uint8Array(32).fill(4)
+    const transactionsRoot = new Uint8Array(64).fill(2)
+    const receiptsRoot = new Uint8Array(64).fill(3)
+    const stateRoot = new Uint8Array(64).fill(4)
     const logsBloom = new Uint8Array(qrl.QRL_LOGS_BLOOM_BYTES).fill(5)
     const random = new Uint8Array(32).fill(6)
     const extraData = new Uint8Array([7, 8])
-    const withdrawalsRoot = new Uint8Array(32).fill(9)
+    const withdrawalsRoot = new Uint8Array(64).fill(9)
     const header = new qrl.QRLBlockHeader({
       parentHash,
       transactionsRoot,

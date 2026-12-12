@@ -13,7 +13,7 @@ describe('QRL Merkle Patricia Trie', () => {
 
     assert.strictEqual(
       bytesToHex(trie.root()),
-      '0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421',
+      `0x${'a088c353acbb4ba1d73c451acd04ce0c09dc20b5991305555c66d143aa763dc6'}${'29084179101f69d2fef68731dd99c81a8357595303d53eace341a141df4cb52e'}`,
     )
   })
 
@@ -23,7 +23,7 @@ describe('QRL Merkle Patricia Trie', () => {
 
     assert.strictEqual(
       bytesToHex(trie.root()),
-      '0x98021eec76a352d4214ee9d22f2670f3abe01d5805441249f4b70dda75a0e07a',
+      `0x${'474c33f9e7f5120fa491ab14cf0b1e8b78ed59629e51eb9a11a6fe8cc188f00b'}${'97bc89349d69e5ee66c32773308b95c880ec2f70290353096014b5c3ffaaa58f'}`,
     )
   })
 
@@ -34,7 +34,7 @@ describe('QRL Merkle Patricia Trie', () => {
 
     assert.strictEqual(
       bytesToHex(trie.root()),
-      '0xf2f6042e1b8cb2f98697b45a46b0fd5215d0f1d8a5cf5fa8a623df770e66cec8',
+      `0x${'70c5287acf45d4cd9a062168fff68263527b70698d4383be3e8f6a1371f51b73'}${'738d343b037d32d2c0c1523bc00256f1224a212d95913d64705aea5a1f95814a'}`,
     )
   })
 
@@ -60,7 +60,7 @@ describe('QRL Merkle Patricia Trie', () => {
     assert.notStrictEqual(bytesToHex(trie.root()), firstRoot)
     assert.strictEqual(
       bytesToHex(trie.root()),
-      '0x4df56fce643f9a5bd379cc079dc23111a5b7edc1e857eb81d62a6922d70d8682',
+      `0x${'ba5f84af782802e47c2aa485a826f2d701e225ef0b4388dd2745b778986a8d95'}${'5be9883dbd05ff8867e538582aeeb38b4953bf8e53f4152f00f3b5e9e01ca34a'}`,
     )
   })
 
@@ -73,7 +73,34 @@ describe('QRL Merkle Patricia Trie', () => {
 
     assert.strictEqual(
       bytesToHex(trie.root()),
-      '0x5991bb8c6514148a29db676a14ac506cd2cd5775ace63c30a4fe457715e9ac84',
+      `0x${'fb5c11b9b15072fff5faa78c6266fd0b5f7fc3b60e096c3780469a09bd557dda'}${'0abd660837840a9d973e3394d9909f20814be368bc7350e1f30806b31992adec'}`,
+    )
+  })
+
+  it('matches go-qrl on either side of the 64-byte embedding threshold', async () => {
+    // A node that encodes to fewer than 64 bytes is embedded in its parent, a
+    // longer one is referenced by its hash.
+    const rootOf = async (firstLength: number, secondLength: number) => {
+      const trie = new MerklePatriciaTrie()
+      await trie.put(new Uint8Array([0x10]), utf8ToBytes('a'.repeat(firstLength)))
+      await trie.put(new Uint8Array([0x20]), utf8ToBytes('b'.repeat(secondLength)))
+      return bytesToHex(trie.root())
+    }
+
+    // Leaves of 44 encoded bytes: embedded here, hashed under a 32-byte threshold.
+    assert.strictEqual(
+      await rootOf(40, 40),
+      `0x${'d9a53a130ed5e729cee39cfc39d436822ae94c0cd8e20fd5285363fbb9421f14'}${'319cd74d7b25abd3138435912e9051fcef9b1072d14435561125d5b2013032f3'}`,
+    )
+    // Leaves of 63 and 64 encoded bytes: only the first is embedded.
+    assert.strictEqual(
+      await rootOf(59, 60),
+      `0x${'3090df67efb1f7b4e00a846de9c7702212425a20f7463f84b4b75455b1fde905'}${'05452063b8086e56090abd5a9a0b248f4e2edea9d8f0acd9a536324a64eeb7fb'}`,
+    )
+    // Leaves of 74 encoded bytes: both hashed.
+    assert.strictEqual(
+      await rootOf(70, 70),
+      `0x${'91486e43addcc3c3b4753edc8f5236c70bca5821631f3723e8aa42f1375bba11'}${'26cb53fd8e03730b5603b7697d68776d0c8b740a6b7b680ccc2ce177a7c07cba'}`,
     )
   })
 
@@ -96,7 +123,7 @@ describe('QRL Merkle Patricia Trie', () => {
 
     assert.strictEqual(
       bytesToHex(trie.root()),
-      '0x6241397d39b518dcb48f54965b4b57ac726dda408a0e1696d2fc952ba2756569',
+      `0x${'7341c5e8f8362fd96bb7c8fb9c67456e57b3175d8ce8256d0666510f62ba3d97'}${'683dc0aec9f594ca39aa271d80ca93e8ac054c51eed0c3d35d7f2e2a557a627d'}`,
     )
   })
 })

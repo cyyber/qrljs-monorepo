@@ -1,15 +1,19 @@
-import { keccak_256 } from '@noble/hashes/sha3.js'
+import { keccak_512 } from '@noble/hashes/sha3.js'
 import { RLP } from '@theqrl/rlp'
 import { bytesToHex, hexToBytes } from '@theqrl/util'
 
 import type { Input } from '@theqrl/rlp'
 import type { PrefixedHexString } from '@theqrl/util'
 
+// Keccak-512 of the RLP of an empty string.
 const EMPTY_TRIE_ROOT = hexToBytes(
-  '0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421' as PrefixedHexString,
+  `0x${
+    'a088c353acbb4ba1d73c451acd04ce0c09dc20b5991305555c66d143aa763dc6' +
+    '29084179101f69d2fef68731dd99c81a8357595303d53eace341a141df4cb52e'
+  }` as PrefixedHexString,
 )
 const BRANCH_NODE_LENGTH = 17
-const HASH_LENGTH = 32
+const HASH_LENGTH = 64
 const TERMINATOR_NIBBLE = 16
 
 interface TrieEntry {
@@ -44,7 +48,9 @@ interface LeafNode {
 }
 
 /**
- * In-memory Merkle Patricia Trie root calculator compatible with go-qrl/geth trie roots.
+ * In-memory Merkle Patricia Trie root calculator compatible with go-qrl trie roots: a node
+ * is hashed with Keccak-512, and one that encodes to fewer than 64 bytes is embedded in its
+ * parent.
  *
  * This class intentionally exposes only the API qrljs currently needs for block, receipt,
  * account, and storage roots. It builds a canonical Patricia trie from the inserted
@@ -72,7 +78,7 @@ export class MerklePatriciaTrie {
         value: entry.value,
       }))
 
-    return keccak_256(encodeNode(buildNode(entries, 0)))
+    return keccak_512(encodeNode(buildNode(entries, 0)))
   }
 }
 
@@ -147,7 +153,7 @@ function nodeToInput(node: TrieNode): NodeInput {
 
 function nodeReference(node: TrieNode): NodeInput {
   const encoded = encodeNode(node)
-  return encoded.length < HASH_LENGTH ? nodeToInput(node) : keccak_256(encoded)
+  return encoded.length < HASH_LENGTH ? nodeToInput(node) : keccak_512(encoded)
 }
 
 function keybytesToHex(bytes: Uint8Array): number[] {

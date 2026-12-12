@@ -1,6 +1,11 @@
 import { bigIntToUnpaddedBytes, bytesToHex, hexToBytes } from '@theqrl/util'
 
-import { QRL_HASH_BYTES, QRL_LOGS_BLOOM_BYTES, QRL_LOG_TOPIC_BYTES } from './constants.ts'
+import {
+  QRL_HASH_BYTES,
+  QRL_LOGS_BLOOM_BYTES,
+  QRL_LOG_TOPIC_BYTES,
+  QRL_ROOT_BYTES,
+} from './constants.ts'
 import { qrlBlockError } from './errors.ts'
 
 import type { PrefixedHexString } from '@theqrl/util'
@@ -44,9 +49,17 @@ export function qrlZeroHash(): Uint8Array {
   return new Uint8Array(QRL_HASH_BYTES)
 }
 
+export function qrlZeroRoot(): Uint8Array {
+  return new Uint8Array(QRL_ROOT_BYTES)
+}
+
+/** The root of an empty trie: Keccak-512 of the RLP of an empty string. */
 export function qrlEmptyRootHash(): Uint8Array {
   return hexToBytes(
-    '0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421' as PrefixedHexString,
+    `0x${
+      'a088c353acbb4ba1d73c451acd04ce0c09dc20b5991305555c66d143aa763dc6' +
+      '29084179101f69d2fef68731dd99c81a8357595303d53eace341a141df4cb52e'
+    }` as PrefixedHexString,
   )
 }
 
@@ -56,6 +69,11 @@ export function qrlZeroBloom(): Uint8Array {
 
 export function validateHash(name: string, value: Uint8Array): Uint8Array {
   assertByteLength(name, value, QRL_HASH_BYTES)
+  return copyBytes(value)
+}
+
+export function validateRoot(name: string, value: Uint8Array): Uint8Array {
+  assertByteLength(name, value, QRL_ROOT_BYTES)
   return copyBytes(value)
 }
 
