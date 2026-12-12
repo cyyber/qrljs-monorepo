@@ -13,6 +13,7 @@ interface PrecompileFixture {
   Input: string
   Expected: string
   Gas: number
+  Name?: string
 }
 
 const FIXTURES_DIR = join(dirname(fileURLToPath(import.meta.url)), 'fixtures')
@@ -209,6 +210,52 @@ describe('QRL precompiles', () => {
       assert.isDefined(outOfGas.exceptionError)
     }
     assert.isTrue(qrl.isQRLPrecompile(precompileAddress(6)))
+  })
+
+  it('matches go-qrl XMSS verify vectors at address 0x07', () => {
+    const vectors = fixture('xmss_verify')
+    assert.isTrue(vectors.filter((test) => test.Expected !== '').length >= 20)
+    assert.isTrue(vectors.filter((test) => test.Expected === '').length >= 10)
+    for (const test of vectors) {
+      const result = qrl.runQRLPrecompile(
+        precompileAddress(7),
+        fromHex(test.Input),
+        BigInt(test.Gas),
+        0n,
+      )
+      assert.isUndefined(result.exceptionError, test.Name)
+      assert.strictEqual(result.gasUsed, BigInt(test.Gas), test.Name)
+      assert.strictEqual(bytesToHex(result.returnValue), `0x${test.Expected}`, test.Name)
+    }
+  })
+
+  it('rejects an XMSS signature whose authentication path was altered', () => {
+    const valid = fixture('xmss_verify').find(
+      (test) => test.Name === 'xmss_verify_sha2_256_height4_index1',
+    )
+    assert.isDefined(valid)
+    const input = fromHex(valid!.Input)
+    const accepted = qrl.runQRLPrecompile(precompileAddress(7), input, BigInt(valid!.Gas), 0n)
+    assert.strictEqual(accepted.returnValue.length, 64)
+    assert.strictEqual(accepted.returnValue[63], 1)
+
+    // The authentication path is the last 4 * 32 bytes before the 67-byte key:
+    // flip one bit in each of its nodes, and in the WOTS+ randomness R.
+    const authPathEnd = input.length - 67
+    const messageLength = new DataView(input.buffer, input.byteOffset).getUint32(0, false)
+    for (const offset of [
+      authPathEnd - 1,
+      authPathEnd - 32 - 1,
+      authPathEnd - 2 * 32 - 1,
+      authPathEnd - 3 * 32 - 1,
+      4 + messageLength + 4,
+    ]) {
+      const altered = Uint8Array.from(input)
+      altered[offset] ^= 0x01
+      const result = qrl.runQRLPrecompile(precompileAddress(7), altered, BigInt(valid!.Gas), 0n)
+      assert.isUndefined(result.exceptionError)
+      assert.strictEqual(result.returnValue.length, 0, `offset ${offset}`)
+    }
   })
 
   it('rejects a modexp length field above 1024 bytes', () => {

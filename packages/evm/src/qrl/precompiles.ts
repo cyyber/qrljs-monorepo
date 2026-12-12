@@ -12,6 +12,12 @@ import type { qrl } from '@theqrl/util'
 
 import { QRLVMError } from './errors.ts'
 import { QRL_WORD_BYTES } from './uint512.ts'
+import {
+  QRL_XMSS_EXTENDED_PK_BYTES,
+  QRL_XMSS_MAX_HEIGHT,
+  QRL_XMSS_MIN_HEIGHT,
+  verifyQRLLegacyXMSS,
+} from './xmss.ts'
 
 import type { QRLExecutionResult } from './result.ts'
 
@@ -21,6 +27,7 @@ const PRECOMPILE_MLDSA87_VERIFY = 0x03
 const PRECOMPILE_IDENTITY = 0x04
 const PRECOMPILE_BIG_MODEXP = 0x05
 const PRECOMPILE_SHAKE256 = 0x06
+const PRECOMPILE_XMSS_VERIFY = 0x07
 
 const SHA256_BASE_GAS = 60n
 const SHA256_PER_WORD_GAS = 12n
@@ -37,6 +44,17 @@ const MLDSA87_VERIFY_SIGNATURE_OFFSET = MLDSA87_VERIFY_PUBLIC_KEY_OFFSET + MLDSA
 const MLDSA87_VERIFY_CONTEXT_LENGTH_OFFSET =
   MLDSA87_VERIFY_SIGNATURE_OFFSET + MLDSA87_SIGNATURE_BYTES
 const MLDSA87_VERIFY_CONTEXT_OFFSET = MLDSA87_VERIFY_CONTEXT_LENGTH_OFFSET + 1
+// message length(4, big-endian) || message || signature || extended public key(67)
+const XMSS_VERIFY_MESSAGE_LENGTH_BYTES = 4
+// One hash of an XMSS verification is priced like a SHA256 call over its at
+// most three-word input.
+const XMSS_VERIFY_HASH_GAS = SHA256_BASE_GAS + 3n * SHA256_PER_WORD_GAS
+// The 67 WOTS+ chains take at most 15 steps of three hashes each, and
+// compressing them into a leaf hashes 66 tree nodes of four hashes each.
+const XMSS_VERIFY_FIXED_HASHES = 67 * 15 * 3 + 66 * 4
+const XMSS_VERIFY_HASHES_PER_LEVEL = 4
+// The message is hashed behind toByte(type) || R || root || index.
+const XMSS_VERIFY_MESSAGE_HASH_KEY_BYTES = 4 * 32
 const BIG_MODEXP_MIN_GAS = 500n
 // EIP-7823: the base, the exponent and the modulus are at most 8192 bits long.
 const BIG_MODEXP_MAX_LENGTH = 1024n
@@ -52,7 +70,8 @@ export function isQRLPrecompile(address: qrl.QRLAddress): boolean {
     id === PRECOMPILE_MLDSA87_VERIFY ||
     id === PRECOMPILE_IDENTITY ||
     id === PRECOMPILE_BIG_MODEXP ||
-    id === PRECOMPILE_SHAKE256
+    id === PRECOMPILE_SHAKE256 ||
+    id === PRECOMPILE_XMSS_VERIFY
   )
 }
 
@@ -110,6 +129,8 @@ export function qrlPrecompileGas(address: qrl.QRLAddress, input: Uint8Array): bi
       return bigModExpGas(input)
     case PRECOMPILE_SHAKE256:
       return wordGas(input.length) * SHAKE256_PER_WORD_GAS + SHAKE256_BASE_GAS
+    case PRECOMPILE_XMSS_VERIFY:
+      return xmssVerifyGas(input)
     default:
       throw new QRLVMError('Unsupported QRL precompile')
   }
@@ -130,6 +151,8 @@ function qrlPrecompileOutput(address: qrl.QRLAddress, input: Uint8Array): Uint8A
     case PRECOMPILE_SHAKE256:
       // SHAKE256 with a fixed 512-bit output: one VM word.
       return shake256(input, { dkLen: SHAKE256_OUTPUT_BYTES })
+    case PRECOMPILE_XMSS_VERIFY:
+      return xmssVerify(input)
     default:
       throw new QRLVMError('Unsupported QRL precompile')
   }
@@ -255,6 +278,64 @@ function mldsa87Verify(input: Uint8Array): Uint8Array {
     MLDSA87_VERIFY_CONTEXT_LENGTH_OFFSET,
   )
   return cryptoSignVerify(signature, digest, publicKey, context) ? trueWord() : new Uint8Array(0)
+}
+
+/**
+ * Prices every hash an XMSS verification performs, for the worst case number
+ * of WOTS+ chaining steps, plus the message hash. The tree height is read from
+ * the key descriptor (the maximum height if it is malformed) and the message
+ * length from the prefix, capped by the input actually supplied.
+ */
+function xmssVerifyGas(input: Uint8Array): bigint {
+  let height = QRL_XMSS_MAX_HEIGHT
+  if (input.length >= QRL_XMSS_EXTENDED_PK_BYTES) {
+    const descriptorHeight = (input[input.length - QRL_XMSS_EXTENDED_PK_BYTES + 1] & 0x0f) << 1
+    if (descriptorHeight >= QRL_XMSS_MIN_HEIGHT && descriptorHeight <= QRL_XMSS_MAX_HEIGHT) {
+      height = descriptorHeight
+    }
+  }
+  let messageLength = 0
+  if (input.length >= XMSS_VERIFY_MESSAGE_LENGTH_BYTES) {
+    messageLength = Math.min(
+      xmssVerifyMessageLength(input),
+      input.length - XMSS_VERIFY_MESSAGE_LENGTH_BYTES,
+    )
+  }
+  const hashes = XMSS_VERIFY_FIXED_HASHES + XMSS_VERIFY_HASHES_PER_LEVEL * height
+  return (
+    XMSS_VERIFY_HASH_GAS * BigInt(hashes) +
+    SHA256_BASE_GAS +
+    SHA256_PER_WORD_GAS * wordGas(XMSS_VERIFY_MESSAGE_HASH_KEY_BYTES + messageLength)
+  )
+}
+
+/**
+ * Verifies an XMSS signature of a legacy QRL wallet, as go-qrl's xmssVerify
+ * does. The key is the trailing 67 bytes and the message is delimited by its
+ * length prefix, so the signature is whatever lies between them. The output is
+ * the word 1 when the signature verifies and empty otherwise, malformed input
+ * included.
+ */
+function xmssVerify(input: Uint8Array): Uint8Array {
+  if (input.length < XMSS_VERIFY_MESSAGE_LENGTH_BYTES + QRL_XMSS_EXTENDED_PK_BYTES) {
+    return new Uint8Array(0)
+  }
+  const messageEnd = XMSS_VERIFY_MESSAGE_LENGTH_BYTES + xmssVerifyMessageLength(input)
+  const keyStart = input.length - QRL_XMSS_EXTENDED_PK_BYTES
+  if (messageEnd > keyStart) {
+    return new Uint8Array(0)
+  }
+  return verifyQRLLegacyXMSS(
+    input.subarray(XMSS_VERIFY_MESSAGE_LENGTH_BYTES, messageEnd),
+    input.subarray(messageEnd, keyStart),
+    input.subarray(keyStart),
+  )
+    ? trueWord()
+    : new Uint8Array(0)
+}
+
+function xmssVerifyMessageLength(input: Uint8Array): number {
+  return new DataView(input.buffer, input.byteOffset, input.byteLength).getUint32(0, false)
 }
 
 function trueWord(): Uint8Array {
