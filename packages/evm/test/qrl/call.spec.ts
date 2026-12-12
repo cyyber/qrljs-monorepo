@@ -197,8 +197,37 @@ describe('QRLEVM call opcodes', () => {
 
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(result.stack?.pop().toBigInt(), 1n)
-    assert.strictEqual(result.gasUsed, 36621n)
+    assert.strictEqual(result.gasUsed, 34321n)
     assert.strictEqual(await stateManager.getBalance(target), 3n)
+  })
+
+  it('returns the unspent value-transfer stipend to the caller as go-qrl does', async () => {
+    // A CALL with value 1 and no gas of its own, so that the callee runs on
+    // the 2300 gas stipend alone. The gas of each case is go-qrl's.
+    const callee = utilQrl.QRLAddress.fromBytes(hexToBytes(`0x${'00'.repeat(62)}c0de`))
+    const code = hexToBytes('0x6000600060006000600161c0de6000f160005260406000f3')
+
+    for (const [calleeCode, gasUsed, succeeded] of [
+      // GAS POP STOP spends 4 gas of the stipend.
+      [[0x5a, 0x50, 0x00], 9340n, 1n],
+      // An endless loop spends all of it.
+      [[0x5b, 0x60, 0x00, 0x56], 11636n, 0n],
+    ] as const) {
+      const stateManager = new stateQrl.QRLStateManager()
+      const caller = address(17)
+      await stateManager.setBalance(caller, 1000n)
+      await stateManager.putCode(callee, new Uint8Array(calleeCode))
+
+      const result = await new qrl.QRLEVM({ stateManager }).runCode({
+        to: caller,
+        gasLimit: 10_000_000n,
+        code,
+      })
+
+      assert.isUndefined(result.exceptionError)
+      assert.strictEqual(result.gasUsed, gasUsed)
+      assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), succeeded)
+    }
   })
 
   it('limits QRL child call gas with the 63/64 rule', async () => {

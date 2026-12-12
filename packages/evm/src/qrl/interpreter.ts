@@ -582,27 +582,28 @@ export class QRLInterpreter {
               createsAccount: args.value !== 0n && (await this.isEmptyAccount(args.target)),
               warmAccess,
             })
-            let childGasLimit = qrlChildCallGas(
+            const forwardedGas = qrlChildCallGas(
               gasRemaining(message.gasLimit, gasUsed),
               callGasCost,
               args.gasLimit,
             )
-            if (args.value !== 0n) {
-              childGasLimit += QRL_GAS.callStipend
-            }
+            // A transfer of value gives the callee a stipend on top of the gas
+            // the caller forwards and pays for.
+            const stipend = args.value !== 0n ? QRL_GAS.callStipend : 0n
             gasUsed = consumeGas(gasUsed, message.gasLimit, callGasCost)
             expandCallMemory(memory, args)
             this.markWarmAccount(args.target)
             const result = await this.runNestedCall({
               kind: 'call',
               target: args.target,
-              gasLimit: childGasLimit,
+              gasLimit: forwardedGas + stipend,
               value: args.value,
               input: memory.getCopy(args.inOffset, args.inSize),
               isStatic: message.isStatic,
               message,
             })
-            gasUsed = consumeGas(gasUsed, message.gasLimit, result.gasUsed)
+            // The caller gets back all the callee left, of the stipend too.
+            gasUsed += forwardedGas - result.gasRemaining
             returnData = copyCallReturnData(memory, args.outOffset, args.outSize, result)
             if (result.exceptionError === undefined) {
               logs.push(...(result.logs ?? []).map(copyExecutionLog))
