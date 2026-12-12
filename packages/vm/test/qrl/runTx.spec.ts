@@ -87,22 +87,20 @@ describe('runQRLTx', () => {
         }),
       'FEE_CAP_BELOW_BASE_FEE',
     )
-    assert.throws(
+    // go-qrl takes a fee cap below the tip in a transaction, and refuses the
+    // transaction when it is run.
+    await assertRejects(
       () =>
-        qrl.effectiveQrlGasPrice(
-          { gasFeeCap: 1n, gasTipCap: 2n } as txQrl.QRLDynamicFeeTransaction,
-          {
-            chainId: 1n,
-            baseFee: 0n,
-            coinbase: address(9),
-            blockNumber: 0n,
-            timestamp: 0n,
-            gasLimit: 0n,
-            noBaseFee: true,
-          },
-        ),
-      /fee cap is below gas tip cap/,
+        qrl.runQRLTx({
+          tx: tx({ gasFeeCap: 1n, gasTipCap: 2n }),
+          stateManager,
+          sender,
+          context: { chainId: 1n, baseFee: 0n, noBaseFee: false },
+        }),
+      'FEE_CAP_BELOW_TIP',
     )
+    assert.strictEqual(await stateManager.getNonce(sender), 0n)
+    assert.strictEqual(await stateManager.getBalance(sender), 1000n)
   })
 
   it('allows explicit nonce validation bypass for local tooling', async () => {

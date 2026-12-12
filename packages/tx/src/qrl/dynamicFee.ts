@@ -245,10 +245,6 @@ function normalizeTxData(data: QRLDynamicFeeTxData): NormalizedQRLDynamicFeeTxDa
   const gasLimit = validateUint64('gasLimit', data.gasLimit)
   const value = validateNonNegativeBigint('value', data.value ?? 0n)
 
-  if (gasFeeCap < gasTipCap) {
-    throw QRLJSErrorWithoutCode('QRL gasFeeCap cannot be less than gasTipCap')
-  }
-
   const descriptor = copyBytes(data.descriptor ?? new Uint8Array(QRL_DESCRIPTOR_BYTES))
   if (descriptor.length !== QRL_DESCRIPTOR_BYTES) {
     throw QRLJSErrorWithoutCode(`Invalid QRL descriptor length=${descriptor.length}`)

@@ -68,14 +68,35 @@ describe('QRLDynamicFeeTransaction', () => {
       qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), nonce: Number.MAX_SAFE_INTEGER + 1 }),
     )
     assert.throws(() =>
-      qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), gasFeeCap: 1n, gasTipCap: 2n }),
-    )
-    assert.throws(() =>
       qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), descriptor: new Uint8Array(2) }),
     )
     assert.throws(() =>
       qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), to: `q${ADDRESS.slice(1)}` }),
     )
+  })
+
+  it('takes a fee cap below the tip as go-qrl does', () => {
+    // go-qrl decodes a transaction whose fee cap is below its tip, and gives
+    // it this hash: it is when the transaction is run that it is refused.
+    const serialized = hexToBytes(
+      `0x02f858820539020703825208b840${'aa'.repeat(64)}0b83010203c083010000800506`,
+    )
+    const tx = qrl.QRLDynamicFeeTransaction.fromSerialized(serialized)
+    assert.strictEqual(tx.gasTipCap, 7n)
+    assert.strictEqual(tx.gasFeeCap, 3n)
+    assert.deepEqual(tx.serialize(), serialized)
+    assert.strictEqual(
+      bytesToHex(tx.hash()),
+      '0x2fea9e33989a03b9d85124786691068c28fa4bf4b1d88bfd43ead9111d573ce1308a0b852861b309aecc08401a99aab51fdbb87ed20c37a4eaa7924926bedf24',
+    )
+
+    const built = qrl.createQRLDynamicFeeTransaction({
+      ...baseTxData(),
+      gasFeeCap: 1n,
+      gasTipCap: 2n,
+    })
+    assert.strictEqual(built.gasFeeCap, 1n)
+    assert.strictEqual(built.gasTipCap, 2n)
   })
 
   it('keeps the nonce and the gas limit within 64 bits as go-qrl does', () => {
