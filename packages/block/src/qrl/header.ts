@@ -2,6 +2,7 @@ import { keccak_512 } from '@noble/hashes/sha3.js'
 import { RLP } from '@theqrl/rlp'
 import { bytesToBigInt, qrl } from '@theqrl/util'
 
+import { QRL_BASE_FEE_CHANGE_DENOMINATOR, QRL_ELASTICITY_MULTIPLIER } from './constants.ts'
 import { qrlBlockError } from './errors.ts'
 import {
   bigintToRLP,
@@ -210,6 +211,30 @@ export class QRLBlockHeader {
 
   public static fromSerialized(serialized: Uint8Array): QRLBlockHeader {
     return QRLBlockHeader.fromRaw(RLP.decode(serialized))
+  }
+
+  /**
+   * The base fee go-qrl gives the block after this one. It stays where the
+   * block used half of its gas limit, and moves with what it used above or
+   * below that, by at most an eighth.
+   */
+  public calcNextBaseFee(): bigint {
+    const gasTarget = this.gasLimit / QRL_ELASTICITY_MULTIPLIER
+    if (this.gasUsed === gasTarget) {
+      return this.baseFee
+    }
+    if (gasTarget === 0n) {
+      throw qrlBlockError('QRL header gas limit leaves no gas for the base fee to aim at')
+    }
+    if (this.gasUsed > gasTarget) {
+      const delta =
+        ((this.gasUsed - gasTarget) * this.baseFee) / gasTarget / QRL_BASE_FEE_CHANGE_DENOMINATOR
+      // It goes up by 1 at least.
+      return this.baseFee + (delta < 1n ? 1n : delta)
+    }
+    const delta =
+      ((gasTarget - this.gasUsed) * this.baseFee) / gasTarget / QRL_BASE_FEE_CHANGE_DENOMINATOR
+    return this.baseFee - delta
   }
 
   public hash(): Uint8Array {

@@ -98,6 +98,45 @@ describe('QRLBlockHeader', () => {
     assert.throws(() => new qrl.QRLBlockHeader({ number: -1n }))
   })
 
+  it('gives the base fee of the next block as go-qrl does', () => {
+    // From go-qrl: eip1559.CalcBaseFee of a parent with this gas limit, gas
+    // used and base fee.
+    const cases: Array<[gasLimit: bigint, gasUsed: bigint, baseFee: bigint, next: bigint]> = [
+      // Half of the gas limit used: it stays.
+      [10000000n, 5000000n, 1000000000n, 1000000000n],
+      [5001n, 2500n, 100000000000n, 100000000000n],
+      // More: it goes up, by an eighth at most and by 1 at least.
+      [10000000n, 10000000n, 1000000000n, 1125000000n],
+      [10000000n, 5000001n, 1000000000n, 1000000025n],
+      [10000000n, 5000001n, 7n, 8n],
+      [10000000n, 9000000n, 7n, 8n],
+      [10000000n, 10000000n, 0n, 1n],
+      [20000000n, 20000000n, 100000000000n, 112500000000n],
+      [5001n, 2501n, 100000000000n, 100005000000n],
+      // Less: it goes down, by an eighth at most.
+      [10000000n, 0n, 1000000000n, 875000000n],
+      [10000000n, 4999999n, 1000000000n, 999999975n],
+      [10000000n, 0n, 7n, 7n],
+      [10000000n, 0n, 8n, 7n],
+      [10000000n, 0n, 0n, 0n],
+      [5000n, 0n, 100000000000n, 87500000000n],
+    ]
+    for (const [gasLimit, gasUsed, baseFee, next] of cases) {
+      const header = new qrl.QRLBlockHeader({ gasLimit, gasUsed, baseFee })
+      assert.strictEqual(header.calcNextBaseFee(), next, `${gasLimit} ${gasUsed} ${baseFee}`)
+    }
+    // A base fee is of any size.
+    assert.strictEqual(
+      new qrl.QRLBlockHeader({
+        gasLimit: 20000000n,
+        gasUsed: 13000000n,
+        baseFee: (1n << 256n) - 1n,
+      }).calcNextBaseFee(),
+      120134292583715552751954896946513704397767609090602085190937243408209872001432n,
+    )
+    assert.strictEqual(qrl.QRL_INITIAL_BASE_FEE, 100000000000n)
+  })
+
   it('reads a header back from its bytes', () => {
     const header = new qrl.QRLBlockHeader({
       parentHash: new Uint8Array(64).fill(1),
