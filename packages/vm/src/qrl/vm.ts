@@ -2,6 +2,7 @@ import { qrl as evmQrl } from '@theqrl/evm'
 import { qrl as stateQrl } from '@theqrl/statemanager'
 
 import { type QRLRunTxContext } from './context.ts'
+import { type QRLRunBlockOptions, runQRLBlock } from './runBlock.ts'
 import { type QRLRunTxOptions, runQRLTx } from './runTx.ts'
 
 export interface QRLVMOptions {
@@ -29,6 +30,18 @@ export class QRLVM {
       stateManager: this.stateManager,
       evm: this.evm,
       context: options.context ?? this.context,
+    })
+  }
+
+  /** Runs a block on the state of the VM. Its chain is that of the context of the VM, if none is given. */
+  public runBlock(
+    options: Omit<QRLRunBlockOptions, 'stateManager' | 'evm' | 'chainId'> & { chainId?: bigint },
+  ): ReturnType<typeof runQRLBlock> {
+    return runQRLBlock({
+      ...options,
+      chainId: options.chainId ?? this.context?.chainId ?? 1n,
+      stateManager: this.stateManager,
+      evm: this.evm,
     })
   }
 }
