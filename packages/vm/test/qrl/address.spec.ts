@@ -12,7 +12,7 @@ const CREATE_0 =
 const CREATE_7 =
   'Q56FEd1044d936611e49f1102Ef83544A6B78cabD6765BA0eB1B6043c7B1b3A7591Ce6624F841C67363FAe157F65c6970D0ff8088B133f0d825Ac806A1cf5B33c'
 const CREATE_2 =
-  'Qe9bb23cc7Ed2ed20C19930bfB8145DdE27005112375Db1E15403C18Ee8d77F684AA5734470eE2b0a4f904Ba74B0693210d4974afa48E307b98C0eF6881584ddc'
+  'QCB546A0BAa2C505952A4a06950c477c14684E1FF0EEfbA21Aa854e7a9aa17bFf61f89c6B24339aac359DC07d4235d224506805df42Da66EBc6130C393e8e9F24'
 
 describe('QRL contract address derivation', () => {
   it('matches go-qrl CreateAddress fixtures', () => {
@@ -29,7 +29,7 @@ describe('QRL contract address derivation', () => {
   it('matches go-qrl CreateAddress2 fixture', () => {
     const sender = utilQrl.QRLAddress.fromString(SENDER)
     const salt = hexToBytes(`0x${'22'.repeat(64)}` as PrefixedHexString)
-    const initHash = hexToBytes(`0x${'33'.repeat(32)}` as PrefixedHexString)
+    const initHash = hexToBytes(`0x${'33'.repeat(64)}` as PrefixedHexString)
 
     assert.isTrue(
       qrl
@@ -44,10 +44,13 @@ describe('QRL contract address derivation', () => {
     assert.throws(() => qrl.createQRLContractAddress(sender, -1n))
     assert.throws(() => qrl.createQRLContractAddress(sender, 2n ** 64n))
     assert.throws(() =>
-      qrl.createQRLContractAddress2(sender, new Uint8Array(63), new Uint8Array(32)),
+      qrl.createQRLContractAddress2(sender, new Uint8Array(63), new Uint8Array(64)),
     )
     assert.throws(() =>
-      qrl.createQRLContractAddress2(sender, new Uint8Array(64), new Uint8Array(31)),
+      qrl.createQRLContractAddress2(sender, new Uint8Array(64), new Uint8Array(63)),
+    )
+    assert.throws(() =>
+      qrl.createQRLContractAddress2(sender, new Uint8Array(64), new Uint8Array(32)),
     )
   })
 })

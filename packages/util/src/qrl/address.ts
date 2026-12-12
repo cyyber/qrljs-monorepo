@@ -12,6 +12,7 @@ import type { PrefixedHexString } from '../types.ts'
 const QRL_ADDRESS_RE = new RegExp(`^${QRL_ADDRESS_PREFIX}[0-9a-fA-F]{${QRL_ADDRESS_HEX_LENGTH}}$`)
 const QRL_HEX_RE = new RegExp(`^0x[0-9a-fA-F]{${QRL_ADDRESS_HEX_LENGTH}}$`)
 const QRL_CONTRACT_ADDRESS_DOMAIN = new TextEncoder().encode('QRL-ADDR-v1')
+const QRL_CREATE2_INIT_CODE_HASH_BYTES = 64
 const UINT64_MAX = 2n ** 64n - 1n
 
 /**
@@ -150,7 +151,8 @@ export function createQRLContractAddress2(
   if (salt64.length !== QRL_ADDRESS_BYTES) {
     throw QRLJSErrorWithoutCode(`Invalid QRL CREATE2 salt length=${salt64.length}`)
   }
-  if (initCodeHash.length !== 32) {
+  // The Keccak-512 hash of the init code.
+  if (initCodeHash.length !== QRL_CREATE2_INIT_CODE_HASH_BYTES) {
     throw QRLJSErrorWithoutCode(`Invalid QRL CREATE2 init code hash length=${initCodeHash.length}`)
   }
   return QRLAddress.fromBytes(

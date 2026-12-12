@@ -881,7 +881,7 @@ export class QRLInterpreter {
     const address =
       options.kind === 'create'
         ? qrl.createQRLContractAddress(creator, await this.stateManager.getNonce(creator))
-        : qrl.createQRLContractAddress2(creator, options.salt!, keccak_256(options.initCode))
+        : qrl.createQRLContractAddress2(creator, options.salt!, keccak_512(options.initCode))
     const context: QRLExecutionContext = {
       ...this.context,
       caller: creator,

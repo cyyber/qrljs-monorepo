@@ -1,4 +1,4 @@
-import { keccak_256 } from '@noble/hashes/sha3.js'
+import { keccak_512 } from '@noble/hashes/sha3.js'
 import { qrl as stateQrl } from '@theqrl/statemanager'
 import { qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
@@ -104,7 +104,7 @@ describe('QRLEVM create opcodes', () => {
     const expectedAddress = utilQrl.createQRLContractAddress2(
       caller,
       salt,
-      keccak_256(new Uint8Array(initCode)),
+      keccak_512(new Uint8Array(initCode)),
     )
     const evm = new qrl.QRLEVM({ stateManager })
 
@@ -116,6 +116,25 @@ describe('QRLEVM create opcodes', () => {
     assert.isUndefined(result.exceptionError)
     assert.deepEqual(result.stack?.pop().toBytes64(), expectedAddress.toBytes())
     assert.deepEqual(await stateManager.getCode(expectedAddress), new Uint8Array([0x2b]))
+  })
+
+  it('derives the CREATE2 address from the Keccak-512 init code hash as go-qrl does', async () => {
+    // From go-qrl: crypto.CreateAddress2 for this creator, salt 0x2a and the
+    // Keccak-512 hash of this init code.
+    const caller = address(0x11)
+    const initCode = [0x60, 0x00, 0x60, 0x00, 0xf3]
+    const evm = new qrl.QRLEVM()
+
+    const result = await evm.runCode({
+      to: caller,
+      code: new Uint8Array(create2Code(initCode, 0x2a)),
+    })
+
+    assert.isUndefined(result.exceptionError)
+    assert.strictEqual(
+      utilQrl.QRLAddress.fromBytes(result.stack?.pop().toBytes64() ?? new Uint8Array()).toString(),
+      'Qf7ab19f0701F56A0c9b3D7BCd8CA63F274392a2121948c2a9e1BBA01bbB9dbc389d4E21bBf0CE4d50526BC78922D4B62c91F6BD0Fa4742A1b8857bF01E1C12f8',
+    )
   })
 
   it('exposes initcode revert data and keeps creator nonce incremented on failed CREATE', async () => {
