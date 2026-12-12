@@ -13,7 +13,7 @@ describe('QRL VM receipts', () => {
     const createdAddress = address(3)
     const receipt = qrl.createQRLReceiptFromRunTxResult({
       result: {
-        txHash: new Uint8Array(32).fill(1),
+        txHash: new Uint8Array(64).fill(1),
         sender: address(2),
         createdAddress,
         returnValue: new Uint8Array(0),
@@ -24,7 +24,7 @@ describe('QRL VM receipts', () => {
         effectiveGasPrice: 2n,
         status: 1,
       },
-      blockHash: new Uint8Array(32).fill(6),
+      blockHash: new Uint8Array(64).fill(6),
       blockNumber: 7n,
       transactionIndex: 8,
       cumulativeGasUsed: 9n,
@@ -45,7 +45,7 @@ describe('QRL VM receipts', () => {
     const logAddress = address(4)
     const receipt = qrl.createQRLReceiptFromRunTxResult({
       result: {
-        txHash: new Uint8Array(32).fill(1),
+        txHash: new Uint8Array(64).fill(1),
         sender: address(2),
         to: address(3),
         returnValue: new Uint8Array(0),
@@ -74,7 +74,7 @@ describe('QRL VM receipts', () => {
   it('omits created address for failed creation result', () => {
     const receipt = qrl.createQRLReceiptFromRunTxResult({
       result: {
-        txHash: new Uint8Array(32).fill(1),
+        txHash: new Uint8Array(64).fill(1),
         sender: address(2),
         createdAddress: address(3),
         returnValue: new Uint8Array(0),

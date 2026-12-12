@@ -362,8 +362,9 @@ export class QRLInterpreter {
           }
           case 0x40: {
             const blockNumber = stack.pop().toBigInt()
-            const hash = this.context.blockHashes.get(blockNumber) ?? new Uint8Array(32)
-            stack.push(QRLUint512.fromBytes(hash))
+            // A block hash is 64 bytes: it fills the whole word.
+            const hash = this.context.blockHashes.get(blockNumber)
+            stack.push(hash === undefined ? QRLUint512.zero() : QRLUint512.fromBytes(hash))
             break
           }
           case 0x41:

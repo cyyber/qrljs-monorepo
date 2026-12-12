@@ -9,7 +9,7 @@ function address(byte: number): utilQrl.QRLAddress {
 
 function receipt(data: Partial<qrl.QRLReceiptData> = {}): qrl.QRLReceipt {
   return new qrl.QRLReceipt({
-    txHash: new Uint8Array(32).fill(1),
+    txHash: new Uint8Array(64).fill(1),
     from: address(2),
     to: address(3),
     status: 1,
@@ -32,8 +32,8 @@ describe('QRLReceipt', () => {
   })
 
   it('defensively copies byte fields and logs', () => {
-    const txHash = new Uint8Array(32).fill(1)
-    const blockHash = new Uint8Array(32).fill(2)
+    const txHash = new Uint8Array(64).fill(1)
+    const blockHash = new Uint8Array(64).fill(2)
     const log = new qrl.QRLLog({ address: address(3), data: new Uint8Array([4]) })
     const value = receipt({ txHash, blockHash, logs: [log] })
 
@@ -65,7 +65,7 @@ describe('QRLReceipt', () => {
   it('attaches block inclusion metadata to receipt and logs', () => {
     const log = new qrl.QRLLog({ address: address(3), data: new Uint8Array([4]) })
     const included = receipt({ logs: [log] }).withInclusion({
-      blockHash: new Uint8Array(32).fill(6),
+      blockHash: new Uint8Array(64).fill(6),
       blockNumber: 7n,
       transactionIndex: 8,
       cumulativeGasUsed: 9n,

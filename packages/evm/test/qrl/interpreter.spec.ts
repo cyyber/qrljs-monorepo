@@ -129,8 +129,8 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('supports QRVM hash and local environment opcodes', async () => {
-    const blockHash = new Uint8Array(32)
-    blockHash[31] = 0xab
+    const blockHash = new Uint8Array(64).fill(0xcd)
+    blockHash[63] = 0xab
     const evm = new qrl.QRLEVM({
       context: {
         gasPrice: 7n,
@@ -177,7 +177,7 @@ describe('QRLEVM interpreter', () => {
       code: new Uint8Array([0x60, 0x03, 0x40, 0x00]),
     })
     assert.isUndefined(knownBlock.exceptionError)
-    assert.deepEqual(knownBlock.stack?.pop().toBytes32(), blockHash)
+    assert.deepEqual(knownBlock.stack?.pop().toBytes64(), blockHash)
 
     const unknownBlock = await evm.runCode({
       code: new Uint8Array([0x60, 0x04, 0x40, 0x00]),

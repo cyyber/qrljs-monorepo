@@ -1,4 +1,4 @@
-import { keccak_256 } from '@noble/hashes/sha3.js'
+import { keccak_512 } from '@noble/hashes/sha3.js'
 import { RLP } from '@theqrl/rlp'
 import {
   QRLJSErrorWithoutCode,
@@ -320,6 +320,7 @@ function asBytes(value: unknown): Uint8Array {
   return value
 }
 
+// go-qrl hashes a transaction, and the fields its signature covers, with Keccak-512.
 function prefixedRlpHash(prefix: number, value: Input): Uint8Array {
-  return keccak_256(concatBytes(new Uint8Array([prefix]), RLP.encode(value)))
+  return keccak_512(concatBytes(new Uint8Array([prefix]), RLP.encode(value)))
 }

@@ -20,7 +20,7 @@ describe('QRLBlockHeader', () => {
 
     assert.strictEqual(first.number, 0n)
     assert.strictEqual(first.timestamp, 0n)
-    assert.strictEqual(first.hash().length, 32)
+    assert.strictEqual(first.hash().length, 64)
     assert.strictEqual(first.toJSON().transactionsRoot, EMPTY_ROOT)
     assert.strictEqual(first.toJSON().receiptsRoot, EMPTY_ROOT)
     assert.strictEqual(first.toJSON().withdrawalsRoot, EMPTY_ROOT)
@@ -29,9 +29,43 @@ describe('QRLBlockHeader', () => {
     assert.notStrictEqual(bytesToHex(first.hash()), bytesToHex(firstHash))
   })
 
+  it('matches go-qrl block hashes', () => {
+    // From go-qrl: (*types.Header).Hash() of a header with these fields, and of
+    // one with no transactions, receipts or withdrawals and every other field
+    // zero.
+    const logsBloom = new Uint8Array(qrl.QRL_LOGS_BLOOM_BYTES)
+    logsBloom[0] = 0x05
+    logsBloom[255] = 0x50
+    const header = new qrl.QRLBlockHeader({
+      parentHash: new Uint8Array(64).fill(1),
+      coinbase: address(2),
+      stateRoot: new Uint8Array(64).fill(3),
+      transactionsRoot: new Uint8Array(64).fill(4),
+      receiptsRoot: new Uint8Array(64).fill(5),
+      logsBloom,
+      number: 6n,
+      gasLimit: 7n,
+      gasUsed: 8n,
+      timestamp: 9n,
+      extraData: new Uint8Array([10, 11]),
+      random: new Uint8Array(64).fill(12),
+      baseFee: 13n,
+      withdrawalsRoot: new Uint8Array(64).fill(14),
+    })
+
+    assert.strictEqual(
+      bytesToHex(header.hash()),
+      `0x${'9ab39c0f5d50bc36a284f7ed72358ff92a96f5826b771da33ae4f3cc9aacc1a9'}${'d87f46053324914bce61a9b7a385ad191bd9ff0ed1483a195087d0be9408ffff'}`,
+    )
+    assert.strictEqual(
+      bytesToHex(new qrl.QRLBlockHeader().hash()),
+      `0x${'7d1d9c3fd49c98e7aea828d3df2b2db9aefcb92fa2a6c88710d81b5da9170981'}${'acae28af0e665c1ebb2b8fb32679d7aa3f4ca84c28d011b2da08c10d210a2a5a'}`,
+    )
+  })
+
   it('accepts custom local block context', () => {
     const header = new qrl.QRLBlockHeader({
-      parentHash: new Uint8Array(32).fill(1),
+      parentHash: new Uint8Array(64).fill(1),
       coinbase: address(2),
       number: 3n,
       timestamp: 4n,
@@ -52,7 +86,9 @@ describe('QRLBlockHeader', () => {
   })
 
   it('validates fixed-width fields', () => {
-    assert.throws(() => new qrl.QRLBlockHeader({ parentHash: new Uint8Array(31) }))
+    assert.throws(() => new qrl.QRLBlockHeader({ parentHash: new Uint8Array(63) }))
+    assert.throws(() => new qrl.QRLBlockHeader({ parentHash: new Uint8Array(32) }))
+    assert.throws(() => new qrl.QRLBlockHeader({ random: new Uint8Array(32) }))
     assert.throws(() => new qrl.QRLBlockHeader({ logsBloom: new Uint8Array(255) }))
     assert.throws(() => new qrl.QRLBlockHeader({ withdrawalsRoot: new Uint8Array(63) }))
     for (const root of ['stateRoot', 'transactionsRoot', 'receiptsRoot', 'withdrawalsRoot']) {
@@ -62,12 +98,12 @@ describe('QRLBlockHeader', () => {
   })
 
   it('defensively copies byte fields from constructor inputs', () => {
-    const parentHash = new Uint8Array(32).fill(1)
+    const parentHash = new Uint8Array(64).fill(1)
     const transactionsRoot = new Uint8Array(64).fill(2)
     const receiptsRoot = new Uint8Array(64).fill(3)
     const stateRoot = new Uint8Array(64).fill(4)
     const logsBloom = new Uint8Array(qrl.QRL_LOGS_BLOOM_BYTES).fill(5)
-    const random = new Uint8Array(32).fill(6)
+    const random = new Uint8Array(64).fill(6)
     const extraData = new Uint8Array([7, 8])
     const withdrawalsRoot = new Uint8Array(64).fill(9)
     const header = new qrl.QRLBlockHeader({

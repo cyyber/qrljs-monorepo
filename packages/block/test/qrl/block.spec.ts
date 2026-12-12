@@ -23,7 +23,7 @@ function tx(): txQrl.QRLDynamicFeeTransaction {
 
 function receipt(): qrl.QRLReceipt {
   return new qrl.QRLReceipt({
-    txHash: new Uint8Array(32).fill(1),
+    txHash: new Uint8Array(64).fill(1),
     from: address(2),
     to: address(3),
     status: 1,
@@ -38,7 +38,7 @@ describe('QRLBlock', () => {
 
     assert.strictEqual(block.transactions.length, 0)
     assert.strictEqual(block.receipts.length, 0)
-    assert.strictEqual(block.hash().length, 32)
+    assert.strictEqual(block.hash().length, 64)
     assert.strictEqual(block.toJSON().transactions.length, 0)
   })
 
@@ -67,7 +67,7 @@ describe('QRLBlock', () => {
     const transactions = [tx()]
     const receipts = [
       new qrl.QRLReceipt({
-        txHash: new Uint8Array(32).fill(1),
+        txHash: new Uint8Array(64).fill(1),
         from: address(2),
         to: address(3),
         status: 1,
@@ -84,7 +84,7 @@ describe('QRLBlock', () => {
     const receiptsRoot = await qrl.genQRLReceiptsRoot(receipts)
     const includedReceiptsRoot = await qrl.genQRLReceiptsRoot([
       receipts[0].withInclusion({
-        blockHash: new Uint8Array(32).fill(9),
+        blockHash: new Uint8Array(64).fill(9),
         blockNumber: 1n,
         transactionIndex: 0,
       }),
@@ -153,7 +153,7 @@ describe('QRLBlock', () => {
       const receipts = testCase.receipts.map(
         (data) =>
           new qrl.QRLReceipt({
-            txHash: new Uint8Array(32),
+            txHash: new Uint8Array(64),
             from: address(2),
             to: address(3),
             ...data,
@@ -178,7 +178,7 @@ describe('QRLBlock', () => {
       topics: [new Uint8Array(64).fill(7)],
     })
     const blockReceipt = receipt().withInclusion({
-      blockHash: new Uint8Array(32).fill(8),
+      blockHash: new Uint8Array(64).fill(8),
       blockNumber: 1n,
       transactionIndex: 0,
     })
@@ -229,7 +229,7 @@ describe('QRLBlock', () => {
     })
     const firstReceipt = receipt()
     const secondReceipt = new qrl.QRLReceipt({
-      txHash: new Uint8Array(32).fill(9),
+      txHash: new Uint8Array(64).fill(9),
       from: address(2),
       to: address(3),
       status: 1,

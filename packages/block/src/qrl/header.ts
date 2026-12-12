@@ -1,4 +1,4 @@
-import { keccak_256 } from '@noble/hashes/sha3.js'
+import { keccak_512 } from '@noble/hashes/sha3.js'
 import { RLP } from '@theqrl/rlp'
 import { qrl } from '@theqrl/util'
 
@@ -114,7 +114,8 @@ export class QRLBlockHeader {
       }
     }
 
-    this.cachedHash = keccak_256(RLP.encode(this.raw() as Input))
+    // As in go-qrl, a block hash is the Keccak-512 hash of the RLP of its header.
+    this.cachedHash = keccak_512(RLP.encode(this.raw() as Input))
     Object.freeze(this)
   }
 

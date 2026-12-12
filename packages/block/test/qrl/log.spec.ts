@@ -30,8 +30,8 @@ describe('QRLLog', () => {
       data: new Uint8Array([3]),
     }).withInclusion({
       blockNumber: 7n,
-      blockHash: new Uint8Array(32).fill(4),
-      txHash: new Uint8Array(32).fill(5),
+      blockHash: new Uint8Array(64).fill(4),
+      txHash: new Uint8Array(64).fill(5),
       txIndex: 1,
       index: 2,
     })
@@ -52,8 +52,8 @@ describe('QRLLog', () => {
 
     const included = new qrl.QRLLog({ address: address(1), removed: true }).withInclusion({
       blockNumber: 7n,
-      blockHash: new Uint8Array(32).fill(4),
-      txHash: new Uint8Array(32).fill(5),
+      blockHash: new Uint8Array(64).fill(4),
+      txHash: new Uint8Array(64).fill(5),
       txIndex: 1,
       index: 2,
     })

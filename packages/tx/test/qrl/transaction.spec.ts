@@ -1,3 +1,4 @@
+import { keccak_512 } from '@noble/hashes/sha3.js'
 import { assert, describe, it } from 'vitest'
 
 import { RLP } from '@theqrl/rlp'
@@ -65,7 +66,66 @@ describe('QRLTransaction', () => {
     const tx = qrl.createQRLDynamicFeeTransaction(txData())
 
     assert.strictEqual(bytesToHex(tx.hash()), bytesToHex(tx.hash()))
-    assert.strictEqual(tx.hash().length, 32)
+    assert.strictEqual(tx.hash().length, 64)
+    assert.strictEqual(tx.getMessageToSign().length, 64)
+  })
+
+  it('matches go-qrl transaction hashes and signing hashes', () => {
+    // From go-qrl: types.NewTx(...).Hash() and types.NewZondSigner(chainId).Hash(...),
+    // with a signature and a public key of ML-DSA-87 length.
+    const call = qrl.createQRLDynamicFeeTransaction({
+      chainId: 1337n,
+      nonce: 2n,
+      gasTipCap: 3n,
+      gasFeeCap: 7n,
+      gasLimit: 21000n,
+      to: qrlUtil.QRLAddress.fromBytes(new Uint8Array(64).fill(0xaa)),
+      value: 11n,
+      data: new Uint8Array([1, 2, 3]),
+      accessList: [
+        {
+          address: qrlUtil.QRLAddress.fromBytes(new Uint8Array(64).fill(0xbb)),
+          storageKeys: [Uint8Array.from({ length: 64 }, (_, index) => (index === 63 ? 0x7b : 0))],
+        },
+      ],
+      descriptor: new Uint8Array([1, 0, 0]),
+      extraParams: new Uint8Array([4]),
+      signature: new Uint8Array(4627).fill(5),
+      publicKey: new Uint8Array(2592).fill(6),
+    })
+    const create = qrl.createQRLDynamicFeeTransaction({
+      chainId: 1n,
+      nonce: 0n,
+      gasTipCap: 0n,
+      gasFeeCap: 1n,
+      gasLimit: 100000n,
+      value: 0n,
+      data: new Uint8Array([0x60, 0x00, 0x60, 0x00, 0xf3]),
+      descriptor: new Uint8Array([1, 0, 0]),
+      signature: new Uint8Array(4627).fill(9),
+      publicKey: new Uint8Array(2592).fill(8),
+    })
+
+    assert.strictEqual(call.serialize().length, 7452)
+    assert.strictEqual(
+      bytesToHex(call.hash()),
+      `0x${'39850a2f69c8a07603f83a87612a498d1b1f019831a9c8eb97ff8b574969f541'}${'a8cc6f1ca110b5d3b753a271e7153d7808a5ac61f9bfc3b450916be63aec6775'}`,
+    )
+    assert.strictEqual(
+      bytesToHex(call.getMessageToSign()),
+      `0x${'30aa62645cd571f19f9fab8e8504fdcceb6e1b7930a26f90a5526ecb33083086'}${'9836d6a0c14755ff0a5feb2410ed1fd60e31380ecd4ee3ee92bfb4f2ae78a746'}`,
+    )
+    assert.strictEqual(create.serialize().length, 7251)
+    assert.strictEqual(
+      bytesToHex(create.hash()),
+      `0x${'b51444ee15a3a8a9a19874e6439cf759509e82f0e3bfed8608ddaf2b66240b9a'}${'f4cbbb7ebd08671c99370c5d82f2a938dff81860d41b891929799def507bf552'}`,
+    )
+    assert.strictEqual(
+      bytesToHex(create.getMessageToSign()),
+      `0x${'d7b36a6e18b56df6db9bdbf68aa595e176658b6e22b924ca7e966f44bf6b6827'}${'d2cd76d3204d7e4554f43a4db3da3874a2bab3263b2321e8f6b5dc212c1a6340'}`,
+    )
+    // The hash covers the serialized transaction, type byte included.
+    assert.strictEqual(bytesToHex(call.hash()), bytesToHex(keccak_512(call.serialize())))
   })
 
   it('uses descriptor and extraParams in the signing hash', () => {

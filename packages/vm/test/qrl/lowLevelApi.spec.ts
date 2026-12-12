@@ -51,7 +51,7 @@ describe('QRL low-level VM API', () => {
 
     const receipt = qrl.createQRLReceiptFromRunTxResult({
       result,
-      blockHash: new Uint8Array(32).fill(3),
+      blockHash: new Uint8Array(64).fill(3),
       blockNumber: 4n,
       transactionIndex: 5,
     })
