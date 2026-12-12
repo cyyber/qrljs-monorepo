@@ -212,6 +212,31 @@ describe('QRLTransaction', () => {
     }
   })
 
+  it('rejects a serialized nonce or gas limit of more than 64 bits as go-qrl does', () => {
+    const tx = qrl.createQRLDynamicFeeTransaction(txData())
+    const serializeWithField = (index: number, field: Uint8Array) => {
+      const raw: Uint8Array[] = tx.raw() as unknown as Uint8Array[]
+      raw[index] = field
+      return Uint8Array.from([qrl.QRL_DYNAMIC_FEE_TX_TYPE, ...RLP.encode(raw)])
+    }
+
+    // The nonce and the gas limit.
+    for (const index of [1, 4]) {
+      assert.doesNotThrow(() =>
+        qrl.QRLDynamicFeeTransaction.fromSerialized(
+          serializeWithField(index, new Uint8Array(8).fill(0xff)),
+        ),
+      )
+      assert.throws(
+        () =>
+          qrl.QRLDynamicFeeTransaction.fromSerialized(
+            serializeWithField(index, Uint8Array.from([1, ...new Uint8Array(8)])),
+          ),
+        /does not fit in 64 bits/,
+      )
+    }
+  })
+
   it('rejects unsupported serialized transaction types', () => {
     assert.throws(() => qrl.QRLDynamicFeeTransaction.fromSerialized(new Uint8Array([1, 2, 3])))
     assert.throws(() => qrl.QRLTransaction.fromSerialized(new Uint8Array([1, 2, 3])))

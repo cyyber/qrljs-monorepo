@@ -20,6 +20,8 @@ import { QRL_DESCRIPTOR_BYTES, QRL_DYNAMIC_FEE_TX_TYPE } from './constants.ts'
 import type { Input } from '@theqrl/rlp'
 import type { NormalizedQRLDynamicFeeTxData, QRLDynamicFeeTxData } from './types.ts'
 
+const MAX_UINT64 = (1n << 64n) - 1n
+
 type QRLDynamicFeeTxRaw = [
   Uint8Array,
   Uint8Array,
@@ -235,10 +237,10 @@ export class QRLDynamicFeeTransaction {
 
 function normalizeTxData(data: QRLDynamicFeeTxData): NormalizedQRLDynamicFeeTxData {
   const chainId = validateNonNegativeBigint('chainId', data.chainId)
-  const nonce = validateBigintLike('nonce', data.nonce)
+  const nonce = validateUint64('nonce', data.nonce)
   const gasTipCap = validateNonNegativeBigint('gasTipCap', data.gasTipCap)
   const gasFeeCap = validateNonNegativeBigint('gasFeeCap', data.gasFeeCap)
-  const gasLimit = validateBigintLike('gasLimit', data.gasLimit)
+  const gasLimit = validateUint64('gasLimit', data.gasLimit)
   const value = validateNonNegativeBigint('value', data.value ?? 0n)
 
   if (gasFeeCap < gasTipCap) {
@@ -286,14 +288,19 @@ function normalizeTo(to?: qrl.QRLAddress | Uint8Array | string): qrl.QRLAddress 
   throw QRLJSErrorWithoutCode('Invalid QRL transaction to field')
 }
 
-function validateBigintLike(name: string, value: bigint | number): bigint {
-  if (typeof value === 'number') {
-    if (!Number.isSafeInteger(value)) {
-      throw QRLJSErrorWithoutCode(`QRL ${name} must be a safe integer`)
-    }
-    return validateNonNegativeBigint(name, BigInt(value))
+// The nonce and the gas limit are 64-bit numbers in go-qrl.
+function validateUint64(name: string, value: bigint | number): bigint {
+  if (typeof value === 'number' && !Number.isSafeInteger(value)) {
+    throw QRLJSErrorWithoutCode(`QRL ${name} must be a safe integer`)
   }
-  return validateNonNegativeBigint(name, value)
+  const validated = validateNonNegativeBigint(
+    name,
+    typeof value === 'number' ? BigInt(value) : value,
+  )
+  if (validated > MAX_UINT64) {
+    throw QRLJSErrorWithoutCode(`QRL ${name} does not fit in 64 bits`)
+  }
+  return validated
 }
 
 function validateNonNegativeBigint(name: string, value: bigint): bigint {

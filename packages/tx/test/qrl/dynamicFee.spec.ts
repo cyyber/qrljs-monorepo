@@ -78,6 +78,35 @@ describe('QRLDynamicFeeTransaction', () => {
     )
   })
 
+  it('keeps the nonce and the gas limit within 64 bits as go-qrl does', () => {
+    const max = (1n << 64n) - 1n
+    const tx = qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), nonce: max, gasLimit: max })
+
+    assert.strictEqual(tx.nonce, max)
+    assert.strictEqual(tx.gasLimit, max)
+    assert.strictEqual(qrl.QRLDynamicFeeTransaction.fromSerialized(tx.serialize()).nonce, max)
+    assert.throws(
+      () => qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), nonce: max + 1n }),
+      /nonce does not fit in 64 bits/,
+    )
+    assert.throws(
+      () => qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), gasLimit: max + 1n }),
+      /gasLimit does not fit in 64 bits/,
+    )
+
+    // The other numbers of a transaction have no such bound.
+    const wide = 1n << 300n
+    assert.doesNotThrow(() =>
+      qrl.createQRLDynamicFeeTransaction({
+        ...baseTxData(),
+        chainId: wide,
+        gasTipCap: wide,
+        gasFeeCap: wide,
+        value: wide,
+      }),
+    )
+  })
+
   it('accepts only 64-byte access list storage keys', () => {
     const withStorageKey = (storageKey: Uint8Array) =>
       qrl.createQRLDynamicFeeTransaction({
