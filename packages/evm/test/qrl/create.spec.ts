@@ -190,6 +190,31 @@ describe('QRLEVM create opcodes', () => {
     assert.strictEqual(created2.gasUsed, 32057n)
   })
 
+  it('fails the frame on init code over the size limit as go-qrl does', async () => {
+    // CREATE and CREATE2 of 49153 bytes of memory, one byte over the limit.
+    for (const code of ['61c00160006000f0', '600061c00160006000f5']) {
+      const result = await new qrl.QRLEVM().runCode({
+        to: address(9),
+        gasLimit: 10_000_000n,
+        code: hexToBytes(`0x${code}60005260406000f3`),
+      })
+
+      assert.instanceOf(result.exceptionError, qrl.QRLVMError)
+      assert.strictEqual(result.gasUsed, 10_000_000n)
+      assert.strictEqual(result.returnValue.length, 0)
+    }
+
+    // CREATE of exactly 49152 bytes, which go-qrl runs for 37013 gas.
+    const atLimit = await new qrl.QRLEVM().runCode({
+      to: address(9),
+      gasLimit: 10_000_000n,
+      code: hexToBytes('0x61c00060006000f060005260406000f3'),
+    })
+
+    assert.isUndefined(atLimit.exceptionError)
+    assert.strictEqual(atLimit.gasUsed, 37013n)
+  })
+
   it('prices the CREATE2 init code hash at the Keccak-512 word gas as go-qrl does', async () => {
     // PUSH1 salt, PUSH size, PUSH1 offset, PUSH1 value, CREATE2, then return
     // the created address. The gas is what go-qrl's QRVM charges.

@@ -542,6 +542,7 @@ export class QRLInterpreter {
           }
           case 0xf0: {
             const args = popCreateArgs(stack)
+            assertInitCodeSize(args.size)
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               initCodeSizeBytes: args.size,
               memoryTargetBytes: memoryTarget(args.offset, args.size),
@@ -647,6 +648,7 @@ export class QRLInterpreter {
           }
           case 0xf5: {
             const args = popCreate2Args(stack)
+            assertInitCodeSize(args.size)
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               initCodeSizeBytes: args.size,
               memoryTargetBytes: memoryTarget(args.offset, args.size),
@@ -861,13 +863,6 @@ export class QRLInterpreter {
   private async runNestedCreateInner(
     options: QRLNestedCreateOptions,
   ): Promise<QRLNestedCreateResult> {
-    if (options.initCode.length > QRL_MAX_INIT_CODE_SIZE) {
-      return nestedCreateError(
-        qrl.QRLAddress.zero(),
-        options.gasLimit,
-        'QRL init code size exceeds limit',
-      )
-    }
     if (options.message.depth >= QRL_CALL_CREATE_DEPTH) {
       return nestedCreateError(
         qrl.QRLAddress.zero(),
@@ -1276,6 +1271,13 @@ function ternary(
   const b = stack.pop()
   const c = stack.pop()
   stack.push(op(a, b, c))
+}
+
+// Init code over the limit fails the creating frame, not only the creation.
+function assertInitCodeSize(size: number): void {
+  if (size > QRL_MAX_INIT_CODE_SIZE) {
+    throw new QRLVMError('QRL init code size exceeds limit')
+  }
 }
 
 function popCreateArgs(stack: QRLStack): {
