@@ -138,6 +138,8 @@ export function qrlBaseGas(opcode: number): bigint {
     case 0x3b:
     case 0x3c:
     case 0x3f:
+    case 0x5c:
+    case 0x5d:
     case 0xf1:
     case 0xf4:
     case 0xfa:

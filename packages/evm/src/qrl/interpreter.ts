@@ -20,6 +20,7 @@ import { type QRLExecutionContext, QRLMessage } from './message.ts'
 import { isQRLPrecompile, runQRLPrecompile } from './precompiles.ts'
 import { type QRLExecutionLog, type QRLExecutionResult } from './result.ts'
 import { QRLStack } from './stack.ts'
+import { QRLTransientStorage } from './transientStorage.ts'
 import { QRLUint512 } from './uint512.ts'
 
 export interface QRLWarmStorageAccess {
@@ -64,6 +65,7 @@ interface QRLGasState {
   accessedAccounts: Set<string>
   accessedStorage: Set<string>
   originalStorage: Map<string, Uint8Array>
+  transientStorage: QRLTransientStorage
   gasRefund: bigint
 }
 
@@ -93,6 +95,7 @@ export class QRLInterpreter {
     let gasUsed = 0n
 
     const gasRefundSnapshot = this.gasState.gasRefund
+    const transientSnapshot = this.gasState.transientStorage.snapshot()
     await this.stateManager.checkpoint()
     try {
       while (pc < code.length) {
@@ -474,6 +477,22 @@ export class QRLInterpreter {
             break
           case 0x5b:
             break
+          case 0x5c: {
+            const key = stack.peek().toBytes64()
+            stack.replaceTop(
+              QRLUint512.fromBytes(this.gasState.transientStorage.get(message.to, key)),
+            )
+            break
+          }
+          case 0x5d: {
+            if (message.isStatic) {
+              throw new QRLVMError('QRL static execution cannot write transient storage')
+            }
+            const key = stack.pop().toBytes64()
+            const value = stack.pop().toBytes64()
+            this.gasState.transientStorage.put(message.to, key, value)
+            break
+          }
           case 0x5e: {
             const dst = stack.pop()
             const src = stack.pop()
@@ -725,6 +744,7 @@ export class QRLInterpreter {
     } catch (error) {
       await this.stateManager.revert()
       this.gasState.gasRefund = gasRefundSnapshot
+      this.gasState.transientStorage.revertTo(transientSnapshot)
       const exceptionError =
         error instanceof QRLVMError ? error : new QRLVMError((error as Error).message)
       const reverted = error instanceof QRLVMRevert
@@ -875,6 +895,7 @@ export class QRLInterpreter {
     }
 
     const gasRefundSnapshot = this.gasState.gasRefund
+    const transientSnapshot = this.gasState.transientStorage.snapshot()
     await this.stateManager.checkpoint()
     try {
       await this.stateManager.setNonce(address, 1n)
@@ -905,12 +926,14 @@ export class QRLInterpreter {
       if (result.exceptionError !== undefined) {
         await this.stateManager.revert()
         this.gasState.gasRefund = gasRefundSnapshot
+        this.gasState.transientStorage.revertTo(transientSnapshot)
         return { address, result }
       }
 
       if (this.allowUnlimitedContractSize !== true && !isValidDeployedCode(result.returnValue)) {
         await this.stateManager.revert()
         this.gasState.gasRefund = gasRefundSnapshot
+        this.gasState.transientStorage.revertTo(transientSnapshot)
         return {
           address,
           result: {
@@ -927,6 +950,7 @@ export class QRLInterpreter {
     } catch (error) {
       await this.stateManager.revert()
       this.gasState.gasRefund = gasRefundSnapshot
+      this.gasState.transientStorage.revertTo(transientSnapshot)
       return {
         address,
         result: {
@@ -1014,6 +1038,7 @@ export class QRLInterpreter {
     }
 
     const gasRefundSnapshot = this.gasState.gasRefund
+    const transientSnapshot = this.gasState.transientStorage.snapshot()
     await this.stateManager.checkpoint()
     try {
       if (options.kind === 'call' && options.value !== 0n) {
@@ -1041,6 +1066,7 @@ export class QRLInterpreter {
         if (result.exceptionError !== undefined) {
           await this.stateManager.revert()
           this.gasState.gasRefund = gasRefundSnapshot
+          this.gasState.transientStorage.revertTo(transientSnapshot)
           return result
         }
 
@@ -1071,6 +1097,7 @@ export class QRLInterpreter {
       if (result.exceptionError !== undefined) {
         await this.stateManager.revert()
         this.gasState.gasRefund = gasRefundSnapshot
+        this.gasState.transientStorage.revertTo(transientSnapshot)
         return result
       }
 
@@ -1079,6 +1106,7 @@ export class QRLInterpreter {
     } catch (error) {
       await this.stateManager.revert()
       this.gasState.gasRefund = gasRefundSnapshot
+      this.gasState.transientStorage.revertTo(transientSnapshot)
       return {
         returnValue: new Uint8Array(0),
         gasUsed: options.gasLimit,
@@ -1106,6 +1134,7 @@ function createGasState(options: QRLInterpreterOptions): QRLGasState {
     accessedAccounts,
     accessedStorage,
     originalStorage: new Map(),
+    transientStorage: new QRLTransientStorage(),
     gasRefund: 0n,
   }
 }
