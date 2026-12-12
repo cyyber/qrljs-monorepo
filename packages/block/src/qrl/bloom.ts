@@ -1,4 +1,4 @@
-import { keccak_256 } from '@noble/hashes/sha3.js'
+import { keccak_512 } from '@noble/hashes/sha3.js'
 
 import { QRL_LOGS_BLOOM_BYTES } from './constants.ts'
 import { qrlZeroBloom, validateBloom } from './utils.ts'
@@ -35,8 +35,10 @@ export function mergeQRLBlooms(blooms: readonly Uint8Array[]): Uint8Array {
   return out
 }
 
+// go-qrl takes the three bloom bits of a value from the first six bytes of its
+// Keccak-512 hash.
 function addToBloom(bloom: Uint8Array, data: Uint8Array): void {
-  const hash = keccak_256(data)
+  const hash = keccak_512(data)
   setBloomBit(bloom, hash[0], hash[1])
   setBloomBit(bloom, hash[2], hash[3])
   setBloomBit(bloom, hash[4], hash[5])

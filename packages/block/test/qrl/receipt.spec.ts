@@ -79,6 +79,32 @@ describe('QRLReceipt', () => {
     assert.strictEqual(json.logs[0].logIndex, '0xa')
   })
 
+  it('matches go-qrl logs blooms', () => {
+    // From go-qrl: types.LogsBloom of these logs. A bit is numbered from the
+    // first byte of the bloom, least significant bit first.
+    const setBits = (bloom: Uint8Array) =>
+      [...bloom].flatMap((byte, index) =>
+        [0, 1, 2, 3, 4, 5, 6, 7]
+          .filter((bit) => (byte & (1 << bit)) !== 0)
+          .map((bit) => index * 8 + bit),
+      )
+    const first = new qrl.QRLLog({
+      address: address(6),
+      topics: [new Uint8Array(64).fill(7)],
+    })
+    const second = new qrl.QRLLog({
+      address: address(8),
+      topics: [new Uint8Array(64).fill(9), new Uint8Array(64).fill(10)],
+    })
+
+    assert.deepEqual(setBits(qrl.createQRLLogsBloom([first])), [8, 748, 796, 1047, 1770, 1955])
+    assert.deepEqual(
+      setBits(qrl.createQRLLogsBloom([first, second])),
+      [8, 265, 748, 754, 764, 796, 807, 992, 1003, 1047, 1090, 1097, 1770, 1816, 1955],
+    )
+    assert.deepEqual(setBits(qrl.createQRLLogsBloom([])), [])
+  })
+
   it('validates status, gas values, hashes, and explicit bloom width', () => {
     assert.throws(() => receipt({ status: 2 as 0 | 1 }))
     assert.throws(() => receipt({ gasUsed: -1n }))
