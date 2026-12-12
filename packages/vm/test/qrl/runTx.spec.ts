@@ -118,6 +118,20 @@ describe('runQRLTx', () => {
     assert.strictEqual(await refusal(contract, {}), 'NONCE_TOO_LOW')
     assert.strictEqual(await refusal(contract, { nonce: 6n }), 'NONCE_TOO_HIGH')
     assert.strictEqual(await refusal(contract, { nonce: 5n }), 'SENDER_NOT_EOA')
+    // Of the fees it is a fee cap and then a tip of more than 256 bits first.
+    const bits256 = 2n ** 256n - 1n
+    assert.strictEqual(
+      await refusal(poor, { nonce: 5n, gasFeeCap: bits256 + 1n, gasTipCap: bits256 + 2n }),
+      'FEE_CAP_VERY_HIGH',
+    )
+    assert.strictEqual(
+      await refusal(poor, { nonce: 5n, gasFeeCap: bits256, gasTipCap: bits256 + 1n }),
+      'TIP_VERY_HIGH',
+    )
+    assert.strictEqual(
+      await refusal(poor, { nonce: 5n, gasFeeCap: bits256, gasTipCap: bits256 }),
+      'INSUFFICIENT_FUNDS',
+    )
     assert.strictEqual(await refusal(poor, { nonce: 5n }), 'FEE_CAP_BELOW_TIP')
     assert.strictEqual(await refusal(poor, { nonce: 5n, gasTipCap: 0n }), 'FEE_CAP_BELOW_BASE_FEE')
     const fees = { nonce: 5n, gasTipCap: 2n, gasFeeCap: 100n }

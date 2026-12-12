@@ -20,6 +20,8 @@ export interface QRLRunTxOptions {
   skipNonce?: boolean
 }
 
+const QRL_MAX_FEE_PER_GAS = (1n << 256n) - 1n
+
 export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult> {
   const { tx, stateManager } = options
   const context = normalizeContext(options.context)
@@ -162,6 +164,13 @@ export function effectiveQrlGasPrice(
 ): bigint {
   if (context.noBaseFee && tx.gasFeeCap === 0n && tx.gasTipCap === 0n) {
     return 0n
+  }
+  // go-qrl takes neither a fee cap nor a tip of more than 256 bits.
+  if (tx.gasFeeCap > QRL_MAX_FEE_PER_GAS) {
+    throw qrlRunTxError('FEE_CAP_VERY_HIGH', 'QRL gas fee cap is above 256 bits')
+  }
+  if (tx.gasTipCap > QRL_MAX_FEE_PER_GAS) {
+    throw qrlRunTxError('TIP_VERY_HIGH', 'QRL gas tip cap is above 256 bits')
   }
   if (tx.gasFeeCap < tx.gasTipCap) {
     throw qrlRunTxError('FEE_CAP_BELOW_TIP', 'QRL gas fee cap is below gas tip cap')
