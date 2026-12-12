@@ -12,6 +12,7 @@ import {
   QRL_MAX_INIT_CODE_SIZE,
   qrlBaseGas,
   qrlChildCallGas,
+  qrlCodeDepositGas,
   qrlDynamicGas,
   qrlSLoadDynamicGas,
   qrlSStoreDynamicGas,
@@ -954,9 +955,36 @@ export class QRLInterpreter {
         }
       }
 
+      // A creation that cannot pay for storing its code fails and loses its
+      // gas.
+      const depositGas = qrlCodeDepositGas(result.returnValue.length)
+      if (result.gasRemaining < depositGas) {
+        await this.stateManager.revert()
+        this.gasState.gasRefund = gasRefundSnapshot
+        this.gasState.transientStorage.revertTo(transientSnapshot)
+        this.gasState.accessList.revertTo(accessSnapshot)
+        return {
+          address,
+          result: {
+            returnValue: new Uint8Array(0),
+            gasUsed: options.gasLimit,
+            gasRemaining: 0n,
+            gasRefund: gasRefundSnapshot,
+            exceptionError: new QRLVMError('QRL contract creation code storage out of gas'),
+          },
+        }
+      }
+
       await this.stateManager.putCode(address, result.returnValue)
       await this.stateManager.commit()
-      return { address, result }
+      return {
+        address,
+        result: {
+          ...result,
+          gasUsed: result.gasUsed + depositGas,
+          gasRemaining: result.gasRemaining - depositGas,
+        },
+      }
     } catch (error) {
       await this.stateManager.revert()
       this.gasState.gasRefund = gasRefundSnapshot

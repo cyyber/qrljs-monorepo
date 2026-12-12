@@ -73,6 +73,43 @@ describe('runQRLTx contract creation', () => {
     assert.strictEqual(result.gasUsed, 53158n)
   })
 
+  it('charges for storing the created code as go-qrl does', async () => {
+    // PUSH2 512 PUSH1 0 RETURN: 512 zero bytes of runtime code.
+    const data = new Uint8Array([0x61, 0x02, 0x00, 0x60, 0x00, 0xf3])
+    const sender = address(1)
+    const createdAddress = qrl.createQRLContractAddress(sender, 0n)
+
+    // go-qrl uses 155504 gas, 102400 of it for the 512 bytes.
+    const stored = new stateQrl.QRLStateManager()
+    await stored.setBalance(sender, 1000n)
+    const result = await qrl.runQRLTx({
+      tx: createTx({ data, gasLimit: 1_000_000n }),
+      stateManager: stored,
+      sender,
+      context: { chainId: 1n },
+    })
+
+    assert.strictEqual(result.status, 1)
+    assert.strictEqual(result.gasUsed, 155504n)
+    assert.strictEqual(await stored.getCodeSize(createdAddress), 512)
+
+    // A gas limit of 60000 does not cover it: go-qrl fails the transaction
+    // with all its gas used and nothing stored.
+    const unpaid = new stateQrl.QRLStateManager()
+    await unpaid.setBalance(sender, 1000n)
+    const failed = await qrl.runQRLTx({
+      tx: createTx({ data, gasLimit: 60_000n }),
+      stateManager: unpaid,
+      sender,
+      context: { chainId: 1n },
+    })
+
+    assert.strictEqual(failed.status, 0)
+    assert.strictEqual(failed.gasUsed, 60_000n)
+    assert.strictEqual(await unpaid.getCodeSize(createdAddress), 0)
+    assert.strictEqual(await unpaid.getNonce(sender), 1n)
+  })
+
   it('rejects contract address collisions', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)

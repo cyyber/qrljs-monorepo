@@ -185,9 +185,50 @@ describe('QRLEVM create opcodes', () => {
     })
 
     assert.isUndefined(created.exceptionError)
-    assert.strictEqual(created.gasUsed, 32042n)
+    assert.strictEqual(created.gasUsed, 32242n)
     assert.isUndefined(created2.exceptionError)
-    assert.strictEqual(created2.gasUsed, 32057n)
+    assert.strictEqual(created2.gasUsed, 32257n)
+  })
+
+  it('charges for storing the created code as go-qrl does', async () => {
+    // Init code that returns 32 or 512 zero bytes of runtime code, stored at
+    // 200 gas a byte. The gas of each case is go-qrl's.
+    const deploys32 = '6460206000f36000526005603b6000f060005260406000f3'
+    const deploys512 = '656102006000f36000526006603a6000f060005260406000f3'
+    const deploys32ByCreate2 = '6460206000f360005260006005603b6000f560005260406000f3'
+
+    for (const [code, gasUsed] of [
+      [deploys32, 38444n],
+      [deploys512, 134465n],
+      [deploys32ByCreate2, 38459n],
+    ] as const) {
+      const result = await new qrl.QRLEVM().runCode({
+        to: address(11),
+        gasLimit: 10_000_000n,
+        code: hexToBytes(`0x${code}`),
+      })
+
+      assert.isUndefined(result.exceptionError, code)
+      assert.strictEqual(result.gasUsed, gasUsed, code)
+      assert.notStrictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), 0n, code)
+    }
+
+    // With 100000 gas the 512 bytes cannot be paid for: the creation fails
+    // and takes all the gas it was given.
+    const stateManager = new stateQrl.QRLStateManager()
+    const creator = address(11)
+    const created = utilQrl.createQRLContractAddress(creator, 0n)
+    const result = await new qrl.QRLEVM({ stateManager }).runCode({
+      to: creator,
+      gasLimit: 100_000n,
+      code: hexToBytes(`0x${deploys512}`),
+    })
+
+    assert.isUndefined(result.exceptionError)
+    assert.strictEqual(result.gasUsed, 98950n)
+    assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), 0n)
+    assert.strictEqual(await stateManager.getCodeSize(created), 0)
+    assert.strictEqual(await stateManager.getNonce(created), 0n)
   })
 
   it('warms the address of the contract it creates as go-qrl does', async () => {

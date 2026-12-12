@@ -95,7 +95,27 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
             exceptionError: new evmQrl.QRLVMError('QRL invalid deployed code'),
           }
         } else {
-          await stateManager.putCode(createdAddress!, execution.returnValue)
+          // A creation that cannot pay for storing its code fails and loses
+          // its gas.
+          const depositGas = evmQrl.qrlCodeDepositGas(execution.returnValue.length)
+          if (execution.gasRemaining < depositGas) {
+            execution = {
+              returnValue: execution.returnValue,
+              gasUsed: executionGasLimit,
+              gasRemaining: 0n,
+              gasRefund: 0n,
+              exceptionError: new evmQrl.QRLVMError(
+                'QRL contract creation code storage out of gas',
+              ),
+            }
+          } else {
+            await stateManager.putCode(createdAddress!, execution.returnValue)
+            execution = {
+              ...execution,
+              gasUsed: execution.gasUsed + depositGas,
+              gasRemaining: execution.gasRemaining - depositGas,
+            }
+          }
         }
       }
     } else {

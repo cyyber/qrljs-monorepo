@@ -252,6 +252,11 @@ export function qrlCreate2InitCodeGas(sizeBytes: bigint | number): bigint {
   return qrlCreateInitCodeGas(sizeBytes) + qrlKeccak512DynamicGas(sizeBytes)
 }
 
+// What a creation pays to store the code its init code returned.
+export function qrlCodeDepositGas(sizeBytes: bigint | number): bigint {
+  return toNonNegativeBigInt(sizeBytes, 'sizeBytes') * QRL_GAS.createData
+}
+
 export function qrlExpDynamicGas(exponentByteLength: bigint | number): bigint {
   return (
     QRL_GAS.exp + toNonNegativeBigInt(exponentByteLength, 'exponentByteLength') * QRL_GAS.expByte
