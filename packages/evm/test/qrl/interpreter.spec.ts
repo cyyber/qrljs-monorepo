@@ -1,5 +1,5 @@
 import { keccak_256, keccak_512 } from '@noble/hashes/sha3.js'
-import { bytesToHex, qrl as utilQrl } from '@theqrl/util'
+import { bytesToHex, hexToBytes, qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
@@ -323,6 +323,20 @@ describe('QRLEVM interpreter', () => {
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(result.gasUsed, 22n)
     assert.strictEqual(result.gasRemaining, 78n)
+  })
+
+  it('leaves memory alone on a zero-length copy as go-qrl does', async () => {
+    // CALLDATACOPY and CODECOPY of no bytes to memory offset 0x10000, then
+    // MSIZE is returned: go-qrl reports an empty memory and 29 gas.
+    for (const copy of ['37', '39']) {
+      const result = await new qrl.QRLEVM().runCode({
+        code: hexToBytes(`0x6000600062010000${copy}5960005260406000f3`),
+      })
+
+      assert.isUndefined(result.exceptionError)
+      assert.strictEqual(result.gasUsed, 29n)
+      assert.deepEqual(result.returnValue, new Uint8Array(64))
+    }
   })
 
   it('charges return and log memory/data gas', async () => {

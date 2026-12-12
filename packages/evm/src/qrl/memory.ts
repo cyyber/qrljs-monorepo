@@ -39,6 +39,10 @@ export class QRLMemory {
     if (value.length < size) {
       throw new QRLVMError('QRL memory write value is shorter than size')
     }
+    if (size === 0) {
+      // An empty write touches no memory, whatever its offset is.
+      return
+    }
     this.resize(offset + size)
     this.store.set(value.subarray(0, size), offset)
   }

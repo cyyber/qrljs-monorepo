@@ -46,4 +46,12 @@ describe('QRLMemory', () => {
     assert.deepEqual([...memory.getCopy(10, 0)], [])
     assert.strictEqual(memory.length(), 0)
   })
+
+  it('does not grow memory for zero-length writes', () => {
+    const memory = new qrl.QRLMemory()
+
+    memory.set(10, 0, new Uint8Array(0))
+
+    assert.strictEqual(memory.length(), 0)
+  })
 })
