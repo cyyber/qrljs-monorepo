@@ -254,12 +254,16 @@ function qrlTxWarmedAccounts(
   context: NormalizedQRLRunTxContext,
   createdAddress?: qrl.QRLAddress,
 ): qrl.QRLAddress[] {
-  const accounts = [sender, context.coinbase]
+  // What go-qrl puts on the access list before it runs a transaction.
+  const accounts = [sender, context.coinbase, ...evmQrl.qrlPrecompileAddresses()]
   if (tx.to !== undefined) {
     accounts.push(tx.to)
   }
   if (createdAddress !== undefined) {
     accounts.push(createdAddress)
+  }
+  for (const tuple of tx.accessList) {
+    accounts.push(tuple.address)
   }
   return accounts
 }

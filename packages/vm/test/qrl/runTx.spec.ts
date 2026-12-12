@@ -301,6 +301,63 @@ describe('runQRLTx', () => {
     assert.strictEqual(result.gasUsed, 21102n)
   })
 
+  it('pre-warms the precompiles, the coinbase and the sender as go-qrl does', async () => {
+    const stateManager = new stateQrl.QRLStateManager()
+    const sender = address(1)
+    const receiver = address(2)
+    await stateManager.setBalance(sender, 100000n)
+    // BALANCE of each of the addresses 1 to 7, of the coinbase and of the
+    // sender, and then of address 8, which is the only cold one.
+    await stateManager.putCode(
+      receiver,
+      new Uint8Array([
+        ...[1, 2, 3, 4, 5, 6, 7].flatMap((id) => [0x60, id, 0x31, 0x50]),
+        ...[0x41, 0x31, 0x50, 0x32, 0x31, 0x50],
+        ...[0x60, 0x08, 0x31, 0x60, 0x00, 0x52, 0x60, 0x40, 0x60, 0x00, 0xf3],
+      ]),
+    )
+
+    const result = await qrl.runQRLTx({
+      tx: tx({ to: receiver }),
+      stateManager,
+      sender,
+      context: { chainId: 1n },
+    })
+
+    // The gas go-qrl uses for this transaction.
+    assert.strictEqual(result.status, 1)
+    assert.strictEqual(result.gasUsed, 24561n)
+  })
+
+  it('pre-warms the addresses of the access list as go-qrl does', async () => {
+    const sender = address(1)
+    const receiver = address(2)
+    const listed = new Uint8Array(64)
+    listed[63] = 0x99
+    const run = async (accessList: txQrl.QRLAccessList) => {
+      const stateManager = new stateQrl.QRLStateManager()
+      await stateManager.setBalance(sender, 100000n)
+      // PUSH1 0x99 BALANCE, then return the word.
+      await stateManager.putCode(
+        receiver,
+        new Uint8Array([0x60, 0x99, 0x31, 0x60, 0x00, 0x52, 0x60, 0x40, 0x60, 0x00, 0xf3]),
+      )
+      return qrl.runQRLTx({
+        tx: tx({ to: receiver, accessList }),
+        stateManager,
+        sender,
+        context: { chainId: 1n },
+      })
+    }
+
+    // The gas go-qrl uses: listing the address costs 2400 and saves 2500.
+    const cold = await run([])
+    const warm = await run([{ address: utilQrl.QRLAddress.fromBytes(listed), storageKeys: [] }])
+
+    assert.strictEqual(cold.gasUsed, 23618n)
+    assert.strictEqual(warm.gasUsed, 23518n)
+  })
+
   it('pre-warms QRL access-list storage entries', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)

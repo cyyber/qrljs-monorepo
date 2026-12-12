@@ -174,6 +174,18 @@ describe('QRL precompiles', () => {
     }
   })
 
+  it('lists the addresses of the precompiles', () => {
+    const addresses = qrl.qrlPrecompileAddresses()
+
+    assert.deepEqual(
+      addresses.map((address) => bytesToHex(address.toBytes())),
+      [1, 2, 3, 4, 5, 6, 7].map((id) => bytesToHex(precompileAddress(id).toBytes())),
+    )
+    assert.isTrue(addresses.every((address) => qrl.isQRLPrecompile(address)))
+    assert.isFalse(qrl.isQRLPrecompile(precompileAddress(0)))
+    assert.isFalse(qrl.isQRLPrecompile(precompileAddress(8)))
+  })
+
   it('reduces a zero exponent modulo one to zero as go-qrl does', () => {
     // 2^0 mod 1, which go-qrl answers with 0x00.
     const word = (value: number) => {

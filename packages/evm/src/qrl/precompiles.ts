@@ -6,9 +6,7 @@ import {
   cryptoSignVerify,
   validatePublicKey,
 } from '@theqrl/mldsa87'
-import { bytesToBigInt } from '@theqrl/util'
-
-import type { qrl } from '@theqrl/util'
+import { bytesToBigInt, qrl } from '@theqrl/util'
 
 import { QRLVMError } from './errors.ts'
 import { QRL_WORD_BYTES } from './uint512.ts'
@@ -28,6 +26,15 @@ const PRECOMPILE_IDENTITY = 0x04
 const PRECOMPILE_BIG_MODEXP = 0x05
 const PRECOMPILE_SHAKE256 = 0x06
 const PRECOMPILE_XMSS_VERIFY = 0x07
+const PRECOMPILE_IDS = [
+  PRECOMPILE_DEPOSIT_ROOT,
+  PRECOMPILE_SHA256,
+  PRECOMPILE_MLDSA87_VERIFY,
+  PRECOMPILE_IDENTITY,
+  PRECOMPILE_BIG_MODEXP,
+  PRECOMPILE_SHAKE256,
+  PRECOMPILE_XMSS_VERIFY,
+]
 
 const SHA256_BASE_GAS = 60n
 const SHA256_PER_WORD_GAS = 12n
@@ -63,16 +70,16 @@ const UINT64_MAX = 2n ** 64n - 1n
 const ZERO_CHUNK = new Uint8Array(32)
 
 export function isQRLPrecompile(address: qrl.QRLAddress): boolean {
-  const id = precompileId(address)
-  return (
-    id === PRECOMPILE_DEPOSIT_ROOT ||
-    id === PRECOMPILE_SHA256 ||
-    id === PRECOMPILE_MLDSA87_VERIFY ||
-    id === PRECOMPILE_IDENTITY ||
-    id === PRECOMPILE_BIG_MODEXP ||
-    id === PRECOMPILE_SHAKE256 ||
-    id === PRECOMPILE_XMSS_VERIFY
-  )
+  return PRECOMPILE_IDS.includes(precompileId(address))
+}
+
+/** The addresses of the precompiles, which are warm from the start of a transaction. */
+export function qrlPrecompileAddresses(): qrl.QRLAddress[] {
+  return PRECOMPILE_IDS.map((id) => {
+    const bytes = new Uint8Array(qrl.QRL_ADDRESS_BYTES)
+    bytes[bytes.length - 1] = id
+    return qrl.QRLAddress.fromBytes(bytes)
+  })
 }
 
 export function runQRLPrecompile(
