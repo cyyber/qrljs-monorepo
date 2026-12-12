@@ -110,6 +110,36 @@ describe('runQRLTx contract creation', () => {
     assert.strictEqual(await unpaid.getNonce(sender), 1n)
   })
 
+  it('starts the created contract at nonce 1 as go-qrl does', async () => {
+    const sender = address(1)
+    const createdAddress = qrl.createQRLContractAddress(sender, 0n)
+
+    const stateManager = new stateQrl.QRLStateManager()
+    await stateManager.setBalance(sender, 1000n)
+    const result = await qrl.runQRLTx({
+      tx: createTx(),
+      stateManager,
+      sender,
+      context: { chainId: 1n },
+    })
+
+    assert.strictEqual(result.status, 1)
+    assert.strictEqual(await stateManager.getNonce(createdAddress), 1n)
+
+    // A creation that fails leaves no account behind.
+    const reverting = new stateQrl.QRLStateManager()
+    await reverting.setBalance(sender, 1000n)
+    const failed = await qrl.runQRLTx({
+      tx: createTx({ data: new Uint8Array([0x60, 0x00, 0x60, 0x00, 0xfd]) }),
+      stateManager: reverting,
+      sender,
+      context: { chainId: 1n },
+    })
+
+    assert.strictEqual(failed.status, 0)
+    assert.strictEqual(await reverting.getNonce(createdAddress), 0n)
+  })
+
   it('rejects contract address collisions', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)

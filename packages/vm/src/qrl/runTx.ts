@@ -65,6 +65,8 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
     let execution: evmQrl.QRLExecutionResult
 
     if (tx.isContractCreation()) {
+      // A contract starts at nonce 1, the first nonce of what it creates.
+      await stateManager.setNonce(createdAddress!, 1n)
       await transferValue(stateManager, sender, createdAddress!, tx.value)
       execution = await evm.runCode({
         to: createdAddress!,
