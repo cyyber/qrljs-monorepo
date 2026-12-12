@@ -1,5 +1,5 @@
 import { qrl as stateQrl } from '@theqrl/statemanager'
-import { qrl as utilQrl } from '@theqrl/util'
+import { hexToBytes, qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
@@ -165,7 +165,21 @@ describe('QRLEVM call opcodes', () => {
 
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(result.stack?.pop().toBigInt(), 1n)
-    assert.strictEqual(result.gasUsed, 2742n)
+    assert.strictEqual(result.gasUsed, 2739n)
+  })
+
+  it('expands memory over the CALL output region as go-qrl does', async () => {
+    // A CALL to an empty account with a 64-byte output region that nothing
+    // is written to, then MSIZE is returned: go-qrl reports 64 bytes and
+    // 2640 gas.
+    const result = await new qrl.QRLEVM().runCode({
+      gasLimit: 10_000_000n,
+      code: hexToBytes('0x6040600060006000600061123461fffff1505960005260406000f3'),
+    })
+
+    assert.isUndefined(result.exceptionError)
+    assert.strictEqual(result.gasUsed, 2640n)
+    assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), 64n)
   })
 
   it('charges QRL CALL value transfer and new account gas before child execution', async () => {

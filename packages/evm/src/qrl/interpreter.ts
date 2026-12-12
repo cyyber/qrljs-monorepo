@@ -589,6 +589,7 @@ export class QRLInterpreter {
               childGasLimit += QRL_GAS.callStipend
             }
             gasUsed = consumeGas(gasUsed, message.gasLimit, callGasCost)
+            expandCallMemory(memory, args)
             this.markWarmAccount(args.target)
             const result = await this.runNestedCall({
               kind: 'call',
@@ -624,6 +625,7 @@ export class QRLInterpreter {
               args.gasLimit,
             )
             gasUsed = consumeGas(gasUsed, message.gasLimit, callGasCost)
+            expandCallMemory(memory, args)
             this.markWarmAccount(args.target)
             const result = await this.runNestedCall({
               kind: 'delegatecall',
@@ -688,6 +690,7 @@ export class QRLInterpreter {
               args.gasLimit,
             )
             gasUsed = consumeGas(gasUsed, message.gasLimit, callGasCost)
+            expandCallMemory(memory, args)
             this.markWarmAccount(args.target)
             const result = await this.runNestedCall({
               kind: 'staticcall',
@@ -1338,6 +1341,17 @@ function popStaticCallArgs(stack: QRLStack): {
     outOffset: toSafeNumber(stack.pop()),
     outSize: toSafeNumber(stack.pop()),
   }
+}
+
+// The output region is part of memory even when the callee returns less
+// than fills it.
+function expandCallMemory(
+  memory: QRLMemory,
+  args: { inOffset: number; inSize: number; outOffset: number; outSize: number },
+): void {
+  const input = memoryTarget(args.inOffset, args.inSize)
+  const output = memoryTarget(args.outOffset, args.outSize)
+  memory.resize(Number(input > output ? input : output))
 }
 
 function copyCallReturnData(
