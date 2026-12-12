@@ -1,3 +1,4 @@
+import { RLP } from '@theqrl/rlp'
 import { bytesToHex, qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
 
@@ -95,6 +96,69 @@ describe('QRLBlockHeader', () => {
       assert.throws(() => new qrl.QRLBlockHeader({ [root]: new Uint8Array(32) }), root)
     }
     assert.throws(() => new qrl.QRLBlockHeader({ number: -1n }))
+  })
+
+  it('reads a header back from its bytes', () => {
+    const header = new qrl.QRLBlockHeader({
+      parentHash: new Uint8Array(64).fill(1),
+      coinbase: address(2),
+      number: 1n << 70n,
+      gasLimit: (1n << 64n) - 1n,
+      gasUsed: 8n,
+      timestamp: 9n,
+      extraData: new Uint8Array([10, 11]),
+      baseFee: 1n << 300n,
+    })
+    const serialized = header.serialize()
+    const read = qrl.QRLBlockHeader.fromSerialized(serialized)
+
+    assert.deepEqual(serialized, RLP.encode(header.raw() as never))
+    assert.deepEqual(read.serialize(), serialized)
+    assert.deepEqual(read.hash(), header.hash())
+    assert.deepEqual(read.toJSON(), header.toJSON())
+  })
+
+  it('reads only what go-qrl reads as a header', () => {
+    const raw = new qrl.QRLBlockHeader({ number: 6n, gasLimit: 7n, baseFee: 13n }).raw()
+    const changed = (index: number, value: unknown): unknown[] => {
+      const fields: unknown[] = [...raw]
+      fields[index] = value
+      return fields
+    }
+    const refused: unknown[] = [
+      new Uint8Array(0),
+      // Not the 14 fields of a header.
+      raw.slice(0, 13),
+      [...raw, new Uint8Array(64)],
+      changed(10, []),
+      // A hash, an address or a bloom of another length.
+      changed(0, new Uint8Array(63)),
+      changed(1, new Uint8Array(65)),
+      changed(5, new Uint8Array(255)),
+      changed(11, new Uint8Array(0)),
+      changed(13, new Uint8Array(32)),
+      // An integer with leading zero bytes.
+      changed(6, new Uint8Array([0])),
+      changed(7, new Uint8Array([0, 7])),
+      changed(12, new Uint8Array([0, 13])),
+      // The gas limit, the gas used or the time of more than 64 bits.
+      changed(7, new Uint8Array(9).fill(1)),
+      changed(8, new Uint8Array(9).fill(1)),
+      changed(9, new Uint8Array(9).fill(1)),
+    ]
+    for (const values of refused) {
+      assert.throws(() => qrl.QRLBlockHeader.fromRaw(values))
+      assert.throws(() => qrl.QRLBlockHeader.fromSerialized(RLP.encode(values as never)))
+    }
+
+    // The number and the base fee are of any size.
+    const read = qrl.QRLBlockHeader.fromRaw(
+      changed(6, new Uint8Array(9).fill(1)).map((field, index) =>
+        index === 12 ? new Uint8Array(40).fill(1) : field,
+      ),
+    )
+    assert.strictEqual(read.number, 0x010101010101010101n)
+    assert.strictEqual(read.baseFee, BigInt(`0x${'01'.repeat(40)}`))
   })
 
   it('holds the gas and the time to 64 bits as go-qrl does', () => {

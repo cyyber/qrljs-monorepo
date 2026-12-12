@@ -1,7 +1,8 @@
+import { keccak_512 } from '@noble/hashes/sha3.js'
 import { MerklePatriciaTrie } from '@theqrl/mpt'
 import { RLP } from '@theqrl/rlp'
 import { qrl as txQrl } from '@theqrl/tx'
-import { bytesToHex, concatBytes, qrl as utilQrl } from '@theqrl/util'
+import { bytesToHex, concatBytes, hexToBytes, qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
@@ -29,6 +30,47 @@ function receipt(): qrl.QRLReceipt {
     status: 1,
     gasUsed: 4n,
     cumulativeGasUsed: 4n,
+  })
+}
+
+// A block of two transactions and two withdrawals, as it was given to go-qrl.
+function goBlock(): qrl.QRLBlock {
+  const logsBloom = new Uint8Array(qrl.QRL_LOGS_BLOOM_BYTES)
+  logsBloom[0] = 0x05
+  logsBloom[255] = 0x50
+  const transaction = (nonce: string) =>
+    txQrl.QRLDynamicFeeTransaction.fromSerialized(
+      hexToBytes(
+        `0x02f858820539${nonce}0703825208b840${'aa'.repeat(64)}0b83010203c083010000800506`,
+      ),
+    )
+  return new qrl.QRLBlock({
+    header: {
+      parentHash: new Uint8Array(64).fill(1),
+      coinbase: address(2),
+      stateRoot: new Uint8Array(64).fill(3),
+      transactionsRoot: new Uint8Array(64).fill(4),
+      receiptsRoot: new Uint8Array(64).fill(5),
+      logsBloom,
+      number: 6n,
+      gasLimit: 7n,
+      gasUsed: 8n,
+      timestamp: 9n,
+      extraData: new Uint8Array([10, 11]),
+      random: new Uint8Array(64).fill(12),
+      baseFee: 13n,
+      withdrawalsRoot: new Uint8Array(64).fill(14),
+    },
+    transactions: [transaction('02'), transaction('03')],
+    withdrawals: [
+      new qrl.QRLWithdrawal({ index: 0n, validatorIndex: 0n, address: address(0x11), amount: 0n }),
+      new qrl.QRLWithdrawal({
+        index: 1n,
+        validatorIndex: 7n,
+        address: address(0x22),
+        amount: 1000000000n,
+      }),
+    ],
   })
 }
 
@@ -77,6 +119,73 @@ describe('QRLBlock', () => {
     assert.strictEqual(block.transactions[0], transaction)
     assert.strictEqual(block.receipts[0], blockReceipt)
     assert.strictEqual(block.toJSON().transactions[0].to, address(1).toString())
+  })
+
+  it('serializes a block as go-qrl does', () => {
+    // From go-qrl: the length of rlp.EncodeToBytes of the block, which is its
+    // Size(), and the Keccak-512 hash of those bytes.
+    const block = goBlock()
+    const serialized = block.serialize()
+
+    assert.strictEqual(block.size(), 1071)
+    assert.strictEqual(serialized.length, 1071)
+    assert.strictEqual(
+      bytesToHex(keccak_512(serialized)),
+      `0x${'6321248c1c82ed601d50bf41864c84d13895cd3e990ae2e16f84083b98603890'}${'f22487e1ca5257dba88bf45714313294e1945f7351e5f8d925b1246425397dbf'}`,
+    )
+    // Without transactions and withdrawals, and with the receipts it has not.
+    assert.strictEqual(new qrl.QRLBlock({ header: block.header }).size(), 737)
+    assert.strictEqual(
+      new qrl.QRLBlock({ header: block.header, receipts: [receipt()] }).size(),
+      737,
+    )
+  })
+
+  it('reads a block back from its bytes', () => {
+    const block = goBlock()
+    const read = qrl.QRLBlock.fromSerialized(block.serialize())
+
+    assert.deepEqual(read.serialize(), block.serialize())
+    assert.deepEqual(read.hash(), block.hash())
+    assert.deepEqual(read.header.toJSON(), block.header.toJSON())
+    assert.deepEqual(
+      read.transactions.map((transaction) => bytesToHex(transaction.hash())),
+      block.transactions.map((transaction) => bytesToHex(transaction.hash())),
+    )
+    assert.deepEqual(
+      read.withdrawals.map((withdrawal) => withdrawal.toJSON()),
+      block.withdrawals.map((withdrawal) => withdrawal.toJSON()),
+    )
+    assert.strictEqual(read.receipts.length, 0)
+  })
+
+  it('reads only what go-qrl reads as a block', () => {
+    const [header, transactions, withdrawals] = goBlock().raw()
+    const refused: unknown[] = [
+      // Not a header, transactions and withdrawals.
+      [header, transactions],
+      [header, transactions, withdrawals, []],
+      [header, transactions, new Uint8Array(0)],
+      [header, new Uint8Array(0), withdrawals],
+      [new Uint8Array(0), transactions, withdrawals],
+      // A transaction that is not the bytes of one.
+      [header, [[new Uint8Array([2])]], withdrawals],
+      [header, [new Uint8Array(0)], withdrawals],
+      [header, [new Uint8Array([2])], withdrawals],
+      // A withdrawal that is not the fields of one.
+      [header, transactions, [new Uint8Array([1])]],
+      [header, transactions, [[]]],
+    ]
+    for (const values of refused) {
+      assert.throws(() => qrl.QRLBlock.fromRaw(values))
+      assert.throws(() => qrl.QRLBlock.fromSerialized(RLP.encode(values as never)))
+    }
+    assert.throws(() => qrl.QRLBlock.fromSerialized(new Uint8Array(0)))
+    assert.throws(() =>
+      qrl.QRLBlock.fromSerialized(concatBytes(goBlock().serialize(), new Uint8Array([0]))),
+    )
+
+    assert.strictEqual(qrl.QRLBlock.fromRaw([header, [], []]).size(), 737)
   })
 
   it('derives QRL transaction and consensus receipt trie roots', async () => {

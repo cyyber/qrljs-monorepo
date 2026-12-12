@@ -1,12 +1,15 @@
-import type { qrl as txQrl } from '@theqrl/tx'
+import { RLP } from '@theqrl/rlp'
+import { qrl as txQrl } from '@theqrl/tx'
 
 import { createQRLReceiptsBloom } from './bloom.ts'
+import { qrlBlockError } from './errors.ts'
 import { QRLBlockHeader, type QRLBlockHeaderData, type QRLBlockHeaderJSON } from './header.ts'
 import { hex } from './utils.ts'
+import { QRLWithdrawal, type QRLWithdrawalJSON } from './withdrawal.ts'
 
+import type { Input } from '@theqrl/rlp'
 import type { QRLReceipt, QRLReceiptJSON } from './receipt.ts'
 import type { QRLJSONHex } from './utils.ts'
-import type { QRLWithdrawal, QRLWithdrawalJSON } from './withdrawal.ts'
 
 export interface QRLBlockData {
   header?: QRLBlockHeader | QRLBlockHeaderData
@@ -40,6 +43,61 @@ export class QRLBlock {
 
   public hash(): Uint8Array {
     return this.header.hash()
+  }
+
+  /**
+   * The block as go-qrl encodes it: its header, its transactions and its
+   * withdrawals. The receipts are not of it.
+   */
+  public raw(): Input[] {
+    return [
+      this.header.raw(),
+      this.transactions.map((tx) => tx.serialize()),
+      this.withdrawals.map((withdrawal) => withdrawal.raw()),
+    ]
+  }
+
+  public serialize(): Uint8Array {
+    return RLP.encode(this.raw())
+  }
+
+  /** The size of the block as go-qrl counts it: the length of its RLP. */
+  public size(): number {
+    return this.serialize().length
+  }
+
+  /** Reads a block from its decoded RLP, taking what go-qrl takes. */
+  public static fromRaw(values: unknown): QRLBlock {
+    if (!Array.isArray(values)) {
+      throw qrlBlockError('Invalid QRL block: expected a list')
+    }
+    if (values.length !== 3) {
+      throw qrlBlockError('Invalid QRL block: expected a header, transactions and withdrawals')
+    }
+    const [header, transactions, withdrawals] = values as unknown[]
+    if (!Array.isArray(transactions)) {
+      throw qrlBlockError('Invalid QRL block transactions: expected a list')
+    }
+    if (!Array.isArray(withdrawals)) {
+      throw qrlBlockError('Invalid QRL block withdrawals: expected a list')
+    }
+
+    return new QRLBlock({
+      header: QRLBlockHeader.fromRaw(header),
+      transactions: (transactions as unknown[]).map((transaction) => {
+        if (!(transaction instanceof Uint8Array)) {
+          throw qrlBlockError('Invalid QRL block transaction: expected bytes')
+        }
+        return txQrl.QRLDynamicFeeTransaction.fromSerialized(transaction)
+      }),
+      withdrawals: (withdrawals as unknown[]).map((withdrawal) =>
+        QRLWithdrawal.fromRaw(withdrawal),
+      ),
+    })
+  }
+
+  public static fromSerialized(serialized: Uint8Array): QRLBlock {
+    return QRLBlock.fromRaw(RLP.decode(serialized))
   }
 
   public toJSON(): QRLBlockJSON {

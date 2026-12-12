@@ -1,6 +1,6 @@
 import { keccak_512 } from '@noble/hashes/sha3.js'
 import { RLP } from '@theqrl/rlp'
-import { qrl } from '@theqrl/util'
+import { bytesToBigInt, qrl } from '@theqrl/util'
 
 import { qrlBlockError } from './errors.ts'
 import {
@@ -22,6 +22,7 @@ import type { Input } from '@theqrl/rlp'
 import type { QRLJSONHex } from './utils.ts'
 
 const MAX_UINT64 = (1n << 64n) - 1n
+const HEADER_FIELDS = 14
 
 export interface QRLBlockHeaderData {
   parentHash?: Uint8Array
@@ -151,6 +152,66 @@ export class QRLBlockHeader {
     return fields
   }
 
+  public serialize(): Uint8Array {
+    return RLP.encode(this.raw() as Input)
+  }
+
+  /** Reads a header from its decoded RLP, taking what go-qrl takes. */
+  public static fromRaw(values: unknown): QRLBlockHeader {
+    if (!Array.isArray(values)) {
+      throw qrlBlockError('Invalid QRL header: expected a list')
+    }
+    if (values.length !== HEADER_FIELDS) {
+      throw qrlBlockError(`Invalid QRL header: expected ${HEADER_FIELDS} fields`)
+    }
+    const fields = values as unknown[]
+    for (const field of fields) {
+      if (!(field instanceof Uint8Array)) {
+        throw qrlBlockError('Invalid QRL header field')
+      }
+    }
+    const [
+      parentHash,
+      coinbase,
+      stateRoot,
+      transactionsRoot,
+      receiptsRoot,
+      logsBloom,
+      number,
+      gasLimit,
+      gasUsed,
+      timestamp,
+      extraData,
+      random,
+      baseFee,
+      withdrawalsRoot,
+    ] = fields as Uint8Array[]
+    if (coinbase.length !== qrl.QRL_ADDRESS_BYTES) {
+      throw qrlBlockError(`Invalid QRL header coinbase length=${coinbase.length}`)
+    }
+
+    return new QRLBlockHeader({
+      parentHash,
+      coinbase: qrl.QRLAddress.fromBytes(coinbase),
+      stateRoot,
+      transactionsRoot,
+      receiptsRoot,
+      logsBloom,
+      number: integer('number', number),
+      gasLimit: integer('gasLimit', gasLimit),
+      gasUsed: integer('gasUsed', gasUsed),
+      timestamp: integer('timestamp', timestamp),
+      extraData,
+      random,
+      baseFee: integer('baseFee', baseFee),
+      withdrawalsRoot,
+    })
+  }
+
+  public static fromSerialized(serialized: Uint8Array): QRLBlockHeader {
+    return QRLBlockHeader.fromRaw(RLP.decode(serialized))
+  }
+
   public hash(): Uint8Array {
     return copyBytes(this.cachedHash)
   }
@@ -174,4 +235,12 @@ export class QRLBlockHeader {
       hash: hex(this.cachedHash),
     }
   }
+}
+
+// go-qrl takes an integer in its shortest form only: without leading zero bytes.
+function integer(name: string, value: Uint8Array): bigint {
+  if (value[0] === 0) {
+    throw qrlBlockError(`QRL header ${name} has leading zero bytes`)
+  }
+  return bytesToBigInt(value)
 }
