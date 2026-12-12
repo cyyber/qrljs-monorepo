@@ -1,5 +1,11 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { shake256 } from '@noble/hashes/sha3.js'
+import {
+  CryptoPublicKeyBytes as MLDSA87_PUBLIC_KEY_BYTES,
+  CryptoBytes as MLDSA87_SIGNATURE_BYTES,
+  cryptoSignVerify,
+  validatePublicKey,
+} from '@theqrl/mldsa87'
 import { bytesToBigInt } from '@theqrl/util'
 
 import type { qrl } from '@theqrl/util'
@@ -11,6 +17,7 @@ import type { QRLExecutionResult } from './result.ts'
 
 const PRECOMPILE_DEPOSIT_ROOT = 0x01
 const PRECOMPILE_SHA256 = 0x02
+const PRECOMPILE_MLDSA87_VERIFY = 0x03
 const PRECOMPILE_IDENTITY = 0x04
 const PRECOMPILE_BIG_MODEXP = 0x05
 const PRECOMPILE_SHAKE256 = 0x06
@@ -23,6 +30,13 @@ const SHAKE256_BASE_GAS = 240n
 const SHAKE256_PER_WORD_GAS = 48n
 const SHAKE256_OUTPUT_BYTES = 64
 const DEPOSIT_ROOT_GAS = 18000n
+const MLDSA87_VERIFY_GAS = 125000n
+// digest(64) || public key(2592) || signature(4627) || context length(1) || context
+const MLDSA87_VERIFY_PUBLIC_KEY_OFFSET = QRL_WORD_BYTES
+const MLDSA87_VERIFY_SIGNATURE_OFFSET = MLDSA87_VERIFY_PUBLIC_KEY_OFFSET + MLDSA87_PUBLIC_KEY_BYTES
+const MLDSA87_VERIFY_CONTEXT_LENGTH_OFFSET =
+  MLDSA87_VERIFY_SIGNATURE_OFFSET + MLDSA87_SIGNATURE_BYTES
+const MLDSA87_VERIFY_CONTEXT_OFFSET = MLDSA87_VERIFY_CONTEXT_LENGTH_OFFSET + 1
 const BIG_MODEXP_MIN_GAS = 500n
 // EIP-7823: the base, the exponent and the modulus are at most 8192 bits long.
 const BIG_MODEXP_MAX_LENGTH = 1024n
@@ -35,6 +49,7 @@ export function isQRLPrecompile(address: qrl.QRLAddress): boolean {
   return (
     id === PRECOMPILE_DEPOSIT_ROOT ||
     id === PRECOMPILE_SHA256 ||
+    id === PRECOMPILE_MLDSA87_VERIFY ||
     id === PRECOMPILE_IDENTITY ||
     id === PRECOMPILE_BIG_MODEXP ||
     id === PRECOMPILE_SHAKE256
@@ -87,6 +102,8 @@ export function qrlPrecompileGas(address: qrl.QRLAddress, input: Uint8Array): bi
       return DEPOSIT_ROOT_GAS
     case PRECOMPILE_SHA256:
       return wordGas(input.length) * SHA256_PER_WORD_GAS + SHA256_BASE_GAS
+    case PRECOMPILE_MLDSA87_VERIFY:
+      return MLDSA87_VERIFY_GAS
     case PRECOMPILE_IDENTITY:
       return wordGas(input.length) * IDENTITY_PER_WORD_GAS + IDENTITY_BASE_GAS
     case PRECOMPILE_BIG_MODEXP:
@@ -104,6 +121,8 @@ function qrlPrecompileOutput(address: qrl.QRLAddress, input: Uint8Array): Uint8A
       return depositRoot(input)
     case PRECOMPILE_SHA256:
       return Uint8Array.from(sha256(input))
+    case PRECOMPILE_MLDSA87_VERIFY:
+      return mldsa87Verify(input)
     case PRECOMPILE_IDENTITY:
       return new Uint8Array(input)
     case PRECOMPILE_BIG_MODEXP:
@@ -208,6 +227,42 @@ function modPow(baseInput: bigint, exponentInput: bigint, modulus: bigint): bigi
 //
 //   pubkey(2592) || withdrawal_recipient(64) || amount(8, little-endian) ||
 //   randao_commitment(64) || signature(4627)
+/**
+ * Verifies an ML-DSA-87 signature over a 64-byte message representative, as
+ * go-qrl's mldsa87Verify does. The output is the word 1 when the signature
+ * verifies and empty otherwise, malformed input included.
+ */
+function mldsa87Verify(input: Uint8Array): Uint8Array {
+  if (input.length < MLDSA87_VERIFY_CONTEXT_OFFSET) {
+    return new Uint8Array(0)
+  }
+  const context = input.slice(MLDSA87_VERIFY_CONTEXT_OFFSET)
+  if (context.length !== input[MLDSA87_VERIFY_CONTEXT_LENGTH_OFFSET]) {
+    return new Uint8Array(0)
+  }
+
+  const digest = input.slice(0, MLDSA87_VERIFY_PUBLIC_KEY_OFFSET)
+  const publicKey = input.slice(MLDSA87_VERIFY_PUBLIC_KEY_OFFSET, MLDSA87_VERIFY_SIGNATURE_OFFSET)
+  // The key comes straight from calldata. ML-DSA verification does not
+  // validate keys, so a weak key, under which anyone can compute a signature
+  // that verifies, has to be rejected here.
+  if (!validatePublicKey(publicKey).ok) {
+    return new Uint8Array(0)
+  }
+
+  const signature = input.slice(
+    MLDSA87_VERIFY_SIGNATURE_OFFSET,
+    MLDSA87_VERIFY_CONTEXT_LENGTH_OFFSET,
+  )
+  return cryptoSignVerify(signature, digest, publicKey, context) ? trueWord() : new Uint8Array(0)
+}
+
+function trueWord(): Uint8Array {
+  const word = new Uint8Array(QRL_WORD_BYTES)
+  word[QRL_WORD_BYTES - 1] = 1
+  return word
+}
+
 function depositRoot(input: Uint8Array): Uint8Array {
   const publicKey = getData(input, 0, 2592)
   const withdrawalRecipient = getData(input, 2592, 64)

@@ -51,6 +51,7 @@
   },
   "dependencies": {
     "@noble/hashes": "^2.0.1",
+    "@theqrl/mldsa87": "^2.2.0",
     "@theqrl/statemanager": "^10.1.2",
     "@theqrl/util": "^10.1.2"
   },

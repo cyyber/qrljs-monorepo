@@ -116,6 +116,49 @@ describe('QRL precompiles', () => {
     }
   })
 
+  it('matches go-qrl ML-DSA-87 verify vectors at address 0x03', () => {
+    const vectors = fixture('mldsa87_verify')
+    assert.isTrue(vectors.some((test) => test.Expected !== ''))
+    assert.isTrue(vectors.some((test) => test.Expected === ''))
+    for (const test of vectors) {
+      const result = qrl.runQRLPrecompile(
+        precompileAddress(3),
+        fromHex(test.Input),
+        BigInt(test.Gas),
+        0n,
+      )
+      assert.isUndefined(result.exceptionError)
+      assert.strictEqual(result.gasUsed, BigInt(test.Gas))
+      assert.strictEqual(bytesToHex(result.returnValue), `0x${test.Expected}`)
+    }
+  })
+
+  it('returns no output for a malformed ML-DSA-87 verify input', () => {
+    const valid = fromHex(fixture('mldsa87_verify')[0].Input)
+    const contextLengthOffset = 64 + 2592 + 4627
+    const contextLength = valid[contextLengthOffset]
+    assert.strictEqual(valid.length, contextLengthOffset + 1 + contextLength)
+
+    const wrongContextLength = Uint8Array.from(valid)
+    wrongContextLength[contextLengthOffset] = contextLength + 1
+
+    for (const input of [
+      new Uint8Array(0),
+      // No context length byte.
+      valid.subarray(0, contextLengthOffset),
+      // The context is shorter than its length byte says.
+      valid.subarray(0, valid.length - 1),
+      // The context is longer than its length byte says.
+      Uint8Array.from([...valid, 0]),
+      wrongContextLength,
+    ]) {
+      const result = qrl.runQRLPrecompile(precompileAddress(3), input, 125000n, 0n)
+      assert.isUndefined(result.exceptionError)
+      assert.strictEqual(result.gasUsed, 125000n)
+      assert.strictEqual(result.returnValue.length, 0)
+    }
+  })
+
   it('matches go-qrl modexp vectors at address 0x05', () => {
     for (const test of fixture('modexp')) {
       const result = qrl.runQRLPrecompile(
