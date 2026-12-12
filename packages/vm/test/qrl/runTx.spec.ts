@@ -388,6 +388,49 @@ describe('runQRLTx', () => {
     assert.strictEqual(result.gasUsed, 21102n)
   })
 
+  it('gives the code of a transaction the PREVRANDAO and the block hashes of its block', async () => {
+    const sender = address(1)
+    const receiver = address(2)
+    const prevRandao = BigInt(`0x${'ab'.repeat(64)}`)
+    const blockHash = new Uint8Array(64).fill(0xcd)
+    // PREVRANDAO and the BLOCKHASH of block 999, returned as two words.
+    const code = new Uint8Array([
+      ...[0x44, 0x60, 0x00, 0x52, 0x61, 0x03, 0xe7, 0x40, 0x60, 0x40, 0x52],
+      ...[0x60, 0x80, 0x60, 0x00, 0xf3],
+    ])
+    const run = async (context: qrl.QRLRunTxContext, evmContext?: { prevRandao: bigint }) => {
+      const stateManager = new stateQrl.QRLStateManager()
+      await stateManager.setBalance(sender, 100000n)
+      await stateManager.putCode(receiver, code)
+      const result = await qrl.runQRLTx({
+        tx: tx({ to: receiver }),
+        stateManager,
+        sender,
+        context,
+        evm:
+          evmContext === undefined
+            ? undefined
+            : new evmQrl.QRLEVM({ stateManager, context: evmContext }),
+      })
+      assert.strictEqual(result.status, 1)
+      return result.returnValue
+    }
+
+    const returned = await run({
+      chainId: 1n,
+      blockNumber: 1000n,
+      prevRandao,
+      blockHashes: new Map([[999n, blockHash]]),
+    })
+    assert.deepEqual(returned.slice(0, 64), new Uint8Array(64).fill(0xab))
+    assert.deepEqual(returned.slice(64), blockHash)
+
+    // What the context leaves out stays as the EVM that was passed in has it.
+    const kept = await run({ chainId: 1n, blockNumber: 1000n }, { prevRandao: 7n })
+    assert.strictEqual(evmQrl.QRLUint512.fromBytes(kept.slice(0, 64)).toBigInt(), 7n)
+    assert.deepEqual(kept.slice(64), new Uint8Array(64))
+  })
+
   it('runs a precompile that is the destination of a transaction as go-qrl does', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)

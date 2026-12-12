@@ -56,6 +56,7 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
     createdAddress = createQRLContractAddress(sender, createNonce)
   }
 
+  const executionContext = qrlTxExecutionContext(context, effectiveGasPrice)
   const warmedAccounts = qrlTxWarmedAccounts(tx, sender, context, createdAddress)
   const warmedStorage = qrlTxWarmedStorage(tx)
 
@@ -85,15 +86,7 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
         gasLimit: executionGasLimit,
         warmedAccounts,
         warmedStorage,
-        context: {
-          coinbase: context.coinbase,
-          blockNumber: context.blockNumber,
-          timestamp: context.timestamp,
-          gasLimit: context.gasLimit,
-          chainId: context.chainId,
-          baseFee: context.baseFee,
-          gasPrice: effectiveGasPrice,
-        },
+        context: executionContext,
       })
       if (execution.exceptionError === undefined) {
         if (
@@ -136,15 +129,7 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
         gasLimit: executionGasLimit,
         warmedAccounts,
         warmedStorage,
-        context: {
-          coinbase: context.coinbase,
-          blockNumber: context.blockNumber,
-          timestamp: context.timestamp,
-          gasLimit: context.gasLimit,
-          chainId: context.chainId,
-          baseFee: context.baseFee,
-          gasPrice: effectiveGasPrice,
-        },
+        context: executionContext,
       })
     }
 
@@ -216,7 +201,33 @@ function normalizeContext(context: QRLRunTxContext = { chainId: 1n }): Normalize
     timestamp: context.timestamp ?? 0n,
     gasLimit: context.gasLimit ?? 0n,
     noBaseFee: context.noBaseFee ?? true,
+    prevRandao: context.prevRandao,
+    blockHashes: context.blockHashes,
   }
+}
+
+// The block the transaction executes in, as its code sees it. What the context
+// leaves out stays as the EVM has it.
+function qrlTxExecutionContext(
+  context: NormalizedQRLRunTxContext,
+  effectiveGasPrice: bigint,
+): Partial<evmQrl.QRLExecutionContext> {
+  const executionContext: Partial<evmQrl.QRLExecutionContext> = {
+    coinbase: context.coinbase,
+    blockNumber: context.blockNumber,
+    timestamp: context.timestamp,
+    gasLimit: context.gasLimit,
+    chainId: context.chainId,
+    baseFee: context.baseFee,
+    gasPrice: effectiveGasPrice,
+  }
+  if (context.prevRandao !== undefined) {
+    executionContext.prevRandao = context.prevRandao
+  }
+  if (context.blockHashes !== undefined) {
+    executionContext.blockHashes = context.blockHashes
+  }
+  return executionContext
 }
 
 function validateChainId(
