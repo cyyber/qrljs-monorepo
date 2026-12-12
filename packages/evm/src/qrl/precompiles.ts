@@ -1,4 +1,5 @@
 import { sha256 } from '@noble/hashes/sha2.js'
+import { shake256 } from '@noble/hashes/sha3.js'
 import { bytesToBigInt } from '@theqrl/util'
 
 import type { qrl } from '@theqrl/util'
@@ -12,11 +13,15 @@ const PRECOMPILE_DEPOSIT_ROOT = 0x01
 const PRECOMPILE_SHA256 = 0x02
 const PRECOMPILE_IDENTITY = 0x04
 const PRECOMPILE_BIG_MODEXP = 0x05
+const PRECOMPILE_SHAKE256 = 0x06
 
 const SHA256_BASE_GAS = 60n
 const SHA256_PER_WORD_GAS = 12n
 const IDENTITY_BASE_GAS = 15n
 const IDENTITY_PER_WORD_GAS = 3n
+const SHAKE256_BASE_GAS = 240n
+const SHAKE256_PER_WORD_GAS = 48n
+const SHAKE256_OUTPUT_BYTES = 64
 const DEPOSIT_ROOT_GAS = 18000n
 const BIG_MODEXP_MIN_GAS = 500n
 // EIP-7823: the base, the exponent and the modulus are at most 8192 bits long.
@@ -31,7 +36,8 @@ export function isQRLPrecompile(address: qrl.QRLAddress): boolean {
     id === PRECOMPILE_DEPOSIT_ROOT ||
     id === PRECOMPILE_SHA256 ||
     id === PRECOMPILE_IDENTITY ||
-    id === PRECOMPILE_BIG_MODEXP
+    id === PRECOMPILE_BIG_MODEXP ||
+    id === PRECOMPILE_SHAKE256
   )
 }
 
@@ -85,6 +91,8 @@ export function qrlPrecompileGas(address: qrl.QRLAddress, input: Uint8Array): bi
       return wordGas(input.length) * IDENTITY_PER_WORD_GAS + IDENTITY_BASE_GAS
     case PRECOMPILE_BIG_MODEXP:
       return bigModExpGas(input)
+    case PRECOMPILE_SHAKE256:
+      return wordGas(input.length) * SHAKE256_PER_WORD_GAS + SHAKE256_BASE_GAS
     default:
       throw new QRLVMError('Unsupported QRL precompile')
   }
@@ -100,6 +108,9 @@ function qrlPrecompileOutput(address: qrl.QRLAddress, input: Uint8Array): Uint8A
       return new Uint8Array(input)
     case PRECOMPILE_BIG_MODEXP:
       return bigModExp(input)
+    case PRECOMPILE_SHAKE256:
+      // SHAKE256 with a fixed 512-bit output: one VM word.
+      return shake256(input, { dkLen: SHAKE256_OUTPUT_BYTES })
     default:
       throw new QRLVMError('Unsupported QRL precompile')
   }

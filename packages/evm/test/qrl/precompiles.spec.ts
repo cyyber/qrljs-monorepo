@@ -130,6 +130,44 @@ describe('QRL precompiles', () => {
     }
   })
 
+  it('matches go-qrl SHAKE256 output and gas at address 0x06', () => {
+    // From go-qrl: the output and the required gas of its shake256hash
+    // precompile, which always returns 64 bytes.
+    const cases = [
+      {
+        input: new Uint8Array(0),
+        gas: 240n,
+        output: `0x${'46b9dd2b0ba88d13233b3feb743eeb243fcd52ea62b81b82b50c27646ed5762f'}${'d75dc4ddd8c0f200cb05019d67b592f6fc821c49479ab48640292eacb3b7c4be'}`,
+      },
+      {
+        input: new TextEncoder().encode('abc'),
+        gas: 288n,
+        output: `0x${'483366601360a8771c6863080cc4114d8db44530f8f1e1ee4f94ea37e78b5739'}${'d5a15bef186a5386c75744c0527e1faa9f8726e462a12a4feb06bd8801e751e4'}`,
+      },
+      {
+        input: new Uint8Array(64).fill(0x5a),
+        gas: 288n,
+        output: `0x${'79d02c6d5e06e43409714273777b8d17a3a2496f5632c48ae12f711772fc9392'}${'139a3775eec18e11a18f77c467d951a33529f8c6adbd19efd00684f68c5318c4'}`,
+      },
+      {
+        input: new Uint8Array(65).fill(0x5a),
+        gas: 336n,
+        output: `0x${'eee175769c5ae45e9b71265178eac91742318a2ca0efbc69e22f3d42532da1b1'}${'53c53884a089384931c222e779ebc13dd4c0be0119964f678c75a306e13e5dc9'}`,
+      },
+    ]
+
+    for (const { input, gas, output } of cases) {
+      const result = qrl.runQRLPrecompile(precompileAddress(6), input, gas, 0n)
+      assert.isUndefined(result.exceptionError)
+      assert.strictEqual(result.gasUsed, gas)
+      assert.strictEqual(bytesToHex(result.returnValue), output)
+
+      const outOfGas = qrl.runQRLPrecompile(precompileAddress(6), input, gas - 1n, 0n)
+      assert.isDefined(outOfGas.exceptionError)
+    }
+    assert.isTrue(qrl.isQRLPrecompile(precompileAddress(6)))
+  })
+
   it('rejects a modexp length field above 1024 bytes', () => {
     // The cases of go-qrl's TestPrecompiledModExpLengthLimit.
     const word = (value: bigint) => {
