@@ -362,6 +362,30 @@ describe('runQRLTx', () => {
     assert.strictEqual(result.gasUsed, 21102n)
   })
 
+  it('runs a precompile that is the destination of a transaction as go-qrl does', async () => {
+    const stateManager = new stateQrl.QRLStateManager()
+    const sender = address(1)
+    const identity = new Uint8Array(64)
+    identity[63] = 0x04
+    await stateManager.setBalance(sender, 100000n)
+
+    const result = await qrl.runQRLTx({
+      tx: tx({
+        to: utilQrl.QRLAddress.fromBytes(identity),
+        data: new Uint8Array([0x2a, 0x2b]),
+        gasLimit: 30000n,
+      }),
+      stateManager,
+      sender,
+      context: { chainId: 1n },
+    })
+
+    // The gas go-qrl uses: 21032 for the transaction and 18 for the precompile.
+    assert.strictEqual(result.status, 1)
+    assert.strictEqual(result.gasUsed, 21050n)
+    assert.deepEqual(result.returnValue, new Uint8Array([0x2a, 0x2b]))
+  })
+
   it('pre-warms the precompiles, the coinbase and the sender as go-qrl does', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)

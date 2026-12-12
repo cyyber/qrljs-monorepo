@@ -25,6 +25,37 @@ describe('QRLEVM public API', () => {
     assert.strictEqual(result.returnValue[63], 0x2a)
   })
 
+  it('runCall runs the precompile at the target address', async () => {
+    const identity = new Uint8Array(64)
+    identity[63] = 0x04
+    const seen: string[] = []
+    const evm = new qrl.QRLEVM({
+      traceListener: { precompile: (frame) => seen.push(`${frame.depth}:${frame.address}`) },
+    })
+
+    const result = await evm.runCall({
+      to: utilQrl.QRLAddress.fromBytes(identity),
+      data: new Uint8Array([0x2a, 0x2b]),
+      gasLimit: 9000n,
+    })
+
+    assert.isUndefined(result.exceptionError)
+    assert.deepEqual(result.returnValue, new Uint8Array([0x2a, 0x2b]))
+    assert.strictEqual(result.gasUsed, 18n)
+    assert.strictEqual(result.gasRemaining, 8982n)
+    assert.deepEqual(seen, [`0:${utilQrl.QRLAddress.fromBytes(identity)}`])
+
+    // Without the gas for it the call fails and keeps what it was given.
+    const failed = await evm.runCall({
+      to: utilQrl.QRLAddress.fromBytes(identity),
+      data: new Uint8Array([0x2a, 0x2b]),
+      gasLimit: 17n,
+    })
+
+    assert.isDefined(failed.exceptionError)
+    assert.strictEqual(failed.gasUsed, 17n)
+  })
+
   it('runCall supports explicit code while preserving target address context', async () => {
     const target = address(2)
     const evm = new qrl.QRLEVM()

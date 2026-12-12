@@ -3,6 +3,7 @@ import type { qrl } from '@theqrl/util'
 
 import { QRLInterpreter, type QRLWarmStorageAccess } from './interpreter.ts'
 import { type QRLExecutionContext, QRLMessage, defaultQRLExecutionContext } from './message.ts'
+import { isQRLPrecompile, runQRLPrecompile } from './precompiles.ts'
 import { type QRLExecutionResult } from './result.ts'
 import type { QRLTraceListener } from './trace.ts'
 
@@ -81,12 +82,33 @@ export class QRLEVM {
   }
 
   public async runCall(options: QRLRunCallOptions): Promise<QRLExecutionResult> {
+    // A call to the address of a precompile runs it, as a CALL to it does.
+    if (options.code === undefined && isQRLPrecompile(options.to)) {
+      return this.runPrecompile(options)
+    }
     const code = options.code ?? (await this.stateManager.getCode(options.to))
     return this.runMessage({
       ...options,
       caller: options.caller ?? this.baseContext.caller,
       code,
     })
+  }
+
+  private runPrecompile(options: QRLRunCallOptions): QRLExecutionResult {
+    const message = new QRLMessage({
+      caller: options.caller ?? this.baseContext.caller,
+      to: options.to,
+      data: options.data,
+      gasLimit: options.gasLimit,
+    })
+    if (this.traceListener?.precompile !== undefined) {
+      try {
+        this.traceListener.precompile({ depth: message.depth, address: message.to })
+      } catch {
+        // Tracing must never affect execution.
+      }
+    }
+    return runQRLPrecompile(message.to, message.data, message.gasLimit, 0n)
   }
 
   private async runMessage(
