@@ -255,6 +255,67 @@ describe('runQRLTx', () => {
     assert.strictEqual(await stateManager.getBalance(sender), 78795n)
   })
 
+  it('pays the coinbase the tip on the gas used as go-qrl does', async () => {
+    const sender = address(1)
+    const receiver = address(2)
+    const coinbase = address(9)
+    const funds = 10n ** 18n
+    const slot = new Uint8Array(64)
+    slot[63] = 5
+    const run = async (fees: { gasFeeCap: bigint; gasTipCap: bigint }, code?: number[]) => {
+      const stateManager = new stateQrl.QRLStateManager()
+      await stateManager.setBalance(sender, funds)
+      if (code !== undefined) {
+        await stateManager.putCode(receiver, new Uint8Array(code))
+        await stateManager.putStorage(receiver, slot, new Uint8Array(64).fill(0x2a))
+      }
+      const result = await qrl.runQRLTx({
+        tx: tx({ to: receiver, ...fees }),
+        stateManager,
+        sender,
+        context: { chainId: 1n, baseFee: 7n, coinbase, noBaseFee: false },
+      })
+      return {
+        gasUsed: result.gasUsed,
+        paid: funds - (await stateManager.getBalance(sender)),
+        earned: await stateManager.getBalance(coinbase),
+      }
+    }
+
+    // What go-qrl leaves in the accounts at a base fee of 7. A tip of 2 under
+    // a fee cap of 100: the sender pays 9 for each gas, 2 of it to the coinbase.
+    assert.deepEqual(await run({ gasFeeCap: 100n, gasTipCap: 2n }), {
+      gasUsed: 21000n,
+      paid: 189000n,
+      earned: 42000n,
+    })
+    // A fee cap of 8 leaves a tip of 1, and one of 7 leaves none.
+    assert.deepEqual(await run({ gasFeeCap: 8n, gasTipCap: 2n }), {
+      gasUsed: 21000n,
+      paid: 168000n,
+      earned: 21000n,
+    })
+    assert.deepEqual(await run({ gasFeeCap: 7n, gasTipCap: 0n }), {
+      gasUsed: 21000n,
+      paid: 147000n,
+      earned: 0n,
+    })
+    // A transaction that reverts pays for its gas as well.
+    assert.deepEqual(
+      await run({ gasFeeCap: 100n, gasTipCap: 2n }, [0x60, 0x00, 0x60, 0x00, 0xfd]),
+      {
+        gasUsed: 21006n,
+        paid: 189054n,
+        earned: 42012n,
+      },
+    )
+    // The tip is on the gas left after the refund of a cleared storage slot.
+    assert.deepEqual(
+      await run({ gasFeeCap: 100n, gasTipCap: 2n }, [0x60, 0x00, 0x60, 0x05, 0x55, 0x00]),
+      { gasUsed: 21206n, paid: 190854n, earned: 42412n },
+    )
+  })
+
   it('rejects transactions below intrinsic gas before charging sender', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)

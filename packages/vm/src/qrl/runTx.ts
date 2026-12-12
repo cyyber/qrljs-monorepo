@@ -143,13 +143,16 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
       })
     }
 
+    const gasTip = effectiveQrlGasTip(tx, context, effectiveGasPrice)
     if (execution.exceptionError !== undefined) {
       await stateManager.revert()
       await refundRemainingGas(stateManager, sender, execution, intrinsicGas, effectiveGasPrice)
+      await payCoinbase(stateManager, context.coinbase, execution, intrinsicGas, gasTip)
       return buildResult(tx, sender, effectiveGasPrice, execution, intrinsicGas, 0, createdAddress)
     }
 
     await refundRemainingGas(stateManager, sender, execution, intrinsicGas, effectiveGasPrice)
+    await payCoinbase(stateManager, context.coinbase, execution, intrinsicGas, gasTip)
     await stateManager.commit()
 
     return buildResult(tx, sender, effectiveGasPrice, execution, intrinsicGas, 1, createdAddress)
@@ -174,6 +177,19 @@ export function effectiveQrlGasPrice(
   }
   const tipPlusBaseFee = tx.gasTipCap + context.baseFee
   return tipPlusBaseFee < tx.gasFeeCap ? tipPlusBaseFee : tx.gasFeeCap
+}
+
+// What the coinbase earns for a unit of gas: the part of the gas price above
+// the base fee, which is burned.
+function effectiveQrlGasTip(
+  tx: txQrl.QRLDynamicFeeTransaction,
+  context: NormalizedQRLRunTxContext,
+  effectiveGasPrice: bigint,
+): bigint {
+  if (context.noBaseFee && tx.gasFeeCap === 0n && tx.gasTipCap === 0n) {
+    return 0n
+  }
+  return effectiveGasPrice - context.baseFee
 }
 
 async function resolveSender(options: QRLRunTxOptions): Promise<qrl.QRLAddress> {
@@ -245,6 +261,20 @@ async function refundRemainingGas(
   const refund = refundableGas * effectiveGasPrice
   if (refund > 0n) {
     await stateManager.addBalance(sender, refund)
+  }
+}
+
+// The coinbase is paid for the gas the transaction used, failed or not.
+async function payCoinbase(
+  stateManager: stateQrl.QRLStateManager,
+  coinbase: qrl.QRLAddress,
+  execution: evmQrl.QRLExecutionResult,
+  intrinsicGas: bigint,
+  gasTip: bigint,
+): Promise<void> {
+  const fee = chargedGasUsed(execution, intrinsicGas) * gasTip
+  if (fee > 0n) {
+    await stateManager.addBalance(coinbase, fee)
   }
 }
 
