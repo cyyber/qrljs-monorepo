@@ -378,10 +378,15 @@ describe('zero values', () => {
 })
 
 describe('empty values', () => {
-  let decoded
-  it('decode empty array', () => {
-    decoded = RLP.decode(Uint8Array.from([]))
-    assert.deepEqual(decoded, Uint8Array.from([]))
+  it('rejects an input without bytes as go-qrl does', () => {
+    // go-qrl: rlp.DecodeBytes and Stream.Decode give an error (EOF) for an
+    // empty input. Only 0x80 is the empty string and only 0xc0 the empty list.
+    for (const input of [Uint8Array.from([]), '', '0x', 0, null, undefined]) {
+      assert.throws(() => RLP.decode(input), 'invalid RLP: empty input')
+      assert.throws(() => RLP.decode(input, true), 'invalid RLP: empty input')
+    }
+    assert.deepEqual(RLP.decode(Uint8Array.from([0x80])), Uint8Array.from([]))
+    assert.deepEqual(RLP.decode(Uint8Array.from([0xc0])), [])
   })
 })
 

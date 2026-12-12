@@ -294,11 +294,11 @@ export function encode(input: Input): Uint8Array {
 export function decode(input: Input, stream?: false): Uint8Array | NestedUint8Array
 export function decode(input: Input, stream?: true): Decoded
 export function decode(input: Input, stream = false): Uint8Array | NestedUint8Array | Decoded {
-  if (typeof input === 'undefined' || input === null || (input as any).length === 0) {
-    return Uint8Array.from([])
-  }
-
   const inputBytes = toBytes(input)
+  // An input without bytes holds no value: go-qrl gives an error for it.
+  if (inputBytes.length === 0) {
+    throw QRLJSErrorWithoutCode('invalid RLP: empty input')
+  }
   const decoded = _decode(inputBytes)
 
   if (stream) {
