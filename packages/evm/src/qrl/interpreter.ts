@@ -1089,9 +1089,12 @@ export class QRLInterpreter {
     const accessSnapshot = this.gasState.accessList.snapshot()
     await this.stateManager.checkpoint()
     try {
-      if (options.kind === 'call' && options.value !== 0n) {
+      if (options.kind === 'call') {
         await this.stateManager.subBalance(options.message.to, options.value)
         await this.stateManager.addBalance(options.target, options.value)
+      } else if (options.kind === 'staticcall') {
+        // As in go-qrl, a static call touches the account it is made to.
+        await this.stateManager.touchAccount(options.target)
       }
 
       if (isQRLPrecompile(options.target)) {

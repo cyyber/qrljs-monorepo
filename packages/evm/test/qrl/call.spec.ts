@@ -105,6 +105,76 @@ describe('QRLEVM call opcodes', () => {
     )
   })
 
+  it('drops an empty account that a call touches as go-qrl does', async () => {
+    // go-qrl touches the account a CALL or a STATICCALL is made to, and keeps
+    // no empty account that was touched: one without nonce, balance and code,
+    // as a genesis can put in a state. A touch in a frame that is reverted is
+    // undone with it.
+    const empty = address(2)
+    const other = address(3)
+    const stop = 0x00
+    const revert = [0x5f, 0x5f, 0xfd]
+    const emptyIsLeftBy = async (code: number[], otherCode: number[] = []): Promise<boolean> => {
+      const stateManager = new stateQrl.QRLStateManager()
+      await stateManager.putAccount(empty, new stateQrl.QRLAccount())
+      await stateManager.putCode(other, new Uint8Array(otherCode))
+      await stateManager.setBalance(address(1), 10n)
+      const evm = new qrl.QRLEVM({ stateManager })
+      await evm.runCode({ to: address(1), code: new Uint8Array(code), gasLimit: 100000n })
+      // What go-qrl does when the transaction ends.
+      await stateManager.cleanupTouchedAccounts()
+      return stateManager.accountExists(empty)
+    }
+
+    assert.isFalse(await emptyIsLeftBy([...callCode(empty), stop]))
+    assert.isFalse(await emptyIsLeftBy([...staticCallCode(empty), stop]))
+    assert.isFalse(await emptyIsLeftBy([...callCode(other), stop], [...callCode(empty), stop]))
+    assert.isFalse(
+      await emptyIsLeftBy([...staticCallCode(other), stop], [...staticCallCode(empty), stop]),
+    )
+
+    // Not touched: a DELEGATECALL runs its code and no more, and so does
+    // looking at its balance, at its code and at the hash of it.
+    assert.isTrue(await emptyIsLeftBy([...delegateCallCode(empty), stop]))
+    assert.isTrue(
+      await emptyIsLeftBy([
+        ...pushAddress(empty),
+        0x31,
+        ...pushAddress(empty),
+        0x3b,
+        ...pushAddress(empty),
+        0x3f,
+        stop,
+      ]),
+    )
+    // Touched in a frame that is reverted.
+    assert.isTrue(await emptyIsLeftBy([...callCode(empty), ...revert]))
+    assert.isTrue(await emptyIsLeftBy([...staticCallCode(empty), ...revert]))
+    assert.isTrue(await emptyIsLeftBy([...callCode(empty), 0xfe]))
+    assert.isTrue(await emptyIsLeftBy([...callCode(other), stop], [...callCode(empty), ...revert]))
+    assert.isTrue(
+      await emptyIsLeftBy([...callCode(other), stop], [...staticCallCode(empty), ...revert]),
+    )
+    assert.isTrue(await emptyIsLeftBy([...callCode(other), ...revert], [...callCode(empty), stop]))
+
+    // Touched and then given something, it is empty no more and keeps the
+    // storage it had.
+    const slot = new Uint8Array(64).fill(1)
+    const value = new Uint8Array(64).fill(2)
+    const stateManager = new stateQrl.QRLStateManager()
+    await stateManager.putAccount(empty, new stateQrl.QRLAccount())
+    await stateManager.putStorage(empty, slot, value)
+    await stateManager.setBalance(address(1), 10n)
+    await new qrl.QRLEVM({ stateManager }).runCode({
+      to: address(1),
+      code: new Uint8Array([...callCode(empty), ...callCode(empty, 1), stop]),
+      gasLimit: 100000n,
+    })
+    await stateManager.cleanupTouchedAccounts()
+    assert.strictEqual(await stateManager.getBalance(empty), 1n)
+    assert.deepEqual(await stateManager.getStorage(empty, slot), value)
+  })
+
   it('runs DELEGATECALL against caller storage and address context', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const caller = address(7)
