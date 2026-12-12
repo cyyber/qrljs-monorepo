@@ -97,10 +97,11 @@ export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult
           evm.allowUnlimitedContractSize !== true &&
           !isValidDeployedCode(execution.returnValue)
         ) {
-          execution = {
-            ...execution,
-            exceptionError: new evmQrl.QRLVMError('QRL invalid deployed code'),
-          }
+          execution = failedCreation(
+            execution.returnValue,
+            executionGasLimit,
+            'QRL invalid deployed code',
+          )
         } else {
           // A creation that cannot pay for storing its code fails and loses
           // its gas.

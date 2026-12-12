@@ -249,6 +249,32 @@ describe('QRLEVM create opcodes', () => {
     assert.strictEqual(await stateManager.getNonce(creator), 2n)
   })
 
+  it('takes all the gas of a creation that returns invalid code as go-qrl does', async () => {
+    // Init code that returns one byte of 0xef, and init code that returns one
+    // byte more than the code size limit. The gas of each case is go-qrl's.
+    for (const [code, gasLimit, gasUsed] of [
+      ['6960ef60005360016000f3600052600a60366000f060005260406000f3', 100_000n, 98950n],
+      ['656160016000f36000526006603a6000f060005260406000f3', 200_000n, 197388n],
+    ] as const) {
+      const stateManager = new stateQrl.QRLStateManager()
+      const creator = address(13)
+      const result = await new qrl.QRLEVM({ stateManager }).runCode({
+        to: creator,
+        gasLimit,
+        code: hexToBytes(`0x${code}`),
+      })
+
+      assert.isUndefined(result.exceptionError, code)
+      assert.strictEqual(result.gasUsed, gasUsed, code)
+      assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), 0n, code)
+      assert.strictEqual(
+        await stateManager.getNonce(utilQrl.createQRLContractAddress(creator, 0n)),
+        0n,
+        code,
+      )
+    }
+  })
+
   it('warms the address of the contract it creates as go-qrl does', async () => {
     const creator = address(10)
     const created = bytesToHex(utilQrl.createQRLContractAddress(creator, 0n).toBytes()).slice(2)

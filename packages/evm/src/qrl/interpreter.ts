@@ -945,14 +945,7 @@ export class QRLInterpreter {
         this.gasState.gasRefund = gasRefundSnapshot
         this.gasState.transientStorage.revertTo(transientSnapshot)
         this.gasState.accessList.revertTo(accessSnapshot)
-        return {
-          address,
-          result: {
-            ...result,
-            gasRefund: gasRefundSnapshot,
-            exceptionError: new QRLVMError('QRL invalid deployed code'),
-          },
-        }
+        return nestedCreateFailure(address, options.gasLimit, 'QRL invalid deployed code')
       }
 
       // A creation that cannot pay for storing its code fails and loses its

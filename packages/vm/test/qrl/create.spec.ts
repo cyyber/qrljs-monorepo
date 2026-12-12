@@ -191,23 +191,31 @@ describe('runQRLTx contract creation', () => {
   })
 
   it('rejects top-level contract creation with invalid deployed code', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)
-    await stateManager.setBalance(sender, 1000n)
     const createdAddress = qrl.createQRLContractAddress(sender, 0n)
 
-    const result = await qrl.runQRLTx({
-      tx: createTx({
-        data: new Uint8Array([0x60, 0xef, 0x60, 0x00, 0x53, 0x60, 0x01, 0x60, 0x00, 0xf3]),
-      }),
-      stateManager,
-      sender,
-      context: { chainId: 1n },
-    })
+    // Code that starts with 0xef, and code of one byte over the size limit:
+    // go-qrl fails either creation with all the gas of the transaction used.
+    for (const [data, gasLimit] of [
+      [[0x60, 0xef, 0x60, 0x00, 0x53, 0x60, 0x01, 0x60, 0x00, 0xf3], 100_000n],
+      [[0x61, 0x60, 0x01, 0x60, 0x00, 0xf3], 6_000_000n],
+    ] as const) {
+      const stateManager = new stateQrl.QRLStateManager()
+      await stateManager.setBalance(sender, 1000n)
 
-    assert.strictEqual(result.status, 0)
-    assert.deepEqual(await stateManager.getCode(createdAddress), new Uint8Array())
-    assert.strictEqual(await stateManager.getNonce(sender), 1n)
+      const result = await qrl.runQRLTx({
+        tx: createTx({ data: new Uint8Array(data), gasLimit }),
+        stateManager,
+        sender,
+        context: { chainId: 1n },
+      })
+
+      assert.strictEqual(result.status, 0)
+      assert.strictEqual(result.gasUsed, gasLimit)
+      assert.deepEqual(await stateManager.getCode(createdAddress), new Uint8Array())
+      assert.strictEqual(await stateManager.getNonce(createdAddress), 0n)
+      assert.strictEqual(await stateManager.getNonce(sender), 1n)
+    }
   })
 
   it('rejects top-level contract creation when init code exceeds the QRL limit', async () => {
