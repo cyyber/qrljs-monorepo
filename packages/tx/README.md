@@ -57,6 +57,21 @@ const wallet = qrl.QRLMLDSA87Wallet.generate()
 const extendedSeed = wallet.getExtendedSeed()
 ```
 
+The same seed can be kept as a mnemonic, the 34 words the wallets of QRL
+write it in, and the wallet made of them again:
+
+```ts
+const mnemonic = wallet.getMnemonic()
+
+const same = qrl.QRLMLDSA87Wallet.fromMnemonic(mnemonic)
+same.getAddress().equals(wallet.getAddress()) // true
+```
+
+The words are read as go-qrl's wallets read them: in lower case, as they are in
+`QRL_MNEMONIC_WORD_LIST`, with one space between two. They are the seed itself,
+not a phrase that keys are derived of: there is no passphrase and no derivation
+path, and one mnemonic is one wallet.
+
 As in go-qrl, two signatures of one transaction differ, unless a deterministic
 one is asked for. A signature that was made elsewhere is put on a transaction
 with `withAuthValues`:

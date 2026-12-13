@@ -18,6 +18,7 @@ import {
   QRL_SEED_BYTES,
   QRL_SIGNING_DIGEST_BYTES,
 } from './constants.ts'
+import { qrlBytesToMnemonic, qrlMnemonicToBytes } from './mnemonic.ts'
 import { qrlSigningError } from './signing.ts'
 
 // The context of every signature of a wallet: "ZOND", a version, and the
@@ -146,6 +147,20 @@ export class QRLMLDSA87Wallet implements QRLWallet {
     return new QRLMLDSA87Wallet(extendedSeed.subarray(QRL_DESCRIPTOR_BYTES))
   }
 
+  /**
+   * The wallet of a mnemonic of go-qrl: the words of an extended seed, 34 of
+   * them. They are read as go-qrl reads them: as they are in its list, with
+   * one space between two.
+   */
+  public static fromMnemonic(mnemonic: string): QRLMLDSA87Wallet {
+    const extendedSeed = qrlMnemonicToBytes(mnemonic)
+    try {
+      return QRLMLDSA87Wallet.fromExtendedSeed(extendedSeed)
+    } finally {
+      extendedSeed.fill(0)
+    }
+  }
+
   public getAddress(): qrl.QRLAddress {
     return qrl.QRLAddress.fromBytes(
       shake256(concatBytes(this.descriptor, this.publicKey), { dkLen: qrl.QRL_ADDRESS_BYTES }),
@@ -156,6 +171,19 @@ export class QRLMLDSA87Wallet implements QRLWallet {
   public getExtendedSeed(): Uint8Array {
     this.usable()
     return concatBytes(this.descriptor, this.seed)
+  }
+
+  /**
+   * The extended seed as the words go-qrl writes it in: 34 of them. Whoever
+   * has them has the keys.
+   */
+  public getMnemonic(): string {
+    const extendedSeed = this.getExtendedSeed()
+    try {
+      return qrlBytesToMnemonic(extendedSeed)
+    } finally {
+      extendedSeed.fill(0)
+    }
   }
 
   /**

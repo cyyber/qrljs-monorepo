@@ -628,6 +628,8 @@
     "zeroize",
     "zeroized",
     "ZEROIZED",
-    "ZOND"
+    "ZOND",
+    "qrllib",
+    "wordlist"
   ]
 }
