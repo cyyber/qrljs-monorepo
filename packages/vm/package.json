@@ -52,7 +52,9 @@
     "@theqrl/tx": "^10.1.2",
     "@theqrl/util": "^10.1.2"
   },
-  "devDependencies": {},
+  "devDependencies": {
+    "@theqrl/blockchain": "^10.1.2"
+  },
   "engines": {
     "node": ">=20"
   }

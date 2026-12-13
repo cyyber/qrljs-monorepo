@@ -1,4 +1,5 @@
 import { qrl as blockQrl } from '@theqrl/block'
+import { qrl as chainQrl } from '@theqrl/blockchain'
 import { qrl as stateQrl } from '@theqrl/statemanager'
 import { qrl as txQrl } from '@theqrl/tx'
 import { bytesToHex, hexToBytes, qrl as utilQrl } from '@theqrl/util'
@@ -111,6 +112,10 @@ async function goBlock(header: blockQrl.QRLBlockHeaderData = {}): Promise<blockQ
   })
 }
 
+// The parent of the block go-qrl was given is not at hand, so its header is
+// not checked against one.
+const UNCHECKED = { chainId: 1n, senders: SENDERS, skipHeaderValidation: true }
+
 async function refusal(action: () => Promise<unknown>): Promise<qrl.QRLRunBlockError> {
   try {
     await action()
@@ -126,7 +131,7 @@ describe('runQRLBlock', () => {
     assert.strictEqual(bytesToHex(await stateManager.getStateRoot()), STATE_ROOT_BEFORE)
 
     const block = await goBlock()
-    const result = await qrl.runQRLBlock({ block, stateManager, chainId: 1n, senders: SENDERS })
+    const result = await qrl.runQRLBlock({ block, stateManager, ...UNCHECKED })
 
     assert.deepEqual(
       result.results.map((txResult) => txResult.gasUsed),
@@ -191,9 +196,7 @@ describe('runQRLBlock', () => {
     })
 
     // Its header has neither the roots of its body nor its result.
-    const error = await refusal(() =>
-      qrl.runQRLBlock({ block, stateManager, chainId: 1n, senders: SENDERS }),
-    )
+    const error = await refusal(() => qrl.runQRLBlock({ block, stateManager, ...UNCHECKED }))
     assert.strictEqual(error.code, 'TRANSACTIONS_ROOT_MISMATCH')
 
     const result = await qrl.runQRLBlock({
@@ -232,9 +235,7 @@ describe('runQRLBlock', () => {
       }
       const stateManager = await parentState()
       const block = await goBlock(header)
-      const error = await refusal(() =>
-        qrl.runQRLBlock({ block, stateManager, chainId: 1n, senders: SENDERS }),
-      )
+      const error = await refusal(() => qrl.runQRLBlock({ block, stateManager, ...UNCHECKED }))
 
       assert.instanceOf(error, qrl.QRLRunBlockError)
       assert.strictEqual(error.code, order[first][1])
@@ -252,8 +253,7 @@ describe('runQRLBlock', () => {
     const fitting = await qrl.runQRLBlock({
       block: await goBlock({ gasLimit: 259619n }),
       stateManager: fits,
-      chainId: 1n,
-      senders: SENDERS,
+      ...UNCHECKED,
     })
     assert.strictEqual(fitting.gasUsed, BLOCK_GAS_USED)
 
@@ -262,8 +262,7 @@ describe('runQRLBlock', () => {
       qrl.runQRLBlock({
         block: await goBlock({ gasLimit: 259618n }),
         stateManager,
-        chainId: 1n,
-        senders: SENDERS,
+        ...UNCHECKED,
       }),
     )
     assert.strictEqual(full.code, 'INVALID_TRANSACTION')
@@ -276,7 +275,7 @@ describe('runQRLBlock', () => {
       qrl.runQRLBlock({
         block: await goBlock(),
         stateManager,
-        chainId: 1n,
+        ...UNCHECKED,
         senders: [ALICE, ALICE, BOB, ALICE],
       }),
     )
@@ -285,13 +284,13 @@ describe('runQRLBlock', () => {
     assert.strictEqual((swapped.cause as qrl.QRLRunTxError).code, 'NONCE_TOO_LOW')
 
     const otherChain = await refusal(async () =>
-      qrl.runQRLBlock({ block: await goBlock(), stateManager, chainId: 2n, senders: SENDERS }),
+      qrl.runQRLBlock({ block: await goBlock(), stateManager, ...UNCHECKED, chainId: 2n }),
     )
     assert.strictEqual(otherChain.txIndex, 0)
     assert.strictEqual((otherChain.cause as qrl.QRLRunTxError).code, 'WRONG_CHAIN_ID')
 
     const unsigned = await refusal(async () =>
-      qrl.runQRLBlock({ block: await goBlock(), stateManager, chainId: 1n }),
+      qrl.runQRLBlock({ block: await goBlock(), stateManager, ...UNCHECKED, senders: undefined }),
     )
     assert.strictEqual(unsigned.txIndex, 0)
     assert.strictEqual((unsigned.cause as qrl.QRLRunTxError).code, 'MISSING_SENDER')
@@ -300,7 +299,7 @@ describe('runQRLBlock', () => {
       qrl.runQRLBlock({
         block: await goBlock(),
         stateManager,
-        chainId: 1n,
+        ...UNCHECKED,
         senders: SENDERS.slice(1),
       }),
     )
@@ -325,7 +324,17 @@ describe('runQRLBlock', () => {
     // The block is not of this parent, and has not its result either.
     const stranger = await goBlock({ stateRoot: new Uint8Array(64) })
     assert.strictEqual(await code(() => run(stranger)), 'UNKNOWN_ANCESTOR')
-    assert.strictEqual(await code(() => run(stranger, { parent: undefined })), 'INVALID_STATE_ROOT')
+    // Without a parent, and without a blockchain to find it, the header
+    // cannot be checked: the block is refused, unless the check is left out.
+    assert.strictEqual(
+      await code(() => run(stranger, { parent: undefined })),
+      'CANNOT_VALIDATE_HEADER',
+    )
+    assert.strictEqual(
+      await code(() => run(stranger, { parent: undefined, skipHeaderValidation: true })),
+      'INVALID_STATE_ROOT',
+    )
+    assert.strictEqual(bytesToHex(await stateManager.getStateRoot()), STATE_ROOT_BEFORE)
 
     const child = { parentHash: parent.hash() }
     assert.strictEqual(
@@ -360,15 +369,144 @@ describe('runQRLBlock', () => {
     const stateManager = await parentState()
     const vm = new qrl.QRLVM({ stateManager, context: { chainId: 1n } })
 
-    const result = await vm.runBlock({ block: await goBlock(), senders: SENDERS })
+    const unchecked = { senders: SENDERS, skipHeaderValidation: true }
+    const result = await vm.runBlock({ block: await goBlock(), ...unchecked })
     assert.strictEqual(bytesToHex(result.stateRoot), STATE_ROOT)
 
     const other = new qrl.QRLVM({ stateManager: await parentState(), context: { chainId: 2n } })
     const error = await refusal(async () =>
-      other.runBlock({ block: await goBlock(), senders: SENDERS }),
+      other.runBlock({ block: await goBlock(), ...unchecked }),
     )
     assert.strictEqual((error.cause as qrl.QRLRunTxError).code, 'WRONG_CHAIN_ID')
-    const given = await other.runBlock({ block: await goBlock(), senders: SENDERS, chainId: 1n })
+    const given = await other.runBlock({ block: await goBlock(), ...unchecked, chainId: 1n })
     assert.strictEqual(bytesToHex(given.stateRoot), STATE_ROOT)
+
+    // A VM without a blockchain cannot check a header on its own.
+    const unable = await refusal(async () =>
+      other.runBlock({ block: await goBlock(), senders: SENDERS, chainId: 1n }),
+    )
+    assert.strictEqual(unable.code, 'CANNOT_VALIDATE_HEADER')
+  })
+
+  it('checks the header of a block through the blockchain', async () => {
+    const stateManager = await parentState()
+    const genesisBlock = new blockQrl.QRLBlock({
+      header: { number: 4n, timestamp: 999n, gasLimit: 1000000n, gasUsed: 500000n, baseFee: 7n },
+    })
+    const blockchain = new chainQrl.QRLBlockchain({ genesisBlock })
+    const run = (block: blockQrl.QRLBlock, options: Partial<qrl.QRLRunBlockOptions> = {}) =>
+      qrl.runQRLBlock({
+        block,
+        stateManager,
+        chainId: 1n,
+        senders: SENDERS,
+        blockchain,
+        ...options,
+      })
+    const code = async (action: () => Promise<unknown>): Promise<string> =>
+      (await refusal(action)).code
+
+    // The blockchain finds the parent of the block, or does not have it.
+    assert.strictEqual(await code(async () => run(await goBlock())), 'UNKNOWN_ANCESTOR')
+    const child = { parentHash: genesisBlock.hash() }
+    assert.strictEqual(
+      await code(async () => run(await goBlock({ ...child, timestamp: 999n }))),
+      'INVALID_TIMESTAMP',
+    )
+    assert.strictEqual(
+      await code(async () => run(await goBlock({ ...child, number: 6n }))),
+      'INVALID_NUMBER',
+    )
+    assert.strictEqual(
+      await code(async () =>
+        run(await goBlock({ ...child, transactionsRoot: new Uint8Array(64) })),
+      ),
+      'TRANSACTIONS_ROOT_MISMATCH',
+    )
+    assert.strictEqual(bytesToHex(await stateManager.getStateRoot()), STATE_ROOT_BEFORE)
+    const result = await run(await goBlock(child), { generate: true })
+    assert.strictEqual(result.gasUsed, BLOCK_GAS_USED)
+
+    // A VM checks the blocks it runs through its blockchain.
+    const vm = new qrl.QRLVM({
+      stateManager: await parentState(),
+      blockchain,
+      context: { chainId: 1n },
+    })
+    assert.strictEqual(
+      await code(async () => vm.runBlock({ block: await goBlock(), senders: SENDERS })),
+      'UNKNOWN_ANCESTOR',
+    )
+    const viaVm = await vm.runBlock({
+      block: await goBlock(child),
+      senders: SENDERS,
+      generate: true,
+    })
+    assert.deepEqual(viaVm.stateRoot, result.stateRoot)
+  })
+
+  it('answers BLOCKHASH with the hashes of the blocks before the block on its chain', async () => {
+    // A contract that stores the hash of the block two before the one it runs in.
+    const contract = address(0x0d)
+    const stateManager = new stateQrl.QRLStateManager()
+    await stateManager.setBalance(ALICE, QUANTA)
+    await stateManager.putCode(contract, hexToBytes('0x60024303405f5500'))
+
+    const blockchain = await chainQrl.createQRLBlockchain({
+      genesis: { gasLimit: 1_000_000n, baseFee: 7n },
+    })
+    const child = (
+      parent: blockQrl.QRLBlock,
+      extra: number,
+      transactions: txQrl.QRLDynamicFeeTransaction[] = [],
+      transactionsRoot?: Uint8Array,
+    ) =>
+      new blockQrl.QRLBlock({
+        header: {
+          parentHash: parent.hash(),
+          number: parent.header.number + 1n,
+          gasLimit: parent.header.gasLimit,
+          timestamp: parent.header.timestamp + 1n,
+          baseFee: parent.header.calcNextBaseFee(),
+          extraData: new Uint8Array([extra]),
+          stateRoot: parent.header.stateRoot,
+          transactionsRoot,
+        },
+        transactions,
+      })
+    // Two chains on the genesis: a1 a2, and b1, which is taken last and is
+    // the head.
+    const a1 = child(blockchain.genesisBlock, 1)
+    const a2 = child(a1, 1)
+    const b1 = child(blockchain.genesisBlock, 2)
+    await blockchain.putBlocks([a1, a2])
+    await blockchain.putBlock(b1)
+    assert.deepEqual(await blockchain.safeNumberToHash(1n), b1.hash())
+
+    const call = new txQrl.QRLDynamicFeeTransaction({
+      chainId: 1n,
+      nonce: 0n,
+      gasTipCap: 0n,
+      gasFeeCap: 100n,
+      gasLimit: 100000n,
+      to: contract,
+    })
+    const a3 = child(a2, 1, [call], await blockQrl.genQRLTransactionsRoot([call]))
+    const options = { block: a3, chainId: 1n, senders: [ALICE], blockchain, generate: true }
+    const slot = new Uint8Array(64)
+
+    // In a block on a2, the block two before is a1, not b1.
+    const given = stateManager.shallowCopy()
+    await qrl.runQRLBlock({ ...options, stateManager })
+    assert.deepEqual(await stateManager.getStorage(contract, slot), a1.hash())
+
+    // A hash that is given is the one BLOCKHASH answers with.
+    const other = new Uint8Array(64).fill(9)
+    await qrl.runQRLBlock({
+      ...options,
+      stateManager: given,
+      blockHashes: new Map([[1n, other]]),
+    })
+    assert.deepEqual(await given.getStorage(contract, slot), other)
   })
 })

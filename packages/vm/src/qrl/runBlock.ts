@@ -11,6 +11,14 @@ import { runQRLTx } from './runTx.ts'
 
 import type { QRLRunTxResult } from './result.ts'
 
+/** What running a block asks of the blockchain the block is taken into. */
+export interface QRLRunBlockBlockchain {
+  /** Checks a header against its parent, which the blockchain finds. */
+  validateHeader(header: blockQrl.QRLBlockHeader): Promise<void>
+  /** The hashes of the blocks before a block with this header, by block number: for BLOCKHASH. */
+  getAncestorHashes?(header: blockQrl.QRLBlockHeader): Promise<ReadonlyMap<bigint, Uint8Array>>
+}
+
 export interface QRLRunBlockOptions {
   block: blockQrl.QRLBlock
   /** The state the block is run on: that of its parent. */
@@ -19,8 +27,14 @@ export interface QRLRunBlockOptions {
   /** The chain the block is of. */
   chainId: bigint
   /**
-   * The header of the parent of the block. Given, the header of the block is
-   * checked against it before anything else, as go-qrl does.
+   * The blockchain the block is taken into. The header of the block is
+   * checked through it before anything else, as go-qrl does, and BLOCKHASH
+   * answers with the hashes of the blocks it has before the block.
+   */
+  blockchain?: QRLRunBlockBlockchain
+  /**
+   * The header of the parent of the block, where there is no blockchain to
+   * find it: the header of the block is checked against it.
    */
   parent?: blockQrl.QRLBlockHeader
   /** The senders of the transactions of the block, in their order. */
@@ -28,12 +42,17 @@ export interface QRLRunBlockOptions {
   /** Gives the sender of a transaction, where the senders are not given. */
   signer?: txQrl.QRLSigner
   /**
-   * The hashes BLOCKHASH can answer with, by block number. That of the parent
-   * is taken from the header of the block.
+   * The hashes BLOCKHASH can answer with, by block number, beside those of
+   * the blockchain. That of the parent is taken from the header of the block.
    */
   blockHashes?: ReadonlyMap<bigint, Uint8Array>
   /** Leaves out the checks of the header against its parent and of the body against the header. */
   skipBlockValidation?: boolean
+  /**
+   * Leaves out the check of the header against its parent: for a block whose
+   * header is known to be good, or that is run where its parent is not known.
+   */
+  skipHeaderValidation?: boolean
   /**
    * Leaves out the checks of what the header says of the result: the gas
    * used, the bloom, the receipts root and the state root. For a block that is
@@ -55,10 +74,13 @@ export interface QRLRunBlockResult {
 
 /**
  * Runs a block on the state of its parent as go-qrl does: it checks the header
- * against its parent, where that is given, and the body against the header,
- * applies the transactions in their order, each held to the gas the block has
- * left, pays the withdrawals, and checks the result against the header: the
- * gas used, the bloom, the receipts root and the state root, in that order.
+ * against its parent and the body against the header, applies the
+ * transactions in their order, each held to the gas the block has left, pays
+ * the withdrawals, and checks the result against the header: the gas used,
+ * the bloom, the receipts root and the state root, in that order.
+ *
+ * The parent is found by the blockchain, or is given. With neither the header
+ * cannot be checked, and the block is refused unless that check is left out.
  *
  * A block that is refused leaves the state as it was.
  */
@@ -67,8 +89,17 @@ export async function runQRLBlock(options: QRLRunBlockOptions): Promise<QRLRunBl
   const { header } = block
 
   if (options.skipBlockValidation !== true) {
-    if (options.parent !== undefined) {
-      header.validate(options.parent)
+    if (options.skipHeaderValidation !== true) {
+      if (options.blockchain !== undefined) {
+        await options.blockchain.validateHeader(header)
+      } else if (options.parent !== undefined) {
+        header.validate(options.parent)
+      } else {
+        throw qrlRunBlockError(
+          'CANNOT_VALIDATE_HEADER',
+          'QRL block header cannot be checked: there is neither a blockchain nor the header of its parent',
+        )
+      }
     }
     await block.validateData()
   }
@@ -88,7 +119,7 @@ export async function runQRLBlock(options: QRLRunBlockOptions): Promise<QRLRunBl
     gasLimit: header.gasLimit,
     noBaseFee: false,
     prevRandao: bytesToBigInt(header.random),
-    blockHashes: blockHashesOf(header, options.blockHashes),
+    blockHashes: await blockHashesOf(header, options),
   }
   const blockHash = block.hash()
 
@@ -181,12 +212,17 @@ export async function runQRLBlock(options: QRLRunBlockOptions): Promise<QRLRunBl
   }
 }
 
-// go-qrl answers BLOCKHASH for the parent of a block from the header of the block.
-function blockHashesOf(
+// go-qrl answers BLOCKHASH with the hashes of the blocks before the block:
+// for its parent from the header of the block, and for the ones before from
+// its chain.
+async function blockHashesOf(
   header: blockQrl.QRLBlockHeader,
-  blockHashes: ReadonlyMap<bigint, Uint8Array> | undefined,
-): ReadonlyMap<bigint, Uint8Array> {
-  const hashes = new Map(blockHashes)
+  options: QRLRunBlockOptions,
+): Promise<ReadonlyMap<bigint, Uint8Array>> {
+  const hashes = new Map(await options.blockchain?.getAncestorHashes?.(header))
+  for (const [number, hash] of options.blockHashes ?? []) {
+    hashes.set(number, hash)
+  }
   if (header.number > 0n) {
     hashes.set(header.number - 1n, header.parentHash)
   }
