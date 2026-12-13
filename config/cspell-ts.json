@@ -624,6 +624,9 @@
     "ZEROIZED",
     "ZOND",
     "qrllib",
-    "wordlist"
+    "wordlist",
+    "XMSS",
+    "LTREE",
+    "mult"
   ]
 }
