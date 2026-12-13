@@ -5,7 +5,7 @@ upstream monorepo.
 
 The active package surface is limited to the QRL local execution path and the small
 generic helpers it still uses: RLP encoding, utility functions, local trie root
-support, QRL transactions, blocks, the chain of blocks, state management, EVM-like
+support, QRL transactions, blocks, the chain of blocks, state management, QRVM
 execution, and the virtual machine execution layer.
 
 Upstream packages that are not part of the QRL local execution path have
@@ -17,7 +17,7 @@ been removed from the workspace. Package names and internal imports use the QRL 
 | ------- | ------- |
 | [`@theqrl/block`](./packages/block) | QRL block, header, log, receipt, and root helpers. |
 | [`@theqrl/blockchain`](./packages/blockchain) | QRL blockchain: the blocks of a chain, its head, and the rules a block is taken by. |
-| [`@theqrl/evm`](./packages/evm) | QRL EVM-like bytecode interpreter and execution primitives. |
+| [`@theqrl/qrvm`](./packages/qrvm) | QRVM bytecode interpreter and execution primitives. |
 | [`@theqrl/mpt`](./packages/mpt) | Minimal deterministic trie-root helper used by QRL local execution. |
 | [`@theqrl/rlp`](./packages/rlp) | RLP encoder/decoder retained as a generic serialization helper. |
 | [`@theqrl/statemanager`](./packages/statemanager) | In-memory QRL account, storage, and genesis state manager. |
@@ -66,7 +66,7 @@ graph TD
   util --> tx
   util --> block
   util --> statemanager
-  util --> evm
+  util --> qrvm
   util --> vm
   rlp --> mpt
   rlp --> tx
@@ -74,9 +74,9 @@ graph TD
   mpt --> block
   tx --> block
   tx --> vm
-  statemanager --> evm
+  statemanager --> qrvm
   statemanager --> vm
-  evm --> vm
+  qrvm --> vm
   block --> vm
 ```
 

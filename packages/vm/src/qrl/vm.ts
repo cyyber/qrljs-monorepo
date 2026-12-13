@@ -1,4 +1,4 @@
-import { qrl as evmQrl } from '@theqrl/evm'
+import { qrl as qrvmQrl } from '@theqrl/qrvm'
 import { qrl as stateQrl } from '@theqrl/statemanager'
 
 import { type RunTxContext } from './context.ts'
@@ -15,7 +15,7 @@ import { type RunTxOptions, runTx } from './runTx.ts'
 
 export interface VMOptions {
   stateManager?: stateQrl.StateManager
-  qrvm?: evmQrl.QRVM
+  qrvm?: qrvmQrl.QRVM
   context?: RunTxContext
   /** The blockchain the blocks the VM runs are taken into. */
   blockchain?: RunBlockBlockchain
@@ -23,13 +23,13 @@ export interface VMOptions {
 
 export class VM {
   public readonly stateManager: stateQrl.StateManager
-  public readonly qrvm: evmQrl.QRVM
+  public readonly qrvm: qrvmQrl.QRVM
   public readonly blockchain?: RunBlockBlockchain
   private readonly context?: RunTxContext
 
   public constructor(options: VMOptions = {}) {
     this.stateManager = options.stateManager ?? new stateQrl.StateManager()
-    this.qrvm = options.qrvm ?? new evmQrl.QRVM({ stateManager: this.stateManager })
+    this.qrvm = options.qrvm ?? new qrvmQrl.QRVM({ stateManager: this.stateManager })
     this.context = options.context
     this.blockchain = options.blockchain
   }

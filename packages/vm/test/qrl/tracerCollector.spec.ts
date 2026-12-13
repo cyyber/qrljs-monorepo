@@ -1,4 +1,4 @@
-import { qrl as evmQrl } from '@theqrl/evm'
+import { qrl as qrvmQrl } from '@theqrl/qrvm'
 import { qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
 
@@ -54,7 +54,7 @@ function runFeed(
           if (counters !== undefined) {
             counters.stackReads += 1
           }
-          return [evmQrl.Uint512.fromBigInt(1n)]
+          return [qrvmQrl.Uint512.fromBigInt(1n)]
         },
         memory: () => {
           if (counters !== undefined) {
@@ -92,7 +92,7 @@ describe('structLog collector truncation', () => {
       depth: 0,
       code: new Uint8Array([0x01]),
       gasLeft: 100n,
-      stack: () => [evmQrl.Uint512.fromBigInt(42n)],
+      stack: () => [qrvmQrl.Uint512.fromBigInt(42n)],
       memory: () => new Uint8Array([1, 2]),
     })
 

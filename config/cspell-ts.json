@@ -616,7 +616,7 @@
     "IMPLS",
     "impls",
     "QRLJS",
-    "QRLJSEVM",
+    "QRLJSQRVM",
     "theqrl",
     "Keypair",
     "zeroize",

@@ -5,7 +5,7 @@ In-memory QRL execution components: interpreter, stack, memory, gas accounting, 
 ## Usage
 
 ```ts
-import { qrl } from '@theqrl/evm'
+import { qrl } from '@theqrl/qrvm'
 
 const qrvm = new qrl.QRVM()
 ```
@@ -15,11 +15,11 @@ const qrvm = new qrl.QRVM()
 Run package tests with:
 
 ```sh
-npm test --workspace @theqrl/evm
+npm test --workspace @theqrl/qrvm
 ```
 
 Run type checks with:
 
 ```sh
-npm run tsc --workspace @theqrl/evm
+npm run tsc --workspace @theqrl/qrvm
 ```

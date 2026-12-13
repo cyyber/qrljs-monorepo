@@ -10,7 +10,7 @@
       "path": "../block/tsconfig.prod.cjs.json"
     },
     {
-      "path": "../evm/tsconfig.prod.cjs.json"
+      "path": "../qrvm/tsconfig.prod.cjs.json"
     },
     {
       "path": "../statemanager/tsconfig.prod.cjs.json"

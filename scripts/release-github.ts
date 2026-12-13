@@ -10,7 +10,7 @@
  *
  * Examples:
  *   tsx scripts/release-github.ts --version=10.1.1
- *   tsx scripts/release-github.ts --version=10.1.1 --start-with=evm
+ *   tsx scripts/release-github.ts --version=10.1.1 --start-with=qrvm
  *
  * Options:
  *   --version=<version>    Version to release (required)
@@ -28,8 +28,8 @@ import * as readline from 'readline'
 // Active packages from README.md (same as release.ts)
 const ACTIVE_PACKAGES = [
   'block',
-  'evm',
   'mpt',
+  'qrvm',
   'rlp',
   'statemanager',
   'tx',
@@ -60,7 +60,7 @@ function parseArgs(): ParsedArgs {
     console.error('')
     console.error('Examples:')
     console.error('  tsx scripts/release-github.ts --version=10.1.1')
-    console.error('  tsx scripts/release-github.ts --version=10.1.1 --start-with=evm')
+    console.error('  tsx scripts/release-github.ts --version=10.1.1 --start-with=qrvm')
     console.error('')
     console.error('Options:')
     console.error('  --version=<version>    Version to release (required)')

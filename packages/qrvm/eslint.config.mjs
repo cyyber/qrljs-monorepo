@@ -7,7 +7,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 export default [
   ...rootConfig,
   {
-    ignores: ['./qrljs-evm-bundle.es.js'],
+    ignores: ['./qrljs-qrvm-bundle.es.js'],
   },
   {
     languageOptions: {

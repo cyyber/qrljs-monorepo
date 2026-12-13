@@ -1,5 +1,5 @@
 import { qrl as blockQrl } from '@theqrl/block'
-import type { qrl as evmQrl } from '@theqrl/evm'
+import type { qrl as qrvmQrl } from '@theqrl/qrvm'
 import type { qrl as stateQrl } from '@theqrl/statemanager'
 import type { qrl as txQrl } from '@theqrl/tx'
 import { bytesToHex, equalsBytes, type qrl } from '@theqrl/util'
@@ -26,7 +26,7 @@ export interface ChainOptions {
 export interface InsertChainOptions extends ChainOptions {
   /** The blocks to take, each the child of the one before it. */
   blocks: readonly blockQrl.Block[]
-  qrvm?: evmQrl.QRVM
+  qrvm?: qrvmQrl.QRVM
   /** The chain the blocks are of. */
   chainId: bigint
   /**

@@ -1,4 +1,4 @@
-import type { qrl as evmQrl } from '@theqrl/evm'
+import type { qrl as qrvmQrl } from '@theqrl/qrvm'
 import type { qrl } from '@theqrl/util'
 
 export interface TraceConfig {
@@ -51,7 +51,7 @@ export function createRawStructLogCollector(config: TraceConfig = {}) {
   // O(limit + max depth) regardless of how long execution runs.
   const postLimitNextGas = new Map<number, bigint>()
 
-  const listener: evmQrl.TraceListener = {
+  const listener: qrvmQrl.TraceListener = {
     step: (step) => {
       if (stepLimit !== undefined && steps.length >= stepLimit) {
         // Nothing is recorded past the limit; the frame is marked truncated
@@ -182,7 +182,7 @@ export function createFrameCollector(root: TraceFrame) {
   const stack: TraceFrame[] = [root]
   let lastError: Error | undefined
 
-  const listener: evmQrl.TraceListener = {
+  const listener: qrvmQrl.TraceListener = {
     enterFrame: (frame) => {
       try {
         const child: TraceFrame = {

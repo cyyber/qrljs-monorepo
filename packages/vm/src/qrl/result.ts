@@ -1,4 +1,4 @@
-import type { qrl as evmQrl } from '@theqrl/evm'
+import type { qrl as qrvmQrl } from '@theqrl/qrvm'
 import type { qrl } from '@theqrl/util'
 
 export interface RunTxResult {
@@ -14,5 +14,5 @@ export interface RunTxResult {
   effectiveGasPrice: bigint
   executionError?: Error
   status: 0 | 1
-  logs?: evmQrl.ExecutionLog[]
+  logs?: qrvmQrl.ExecutionLog[]
 }

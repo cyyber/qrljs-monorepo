@@ -1,4 +1,4 @@
-import { qrl as evmQrl } from '@theqrl/evm'
+import { qrl as qrvmQrl } from '@theqrl/qrvm'
 import { qrl as stateQrl } from '@theqrl/statemanager'
 import { qrl as txQrl } from '@theqrl/tx'
 import { qrl as utilQrl } from '@theqrl/util'
@@ -14,7 +14,7 @@ describe('QRL low-level VM API', () => {
   it('composes execution, tracing, receipts, roots, and state copies', async () => {
     const stateManager = new stateQrl.StateManager()
     const tracedOpcodes: number[] = []
-    const qrvm = new evmQrl.QRVM({
+    const qrvm = new qrvmQrl.QRVM({
       stateManager,
       traceListener: {
         step: (step) => tracedOpcodes.push(step.opcode),
@@ -73,7 +73,7 @@ describe('QRL low-level VM API', () => {
     const stateManager = new stateQrl.StateManager()
     const target = address(3)
     const storageKey = new Uint8Array(64)
-    const qrvm = new evmQrl.QRVM({ stateManager })
+    const qrvm = new qrvmQrl.QRVM({ stateManager })
 
     // PUSH1 0x2a; PUSH0; SSTORE; STOP
     await stateManager.putCode(target, new Uint8Array([0x60, 0x2a, 0x5f, 0x55, 0x00]))

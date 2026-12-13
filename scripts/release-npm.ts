@@ -39,8 +39,8 @@ const DEFAULT_SCOPE = 'theqrl'
 // Active packages from README.md (version + dependencies updated, published)
 const ACTIVE_PACKAGES = [
   'block',
-  'evm',
   'mpt',
+  'qrvm',
   'rlp',
   'statemanager',
   'tx',
@@ -56,7 +56,7 @@ const PUBLISH_ORDER = [
   'tx',
   'block',
   'statemanager',
-  'evm',
+  'qrvm',
   'vm',
 ]
 

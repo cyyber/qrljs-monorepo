@@ -65,9 +65,9 @@ jobs:
     with:
       dep-cache-key: ${{ needs.build.outputs.dep-cache-key }}
 
-  evm:
+  qrvm:
     needs: build
-    uses: ./.github/workflows/evm-build.yml
+    uses: ./.github/workflows/qrvm-build.yml
     secrets: inherit
     with:
       dep-cache-key: ${{ needs.build.outputs.dep-cache-key }}

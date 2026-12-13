@@ -10,7 +10,7 @@
       "path": "../block/tsconfig.prod.esm.json"
     },
     {
-      "path": "../evm/tsconfig.prod.esm.json"
+      "path": "../qrvm/tsconfig.prod.esm.json"
     },
     {
       "path": "../statemanager/tsconfig.prod.esm.json"

@@ -47,7 +47,7 @@
   "dependencies": {
     "@noble/hashes": "^2.0.1",
     "@theqrl/block": "^10.1.2",
-    "@theqrl/evm": "^10.1.2",
+    "@theqrl/qrvm": "^10.1.2",
     "@theqrl/statemanager": "^10.1.2",
     "@theqrl/tx": "^10.1.2",
     "@theqrl/util": "^10.1.2"

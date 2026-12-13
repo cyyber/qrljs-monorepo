@@ -1,4 +1,4 @@
-import { qrl as evmQrl } from '@theqrl/evm'
+import { qrl as qrvmQrl } from '@theqrl/qrvm'
 import { qrl as stateQrl } from '@theqrl/statemanager'
 import { qrl as txQrl } from '@theqrl/tx'
 import { qrl as utilQrl } from '@theqrl/util'
@@ -192,7 +192,7 @@ describe('runTx', () => {
         gasLimit: 20000n,
         to: undefined,
         value: 2000n,
-        data: new Uint8Array(evmQrl.MAX_INIT_CODE_SIZE + 1),
+        data: new Uint8Array(qrvmQrl.MAX_INIT_CODE_SIZE + 1),
       }
       try {
         await qrl.runTx({
@@ -510,7 +510,7 @@ describe('runTx', () => {
     })
 
     assert.strictEqual(result.status, 0)
-    assert.instanceOf(result.executionError, evmQrl.VMRevert)
+    assert.instanceOf(result.executionError, qrvmQrl.VMRevert)
     assert.strictEqual(await stateManager.getNonce(sender), 1n)
     assert.strictEqual(await stateManager.getBalance(sender), 1000n)
     assert.strictEqual(await stateManager.getBalance(receiver), 0n)
@@ -531,7 +531,7 @@ describe('runTx', () => {
     })
 
     assert.strictEqual(result.status, 0)
-    assert.instanceOf(result.executionError, evmQrl.VMError)
+    assert.instanceOf(result.executionError, qrvmQrl.VMError)
     assert.strictEqual(result.gasUsed, 50000n)
     assert.strictEqual(result.gasRemaining, 0n)
     assert.strictEqual(result.gasRefund, 0n)
@@ -708,7 +708,7 @@ describe('runTx', () => {
         qrvm:
           qrvmContext === undefined
             ? undefined
-            : new evmQrl.QRVM({ stateManager, context: qrvmContext }),
+            : new qrvmQrl.QRVM({ stateManager, context: qrvmContext }),
       })
       assert.strictEqual(result.status, 1)
       return result.returnValue
@@ -725,7 +725,7 @@ describe('runTx', () => {
 
     // What the context leaves out stays as the QRVM that was passed in has it.
     const kept = await run({ chainId: 1n, blockNumber: 1000n }, { prevRandao: 7n })
-    assert.strictEqual(evmQrl.Uint512.fromBytes(kept.slice(0, 64)).toBigInt(), 7n)
+    assert.strictEqual(qrvmQrl.Uint512.fromBytes(kept.slice(0, 64)).toBigInt(), 7n)
     assert.deepEqual(kept.slice(64), new Uint8Array(64))
   })
 

@@ -1,4 +1,4 @@
-import { qrl as evmQrl } from '@theqrl/evm'
+import { qrl as qrvmQrl } from '@theqrl/qrvm'
 import type { qrl as stateQrl } from '@theqrl/statemanager'
 import { qrl as txQrl } from '@theqrl/tx'
 import { qrl } from '@theqrl/util'
@@ -12,7 +12,7 @@ import type { RunTxResult } from './result.ts'
 export interface RunTxOptions {
   tx: txQrl.DynamicFeeTransaction
   stateManager: stateQrl.StateManager
-  qrvm?: evmQrl.QRVM
+  qrvm?: qrvmQrl.QRVM
   /**
    * The sender of the transaction. Given, the signature of the transaction
    * is not looked at. Without it the sender is derived from the signature
@@ -79,7 +79,7 @@ export async function runTx(options: RunTxOptions): Promise<RunTxResult> {
 
   validateInitCodeSize(tx)
 
-  const qrvm = options.qrvm ?? new evmQrl.QRVM({ stateManager })
+  const qrvm = options.qrvm ?? new qrvmQrl.QRVM({ stateManager })
   let createdAddress: qrl.Address | undefined
   if (tx.isContractCreation()) {
     const createNonce = await stateManager.getNonce(sender)
@@ -103,7 +103,7 @@ export async function runTx(options: RunTxOptions): Promise<RunTxResult> {
 
   await stateManager.checkpoint()
   try {
-    let execution: evmQrl.ExecutionResult
+    let execution: qrvmQrl.ExecutionResult
 
     if (tx.isContractCreation() && nonceAtMax) {
       // Nothing was run: the gas of the creation is all left.
@@ -112,7 +112,7 @@ export async function runTx(options: RunTxOptions): Promise<RunTxResult> {
         gasUsed: 0n,
         gasRemaining: executionGasLimit,
         gasRefund: 0n,
-        exceptionError: new evmQrl.VMError('QRL nonce overflow'),
+        exceptionError: new qrvmQrl.VMError('QRL nonce overflow'),
       }
     } else if (tx.isContractCreation() && (await isContract(stateManager, createdAddress!))) {
       execution = failedCreation(
@@ -148,7 +148,7 @@ export async function runTx(options: RunTxOptions): Promise<RunTxResult> {
         } else {
           // A creation that cannot pay for storing its code fails and loses
           // its gas.
-          const depositGas = evmQrl.codeDepositGas(execution.returnValue.length)
+          const depositGas = qrvmQrl.codeDepositGas(execution.returnValue.length)
           if (execution.gasRemaining < depositGas) {
             execution = failedCreation(
               execution.returnValue,
@@ -277,8 +277,8 @@ function normalizeContext(context: RunTxContext = { chainId: 1n }): NormalizedRu
 function txExecutionContext(
   context: NormalizedRunTxContext,
   gasPrice: bigint,
-): Partial<evmQrl.ExecutionContext> {
-  const executionContext: Partial<evmQrl.ExecutionContext> = {
+): Partial<qrvmQrl.ExecutionContext> {
+  const executionContext: Partial<qrvmQrl.ExecutionContext> = {
     coinbase: context.coinbase,
     blockNumber: context.blockNumber,
     timestamp: context.timestamp,
@@ -344,7 +344,7 @@ async function transferValue(
 async function refundRemainingGas(
   stateManager: stateQrl.StateManager,
   sender: qrl.Address,
-  execution: evmQrl.ExecutionResult,
+  execution: qrvmQrl.ExecutionResult,
   intrinsic: bigint,
   gasPrice: bigint,
 ): Promise<void> {
@@ -356,7 +356,7 @@ async function refundRemainingGas(
 async function payCoinbase(
   stateManager: stateQrl.StateManager,
   coinbase: qrl.Address,
-  execution: evmQrl.ExecutionResult,
+  execution: qrvmQrl.ExecutionResult,
   intrinsic: bigint,
   gasTip: bigint,
 ): Promise<void> {
@@ -371,7 +371,7 @@ function txWarmedAccounts(
   createdAddress?: qrl.Address,
 ): qrl.Address[] {
   // What go-qrl puts on the access list before it runs a transaction.
-  const accounts = [sender, context.coinbase, ...evmQrl.precompileAddresses()]
+  const accounts = [sender, context.coinbase, ...qrvmQrl.precompileAddresses()]
   if (tx.to !== undefined) {
     accounts.push(tx.to)
   }
@@ -384,7 +384,7 @@ function txWarmedAccounts(
   return accounts
 }
 
-function txWarmedStorage(tx: txQrl.DynamicFeeTransaction): evmQrl.WarmStorageAccess[] {
+function txWarmedStorage(tx: txQrl.DynamicFeeTransaction): qrvmQrl.WarmStorageAccess[] {
   return tx.accessList.flatMap((tuple) =>
     tuple.storageKeys.map((key) => ({
       address: tuple.address,
@@ -394,7 +394,7 @@ function txWarmedStorage(tx: txQrl.DynamicFeeTransaction): evmQrl.WarmStorageAcc
 }
 
 function validateInitCodeSize(tx: txQrl.DynamicFeeTransaction): void {
-  if (tx.isContractCreation() && tx.data.length > evmQrl.MAX_INIT_CODE_SIZE) {
+  if (tx.isContractCreation() && tx.data.length > qrvmQrl.MAX_INIT_CODE_SIZE) {
     throw runTxError('INIT_CODE_SIZE_EXCEEDED', 'QRL init code size exceeds limit')
   }
 }
@@ -405,7 +405,7 @@ export function intrinsicGas(tx: txQrl.DynamicFeeTransaction): bigint {
     gas += byte === 0 ? 4n : 16n
   }
   if (tx.isContractCreation()) {
-    gas += evmQrl.createInitCodeGas(tx.data.length)
+    gas += qrvmQrl.createInitCodeGas(tx.data.length)
   }
   for (const tuple of tx.accessList) {
     gas += 2400n + BigInt(tuple.storageKeys.length) * 1900n
@@ -414,14 +414,14 @@ export function intrinsicGas(tx: txQrl.DynamicFeeTransaction): bigint {
 }
 
 function isValidDeployedCode(code: Uint8Array): boolean {
-  return code.length <= evmQrl.MAX_CODE_SIZE && code[0] !== 0xef
+  return code.length <= qrvmQrl.MAX_CODE_SIZE && code[0] !== 0xef
 }
 
-function chargedGasUsed(execution: evmQrl.ExecutionResult, intrinsic: bigint): bigint {
+function chargedGasUsed(execution: qrvmQrl.ExecutionResult, intrinsic: bigint): bigint {
   return intrinsic + execution.gasUsed - cappedGasRefund(execution, intrinsic)
 }
 
-function cappedGasRefund(execution: evmQrl.ExecutionResult, intrinsic: bigint): bigint {
+function cappedGasRefund(execution: qrvmQrl.ExecutionResult, intrinsic: bigint): bigint {
   const maxRefund = (intrinsic + execution.gasUsed) / 5n
   return execution.gasRefund < maxRefund ? execution.gasRefund : maxRefund
 }
@@ -441,13 +441,13 @@ function failedCreation(
   returnValue: Uint8Array,
   gasLimit: bigint,
   message: string,
-): evmQrl.ExecutionResult {
+): qrvmQrl.ExecutionResult {
   return {
     returnValue,
     gasUsed: gasLimit,
     gasRemaining: 0n,
     gasRefund: 0n,
-    exceptionError: new evmQrl.VMError(message),
+    exceptionError: new qrvmQrl.VMError(message),
   }
 }
 
@@ -455,7 +455,7 @@ function buildResult(
   tx: txQrl.DynamicFeeTransaction,
   sender: qrl.Address,
   gasPrice: bigint,
-  execution: evmQrl.ExecutionResult,
+  execution: qrvmQrl.ExecutionResult,
   intrinsic: bigint,
   status: 0 | 1,
   createdAddress?: qrl.Address,
@@ -477,7 +477,7 @@ function buildResult(
   }
 }
 
-function copyExecutionLog(log: evmQrl.ExecutionLog): evmQrl.ExecutionLog {
+function copyExecutionLog(log: qrvmQrl.ExecutionLog): qrvmQrl.ExecutionLog {
   return {
     address: qrl.Address.fromBytes(log.address.toBytes()),
     topics: log.topics.map((topic) => new Uint8Array(topic)),

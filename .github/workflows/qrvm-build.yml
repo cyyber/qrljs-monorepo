@@ -1,4 +1,4 @@
-name: EVM
+name: QRVM
 on:
   workflow_call:
     inputs:
@@ -12,18 +12,18 @@ on:
         default: 'none'
 
 env:
-  cwd: ${{github.workspace}}/packages/evm
+  cwd: ${{github.workspace}}/packages/qrvm
 
 defaults:
   run:
-    working-directory: packages/evm
+    working-directory: packages/qrvm
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}-evm
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}-qrvm
   cancel-in-progress: true
 
 jobs:
-  test-evm:
+  test-qrvm:
     runs-on: ubuntu-latest
     steps:
       # We clone the repo and submodules if triggered from work-flow dispatch
@@ -56,4 +56,4 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ${{ env.cwd }}/coverage/lcov.info
-          flags: evm
+          flags: qrvm

@@ -1,16 +1,16 @@
 {
-  "name": "@theqrl/evm",
+  "name": "@theqrl/qrvm",
   "version": "10.1.2",
-  "description": "QRL EVM-like bytecode interpreter and execution primitives",
-  "keywords": ["qrl", "vm", "bytecode", "typescript"],
-  "homepage": "https://github.com/adamtka42/qrljs-monorepo/tree/qrl-adaptation/packages/evm#readme",
+  "description": "QRVM bytecode interpreter and execution primitives",
+  "keywords": ["qrl", "qrvm", "vm", "bytecode", "typescript"],
+  "homepage": "https://github.com/adamtka42/qrljs-monorepo/tree/qrl-adaptation/packages/qrvm#readme",
   "bugs": {
     "url": "https://github.com/adamtka42/qrljs-monorepo/issues"
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/adamtka42/qrljs-monorepo.git",
-    "directory": "packages/evm"
+    "directory": "packages/qrvm"
   },
   "license": "MPL-2.0",
   "author": "QRL JS contributors",

@@ -1,4 +1,4 @@
-import { qrl as evmQrl } from '@theqrl/evm'
+import { qrl as qrvmQrl } from '@theqrl/qrvm'
 import { qrl as stateQrl } from '@theqrl/statemanager'
 import { qrl as txQrl } from '@theqrl/tx'
 import { qrl as utilQrl } from '@theqrl/util'
@@ -13,7 +13,7 @@ function address(byte: number): utilQrl.Address {
 describe('VM', () => {
   it('owns the execution primitives without creating a local chain', () => {
     const stateManager = new stateQrl.StateManager()
-    const qrvm = new evmQrl.QRVM({ stateManager })
+    const qrvm = new qrvmQrl.QRVM({ stateManager })
     const vm = new qrl.VM({ stateManager, qrvm })
 
     assert.strictEqual(vm.stateManager, stateManager)

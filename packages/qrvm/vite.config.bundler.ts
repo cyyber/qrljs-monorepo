@@ -12,8 +12,8 @@ export default defineConfig({
     },
     lib: {
       entry: './src/',
-      name: 'QRLJSEVM',
-      fileName: (format) => `qrljs-evm-bundle.${format}.js`,
+      name: 'QRLJSQRVM',
+      fileName: (format) => `qrljs-qrvm-bundle.${format}.js`,
       // only build for es
       formats: ['es'],
     },

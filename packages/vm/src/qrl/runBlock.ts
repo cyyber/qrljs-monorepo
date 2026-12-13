@@ -1,5 +1,5 @@
 import { qrl as blockQrl } from '@theqrl/block'
-import type { qrl as evmQrl } from '@theqrl/evm'
+import type { qrl as qrvmQrl } from '@theqrl/qrvm'
 import type { qrl as stateQrl } from '@theqrl/statemanager'
 import type { qrl as txQrl } from '@theqrl/tx'
 import { bytesToBigInt, bytesToHex, equalsBytes, type qrl } from '@theqrl/util'
@@ -23,7 +23,7 @@ export interface RunBlockOptions {
   block: blockQrl.Block
   /** The state the block is run on: that of its parent. */
   stateManager: stateQrl.StateManager
-  qrvm?: evmQrl.QRVM
+  qrvm?: qrvmQrl.QRVM
   /** The chain the block is of. */
   chainId: bigint
   /**
