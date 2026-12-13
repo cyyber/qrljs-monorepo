@@ -246,7 +246,7 @@ async function resolveSender(
   if (options.sender !== undefined) {
     return options.sender
   }
-  const signer = options.signer ?? txQrl.createTxSigner(context.chainId)
+  const signer = options.signer ?? txQrl.createZondSigner(context.chainId)
   try {
     return await signer.sender(options.tx)
   } catch (error) {

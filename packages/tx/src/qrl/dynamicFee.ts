@@ -23,7 +23,7 @@ import {
   MLDSA87_SIGNATURE_BYTES,
   SEED_BYTES,
 } from './constants.ts'
-import { TxSigner, signTx } from './signer.ts'
+import { ZondSigner, signTx } from './signer.ts'
 import { signingError } from './signing.ts'
 import { MLDSA87Wallet } from './wallet.ts'
 
@@ -190,7 +190,7 @@ export class DynamicFeeTransaction {
       )
     }
     try {
-      return signTx(this, new TxSigner(this.chainId), wallet, options)
+      return signTx(this, new ZondSigner(this.chainId), wallet, options)
     } finally {
       made?.zeroize()
     }

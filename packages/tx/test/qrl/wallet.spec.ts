@@ -179,7 +179,7 @@ describe('MLDSA87Wallet', () => {
       gasFeeCap: 2n,
       gasLimit: 21000n,
     })
-    const signer = qrl.createTxSigner(1n)
+    const signer = qrl.createZondSigner(1n)
     assert.isTrue(signer.sender(tx.sign(wallet)).equals(wallet.getAddress()))
     assert.isTrue(signer.sender(tx.sign(extended)).equals(wallet.getAddress()))
 

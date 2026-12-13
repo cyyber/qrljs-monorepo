@@ -255,7 +255,7 @@ describe('insertChain', () => {
     await stateManager.applyGenesisState(alloc)
     const vm = new qrl.VM({ stateManager, blockchain, context: { chainId: 1n } })
 
-    const signer = txQrl.createTxSigner(1n)
+    const signer = txQrl.createZondSigner(1n)
     const transfer = (nonce: bigint, value: bigint) =>
       txQrl.signTx(
         new txQrl.DynamicFeeTransaction({

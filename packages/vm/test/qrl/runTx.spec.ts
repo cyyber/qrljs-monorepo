@@ -75,7 +75,7 @@ describe('runTx', () => {
 
   it('derives the sender of a transaction from its signature as go-qrl does', async () => {
     const wallet = txQrl.MLDSA87Wallet.fromSeed(Uint8Array.from({ length: 48 }, (_, i) => i + 1))
-    const signer = txQrl.createTxSigner(1n)
+    const signer = txQrl.createZondSigner(1n)
     const from = wallet.getAddress()
     const funded = async (): Promise<stateQrl.StateManager> => {
       const stateManager = new stateQrl.StateManager()
@@ -122,7 +122,7 @@ describe('runTx', () => {
     assert.strictEqual(poor.code, 'INSUFFICIENT_FUNDS')
 
     // The chain of a transaction is checked before its signature, as in go-qrl.
-    const ofTwo = txQrl.signTx(tx({ chainId: 2n }), txQrl.createTxSigner(2n), wallet)
+    const ofTwo = txQrl.signTx(tx({ chainId: 2n }), txQrl.createZondSigner(2n), wallet)
     const otherChain = await refusal(async () =>
       qrl.runTx({ tx: ofTwo, stateManager: await funded(), context }),
     )

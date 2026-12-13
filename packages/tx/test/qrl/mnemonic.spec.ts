@@ -138,7 +138,7 @@ describe('QRL mnemonic', () => {
       gasLimit: 21000n,
     })
     const signed = tx.sign(qrl.MLDSA87Wallet.fromMnemonic(words))
-    assert.isTrue(qrl.createTxSigner(1n).sender(signed).equals(generated.getAddress()))
+    assert.isTrue(qrl.createZondSigner(1n).sender(signed).equals(generated.getAddress()))
 
     // What go-qrllib refuses: what is no mnemonic, words that are not those
     // of an extended seed, and a descriptor that is not one of ML-DSA-87.

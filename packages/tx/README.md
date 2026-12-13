@@ -31,7 +31,7 @@ the address of the public key it carries. Both are done as go-qrl does them.
 // a descriptor and the seed after it.
 const signed = tx.sign(seed)
 
-const signer = qrl.createTxSigner(1n)
+const signer = qrl.createZondSigner(1n)
 signer.sender(signed) // the address of the wallet of the seed
 ```
 

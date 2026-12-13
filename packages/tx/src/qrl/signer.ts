@@ -18,10 +18,10 @@ import type { Input } from '@theqrl/rlp'
 import type { DynamicFeeTransaction } from './dynamicFee.ts'
 
 /**
- * The signer of go-qrl, for the transactions of one chain: it gives the hash
+ * The ZondSigner of go-qrl, for the transactions of one chain: it gives the hash
  * a transaction is signed by, and the sender of a transaction that is signed.
  */
-export class TxSigner implements Signer {
+export class ZondSigner implements Signer {
   public readonly chainId: bigint
 
   public constructor(chainId: bigint) {
@@ -111,8 +111,8 @@ export class TxSigner implements Signer {
   }
 }
 
-export function createTxSigner(chainId: bigint): TxSigner {
-  return new TxSigner(chainId)
+export function createZondSigner(chainId: bigint): ZondSigner {
+  return new ZondSigner(chainId)
 }
 
 /**
