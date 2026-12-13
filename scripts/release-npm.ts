@@ -269,6 +269,29 @@ function buildPackages(packages: PackageInfo[]): void {
   console.log('\n✅ All packages built\n')
 }
 
+/**
+ * Stops the release when the lists above leave a package out, before anything
+ * is changed: a package that is not listed would keep its old version and
+ * would not be published.
+ */
+function checkPackageLists(packagesPath: string): void {
+  const listed: string[] = [...ACTIVE_PACKAGES, ...DEPS_ONLY_PACKAGES]
+  const unlisted = readdirSync(packagesPath).filter(
+    (name) => existsSync(join(packagesPath, name, 'package.json')) && !listed.includes(name)
+  )
+  const unordered = ACTIVE_PACKAGES.filter((name) => !PUBLISH_ORDER.includes(name))
+  if (unlisted.length === 0 && unordered.length === 0) return
+
+  if (unlisted.length > 0) {
+    console.error(`\n❌ In packages/ but not in ACTIVE_PACKAGES: ${unlisted.join(', ')}`)
+  }
+  if (unordered.length > 0) {
+    console.error(`\n❌ In ACTIVE_PACKAGES but not in PUBLISH_ORDER: ${unordered.join(', ')}`)
+  }
+  console.error('   Add them to the lists in scripts/release-npm.ts and scripts/release-github.ts.\n')
+  process.exit(1)
+}
+
 function packagesInPublishOrder(packages: PackageInfo[]): PackageInfo[] {
   const byName = new Map(packages.map((pkg) => [pkg.name, pkg]))
   return PUBLISH_ORDER.map((name) => {
@@ -336,6 +359,8 @@ async function main(): Promise<void> {
 
   const rootPath = process.cwd()
   const packagesPath = join(rootPath, 'packages')
+
+  checkPackageLists(packagesPath)
 
   // Read all package.json files for active packages
   const packages: PackageInfo[] = []
