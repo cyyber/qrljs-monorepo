@@ -70,6 +70,103 @@ describe('QRLTransaction', () => {
     assert.strictEqual(tx.getMessageToSign().length, 64)
   })
 
+  it('makes and decodes a transaction with the signature and the public key go-qrl gives it', () => {
+    // From go-qrl: the hash of types.NewTx(...) of these fields, and of the
+    // transaction it decodes of them, for a signature and a public key of
+    // several lengths.
+    const fields = (signature?: Uint8Array, publicKey?: Uint8Array): qrl.QRLDynamicFeeTxData => ({
+      chainId: 1337n,
+      nonce: 2n,
+      gasTipCap: 3n,
+      gasFeeCap: 7n,
+      gasLimit: 21000n,
+      to: qrlUtil.QRLAddress.fromBytes(new Uint8Array(64).fill(0xaa)),
+      value: 11n,
+      data: new Uint8Array([1, 2, 3]),
+      accessList: [
+        {
+          address: qrlUtil.QRLAddress.fromBytes(new Uint8Array(64).fill(0xbb)),
+          storageKeys: [Uint8Array.from({ length: 64 }, (_, index) => (index === 63 ? 0x7b : 0))],
+        },
+      ],
+      descriptor: new Uint8Array([1, 0, 0]),
+      extraParams: new Uint8Array([4]),
+      signature,
+      publicKey,
+    })
+    const counting = (length: number): Uint8Array =>
+      Uint8Array.from({ length }, (_, index) => (index % 251) + 1)
+    const ofTheLengths = `0x${'f7196bee97a05f2b98e1082351d0181ce956d668a79928ad9748e61d465f99d5'}${'f9c21f8338328fb09c59bf4697adb54943344b868a8d31e45fa6aa236c5511a9'}`
+
+    const cases: [
+      signature: Uint8Array | undefined,
+      publicKey: Uint8Array | undefined,
+      made: string,
+      decodedSize: number,
+      decoded: string,
+    ][] = [
+      [
+        undefined,
+        undefined,
+        `0x${'249b449e4b461b15c4c2ef6a2f72f127677bca04dadba7f2cc218dedd6508cd2'}${'e28ffa52897e2bbfd02eda417748f220ff9b980a2e9155abe02acfc7d5e67036'}`,
+        228,
+        `0x${'cb8057b44c6dfe6d904673314f7ec0e4adc2f9905d83af98aabec1f73a1e86c6'}${'0d44cab92a02210791f6e96753f8bc8da1e8e3c11128bc698d8ba62715a2c9fc'}`,
+      ],
+      [
+        new Uint8Array([5]),
+        new Uint8Array([6]),
+        `0x${'de67d6b627eb3a4a88586eddda3d78dde0c5cf7184ddd2e1eb4790ccbf2740c7'}${'54c4b068e4faf8880d97185e3cbceea38b0f40f7a9b2f886aca4996f80863436'}`,
+        228,
+        `0x${'09abf9496be06bfbdc5fe3ea31a24eaa88518eb1ad2354ac24529bd95c5abb68'}${'d1f17dc68428d8a08f68678e6d4d715dc3c8e533a5ad7d15a89d0a84500ce470'}`,
+      ],
+      [
+        counting(5000),
+        counting(3000),
+        ofTheLengths,
+        8233,
+        `0x${'456e52772669de73c85bb99973b21e69d850e2c93eda07f9888705ee46bed0f2'}${'3fa9f1cdfe04529b8010e7441f6dfb88afcf3f03d24b2fd0fcf4b6fbc19657ad'}`,
+      ],
+      [counting(4627), counting(2592), ofTheLengths, 7452, ofTheLengths],
+    ]
+    for (const [signature, publicKey, made, decodedSize, decoded] of cases) {
+      // A transaction that is made has both of the lengths of ML-DSA-87:
+      // what it is given is filled with zeros, or cut.
+      const tx = new qrl.QRLDynamicFeeTransaction(fields(signature, publicKey))
+      assert.strictEqual(tx.signature.length, qrl.QRL_MLDSA87_SIGNATURE_BYTES)
+      assert.strictEqual(tx.publicKey.length, qrl.QRL_MLDSA87_PUBLIC_KEY_BYTES)
+      assert.strictEqual(tx.serialize().length, 7452)
+      assert.strictEqual(bytesToHex(tx.hash()), made)
+
+      // One that is decoded keeps what it came with.
+      const kept = new qrl.QRLDynamicFeeTransaction(fields(signature, publicKey), { decoded: true })
+      assert.strictEqual(kept.signature.length, signature?.length ?? 0)
+      assert.strictEqual(kept.publicKey.length, publicKey?.length ?? 0)
+      const wire = kept.serialize()
+      assert.strictEqual(wire.length, decodedSize)
+      const read = qrl.QRLDynamicFeeTransaction.fromSerialized(wire)
+      assert.deepEqual(read.signature, kept.signature)
+      assert.deepEqual(read.publicKey, kept.publicKey)
+      assert.strictEqual(bytesToHex(read.hash()), decoded)
+      assert.deepEqual(read.serialize(), wire)
+      assert.strictEqual(bytesToHex(qrl.QRLTransaction.fromSerialized(wire).hash()), decoded)
+    }
+
+    // With nothing but what a transaction needs.
+    const bare = new qrl.QRLDynamicFeeTransaction({
+      chainId: 1n,
+      nonce: 0n,
+      gasTipCap: 0n,
+      gasFeeCap: 1n,
+      gasLimit: 21000n,
+    })
+    assert.strictEqual(bare.serialize().length, 7245)
+    assert.strictEqual(
+      bytesToHex(bare.hash()),
+      `0x${'7a31d9f68847e87e39f74fdabc801063beda4a7af7c1ee61947c21d564efb57a'}${'8441583174cec07f0072111b92b15b2fb59d27db85880a4449462eb5adc60c9d'}`,
+    )
+    assert.strictEqual(bytesToHex(qrl.QRLTransaction.fromDynamicFee(fields()).hash()), cases[0][2])
+  })
+
   it('matches go-qrl transaction hashes and signing hashes', () => {
     // From go-qrl: types.NewTx(...).Hash() and types.NewZondSigner(chainId).Hash(...),
     // with a signature and a public key of ML-DSA-87 length.

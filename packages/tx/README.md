@@ -16,6 +16,11 @@ const tx = new qrl.QRLDynamicFeeTransaction({
 })
 ```
 
+As in go-qrl, a transaction that is made has a signature and a public key of the
+lengths of ML-DSA-87, of zeros until it is signed, and so the hash go-qrl has
+for it. One that is decoded with `fromSerialized` keeps the signature and the
+public key it came with.
+
 ## Signing
 
 A transaction is signed with the ML-DSA-87 keys of a wallet, and its sender is

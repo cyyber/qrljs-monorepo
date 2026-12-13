@@ -96,8 +96,8 @@ describe('QRLTxSigner', () => {
     assert.deepEqual(signed.publicKey, wallet.publicKey)
     assert.strictEqual(signed.signature.length, qrl.QRL_MLDSA87_SIGNATURE_BYTES)
     assert.strictEqual(signed.extraParams.length, 0)
-    // The transaction that was signed is as it was.
-    assert.strictEqual(tx.signature.length, 0)
+    // The transaction that was signed is as it was: with a signature of zeros.
+    assert.deepEqual(tx.signature, new Uint8Array(qrl.QRL_MLDSA87_SIGNATURE_BYTES))
 
     // A transaction that names no chain is signed for the chain of the signer.
     const unnamed = new qrl.QRLDynamicFeeTransaction(unsignedData(0n))
@@ -169,11 +169,13 @@ describe('QRLTxSigner', () => {
       signature: signed.signature,
       publicKey: signed.publicKey,
     })
+    // The transactions are as they come off the wire, where a signature and
+    // a public key can be of any length.
     const refusal = (
       changes: Partial<qrl.QRLDynamicFeeTxData>,
       by: qrl.QRLTxSigner = signer,
     ): string => {
-      const tx = new qrl.QRLDynamicFeeTransaction({ ...fields(), ...changes })
+      const tx = new qrl.QRLDynamicFeeTransaction({ ...fields(), ...changes }, { decoded: true })
       assert.isFalse(by.verify(tx))
       return code(() => by.sender(tx))
     }

@@ -18,6 +18,16 @@ export interface QRLDynamicFeeTxData {
   publicKey?: Uint8Array
 }
 
+export interface QRLDynamicFeeTxOptions {
+  /**
+   * The fields are those of a transaction that was decoded: the signature
+   * and the public key are kept at the lengths they have, as go-qrl keeps
+   * them. Otherwise both are cut, or filled with zeros, to the lengths of
+   * ML-DSA-87, as go-qrl does for a transaction it makes.
+   */
+  decoded?: boolean
+}
+
 export interface NormalizedQRLDynamicFeeTxData {
   chainId: bigint
   nonce: bigint

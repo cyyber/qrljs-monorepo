@@ -150,8 +150,10 @@ describe('QRLDynamicFeeTransaction', () => {
     assert.deepEqual(tx.accessList, [])
     assert.deepEqual(tx.descriptor, new Uint8Array(qrl.QRL_DESCRIPTOR_BYTES))
     assert.deepEqual(tx.extraParams, new Uint8Array(0))
-    assert.deepEqual(tx.signature, new Uint8Array(0))
-    assert.deepEqual(tx.publicKey, new Uint8Array(0))
+    // As in go-qrl, a transaction that is not signed has a signature and a
+    // public key of zeros, of the lengths of ML-DSA-87.
+    assert.deepEqual(tx.signature, new Uint8Array(qrl.QRL_MLDSA87_SIGNATURE_BYTES))
+    assert.deepEqual(tx.publicKey, new Uint8Array(qrl.QRL_MLDSA87_PUBLIC_KEY_BYTES))
   })
 
   it('defensively copies mutable inputs', () => {
@@ -186,8 +188,8 @@ describe('QRLDynamicFeeTransaction', () => {
     assert.strictEqual(bytesToHex(tx.data), '0x010203')
     assert.strictEqual(bytesToHex(tx.descriptor), '0x010000')
     assert.strictEqual(bytesToHex(tx.extraParams), '0x04')
-    assert.strictEqual(bytesToHex(tx.signature), '0x05')
-    assert.strictEqual(bytesToHex(tx.publicKey), '0x06')
+    assert.strictEqual(tx.signature[0], 5)
+    assert.strictEqual(tx.publicKey[0], 6)
     assert.strictEqual(bytesToHex(tx.accessList[0].storageKeys[0]), `0x${'07'.repeat(64)}`)
   })
 
@@ -232,8 +234,8 @@ describe('QRLDynamicFeeTransaction', () => {
       ],
       descriptor: '0x010203',
       extraParams: '0x0405',
-      signature: '0x06',
-      publicKey: '0x07',
+      signature: `0x06${'00'.repeat(4626)}`,
+      publicKey: `0x07${'00'.repeat(2591)}`,
       hash: bytesToHex(tx.hash()),
     })
   })

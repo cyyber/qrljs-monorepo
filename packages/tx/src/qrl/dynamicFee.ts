@@ -15,10 +15,19 @@ import {
   accessListToBytes,
   copyQRLAccessList,
 } from './access.ts'
-import { QRL_DESCRIPTOR_BYTES, QRL_DYNAMIC_FEE_TX_TYPE } from './constants.ts'
+import {
+  QRL_DESCRIPTOR_BYTES,
+  QRL_DYNAMIC_FEE_TX_TYPE,
+  QRL_MLDSA87_PUBLIC_KEY_BYTES,
+  QRL_MLDSA87_SIGNATURE_BYTES,
+} from './constants.ts'
 
 import type { Input } from '@theqrl/rlp'
-import type { NormalizedQRLDynamicFeeTxData, QRLDynamicFeeTxData } from './types.ts'
+import type {
+  NormalizedQRLDynamicFeeTxData,
+  QRLDynamicFeeTxData,
+  QRLDynamicFeeTxOptions,
+} from './types.ts'
 
 const MAX_UINT64 = (1n << 64n) - 1n
 
@@ -69,8 +78,13 @@ export class QRLDynamicFeeTransaction {
   public readonly signature: Uint8Array
   public readonly publicKey: Uint8Array
 
-  public constructor(data: QRLDynamicFeeTxData) {
-    const normalized = normalizeTxData(data)
+  /**
+   * Makes a transaction of its fields as go-qrl does: the signature and the
+   * public key are of the lengths of ML-DSA-87, and of zeros where there is
+   * none, so a transaction that is not signed has the hash go-qrl has for it.
+   */
+  public constructor(data: QRLDynamicFeeTxData, options: QRLDynamicFeeTxOptions = {}) {
+    const normalized = normalizeTxData(data, options.decoded === true)
 
     this.chainId = normalized.chainId
     this.nonce = normalized.nonce
@@ -219,25 +233,33 @@ export class QRLDynamicFeeTransaction {
     }
 
     const toBytes = asBytes(to)
-    return new QRLDynamicFeeTransaction({
-      chainId: asInteger('chainId', chainId),
-      nonce: asInteger('nonce', nonce),
-      gasTipCap: asInteger('gasTipCap', gasTipCap),
-      gasFeeCap: asInteger('gasFeeCap', gasFeeCap),
-      gasLimit: asInteger('gasLimit', gasLimit),
-      to: toBytes.length === 0 ? undefined : qrl.QRLAddress.fromBytes(toBytes),
-      value: asInteger('value', value),
-      data: asBytes(data),
-      accessList: accessListFromBytes(accessList),
-      descriptor: asBytes(descriptor),
-      extraParams: asBytes(extraParams),
-      signature: asBytes(signature),
-      publicKey: asBytes(publicKey),
-    })
+    // A transaction that is decoded keeps the signature and the public key it
+    // came with, of whatever length: go-qrl refuses it later, for its sender.
+    return new QRLDynamicFeeTransaction(
+      {
+        chainId: asInteger('chainId', chainId),
+        nonce: asInteger('nonce', nonce),
+        gasTipCap: asInteger('gasTipCap', gasTipCap),
+        gasFeeCap: asInteger('gasFeeCap', gasFeeCap),
+        gasLimit: asInteger('gasLimit', gasLimit),
+        to: toBytes.length === 0 ? undefined : qrl.QRLAddress.fromBytes(toBytes),
+        value: asInteger('value', value),
+        data: asBytes(data),
+        accessList: accessListFromBytes(accessList),
+        descriptor: asBytes(descriptor),
+        extraParams: asBytes(extraParams),
+        signature: asBytes(signature),
+        publicKey: asBytes(publicKey),
+      },
+      { decoded: true },
+    )
   }
 }
 
-function normalizeTxData(data: QRLDynamicFeeTxData): NormalizedQRLDynamicFeeTxData {
+function normalizeTxData(
+  data: QRLDynamicFeeTxData,
+  decoded: boolean,
+): NormalizedQRLDynamicFeeTxData {
   const chainId = validateNonNegativeBigint('chainId', data.chainId)
   const nonce = validateUint64('nonce', data.nonce)
   const gasTipCap = validateNonNegativeBigint('gasTipCap', data.gasTipCap)
@@ -262,9 +284,21 @@ function normalizeTxData(data: QRLDynamicFeeTxData): NormalizedQRLDynamicFeeTxDa
     accessList: copyQRLAccessList(data.accessList ?? []),
     descriptor,
     extraParams: copyBytes(data.extraParams ?? new Uint8Array(0)),
-    signature: copyBytes(data.signature ?? new Uint8Array(0)),
-    publicKey: copyBytes(data.publicKey ?? new Uint8Array(0)),
+    signature: authBytes(data.signature, QRL_MLDSA87_SIGNATURE_BYTES, decoded),
+    publicKey: authBytes(data.publicKey, QRL_MLDSA87_PUBLIC_KEY_BYTES, decoded),
   }
+}
+
+// go-qrl makes a transaction with a signature and a public key of the lengths
+// of ML-DSA-87: what it is given is cut to them, or filled with zeros.
+function authBytes(bytes: Uint8Array | undefined, length: number, decoded: boolean): Uint8Array {
+  const given = copyBytes(bytes ?? new Uint8Array(0))
+  if (decoded || given.length === length) {
+    return given
+  }
+  const sized = new Uint8Array(length)
+  sized.set(given.subarray(0, length))
+  return sized
 }
 
 function normalizeTo(to?: qrl.QRLAddress | Uint8Array | string): qrl.QRLAddress | undefined {
