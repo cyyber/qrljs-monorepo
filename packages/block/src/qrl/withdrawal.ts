@@ -10,8 +10,8 @@ import type { JSONHex } from './utils.ts'
 const MAX_UINT64 = (1n << 64n) - 1n
 const ADDRESS_BYTES = 64
 
-/** What a unit of the amount of a withdrawal is worth: go-qrl counts it in Shor. */
-export const WITHDRAWAL_AMOUNT_UNIT = 1_000_000_000n
+/** A Shor in Planck, as params.Shor of go-qrl: the amount of a withdrawal is counted in Shor. */
+export const SHOR = 1_000_000_000n
 
 export interface WithdrawalData {
   /** The number of the withdrawal, counted by the consensus layer. */
@@ -60,7 +60,7 @@ export class Withdrawal {
 
   /** What the withdrawal adds to the balance of its account. */
   public value(): bigint {
-    return this.amount * WITHDRAWAL_AMOUNT_UNIT
+    return this.amount * SHOR
   }
 
   public raw(): Input[] {
