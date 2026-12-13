@@ -80,8 +80,8 @@ function callPrecompileCode(
 
 describe('QRL precompiles', () => {
   it('routes SHA256 through address 0x02', async () => {
-    const evm = new qrl.EVM()
-    const result = await evm.runCode({
+    const qrvm = new qrl.QRVM()
+    const result = await qrvm.runCode({
       code: callPrecompileCode(precompileAddress(2), new TextEncoder().encode('abc'), 32),
     })
 
@@ -93,9 +93,9 @@ describe('QRL precompiles', () => {
   })
 
   it('routes identity/dataCopy through address 0x04', async () => {
-    const evm = new qrl.EVM()
+    const qrvm = new qrl.QRVM()
     const input = fromHex('00112233445566778899aabbccddeeff')
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       code: callPrecompileCode(precompileAddress(4), input, input.length),
     })
 

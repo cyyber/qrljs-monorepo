@@ -12,7 +12,7 @@ import type { RunTxResult } from './result.ts'
 export interface RunTxOptions {
   tx: txQrl.DynamicFeeTransaction
   stateManager: stateQrl.StateManager
-  evm?: evmQrl.EVM
+  qrvm?: evmQrl.QRVM
   /**
    * The sender of the transaction. Given, the signature of the transaction
    * is not looked at. Without it the sender is derived from the signature
@@ -79,7 +79,7 @@ export async function runTx(options: RunTxOptions): Promise<RunTxResult> {
 
   validateInitCodeSize(tx)
 
-  const evm = options.evm ?? new evmQrl.EVM({ stateManager })
+  const qrvm = options.qrvm ?? new evmQrl.QRVM({ stateManager })
   let createdAddress: qrl.Address | undefined
   if (tx.isContractCreation()) {
     const createNonce = await stateManager.getNonce(sender)
@@ -124,7 +124,7 @@ export async function runTx(options: RunTxOptions): Promise<RunTxResult> {
       // A contract starts at nonce 1, the first nonce of what it creates.
       await stateManager.setNonce(createdAddress!, 1n)
       await transferValue(stateManager, sender, createdAddress!, tx.value)
-      execution = await evm.runCode({
+      execution = await qrvm.runCode({
         to: createdAddress!,
         caller: sender,
         origin: sender,
@@ -137,7 +137,7 @@ export async function runTx(options: RunTxOptions): Promise<RunTxResult> {
       })
       if (execution.exceptionError === undefined) {
         if (
-          evm.allowUnlimitedContractSize !== true &&
+          qrvm.allowUnlimitedContractSize !== true &&
           !isValidDeployedCode(execution.returnValue)
         ) {
           execution = failedCreation(
@@ -167,7 +167,7 @@ export async function runTx(options: RunTxOptions): Promise<RunTxResult> {
       }
     } else {
       await transferValue(stateManager, sender, tx.to!, tx.value)
-      execution = await evm.runCall({
+      execution = await qrvm.runCall({
         to: tx.to!,
         caller: sender,
         origin: sender,
@@ -273,7 +273,7 @@ function normalizeContext(context: RunTxContext = { chainId: 1n }): NormalizedRu
 }
 
 // The block the transaction executes in, as its code sees it. What the context
-// leaves out stays as the EVM has it.
+// leaves out stays as the QRVM has it.
 function txExecutionContext(
   context: NormalizedRunTxContext,
   gasPrice: bigint,

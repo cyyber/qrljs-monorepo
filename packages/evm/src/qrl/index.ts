@@ -1,6 +1,6 @@
 export * from './accessList.ts'
 export * from './errors.ts'
-export * from './evm.ts'
+export * from './qrvm.ts'
 export * from './gas.ts'
 export * from './interpreter.ts'
 export * from './memory.ts'

@@ -46,9 +46,9 @@ function nestedCreateCode(initCode: number[]): number[] {
 
 describe('QRL allowUnlimitedContractSize', () => {
   it('fails a nested CREATE of oversized code by default', async () => {
-    const evm = new qrl.EVM({ stateManager: new stateQrl.StateManager() })
+    const qrvm = new qrl.QRVM({ stateManager: new stateQrl.StateManager() })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: address(1),
       code: new Uint8Array(nestedCreateCode(oversizedInitCode(OVERSIZED))),
       gasLimit: 100_000_000n,
@@ -61,12 +61,12 @@ describe('QRL allowUnlimitedContractSize', () => {
 
   it('deploys oversized code through a nested CREATE when enabled', async () => {
     const stateManager = new stateQrl.StateManager()
-    const evm = new qrl.EVM({
+    const qrvm = new qrl.QRVM({
       stateManager,
       allowUnlimitedContractSize: true,
     })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: address(1),
       code: new Uint8Array(nestedCreateCode(oversizedInitCode(OVERSIZED))),
       gasLimit: 100_000_000n,

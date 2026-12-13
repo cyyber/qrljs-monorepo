@@ -13,11 +13,11 @@ function address(byte: number): utilQrl.Address {
 describe('VM', () => {
   it('owns the execution primitives without creating a local chain', () => {
     const stateManager = new stateQrl.StateManager()
-    const evm = new evmQrl.EVM({ stateManager })
-    const vm = new qrl.VM({ stateManager, evm })
+    const qrvm = new evmQrl.QRVM({ stateManager })
+    const vm = new qrl.VM({ stateManager, qrvm })
 
     assert.strictEqual(vm.stateManager, stateManager)
-    assert.strictEqual(vm.evm, evm)
+    assert.strictEqual(vm.qrvm, qrvm)
     assert.isFalse('localChain' in vm)
   })
 

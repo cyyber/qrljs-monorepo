@@ -37,7 +37,7 @@ function delegateCallCode(target: utilQrl.Address): number[] {
   return [0x60, 0x40, 0x5f, 0x5f, 0x5f, ...pushAddress(target), 0x61, 0x80, 0x00, 0xf4]
 }
 
-describe('EVM call opcodes', () => {
+describe('QRVM call opcodes', () => {
   it('executes CALL and exposes child return data', async () => {
     const stateManager = new stateQrl.StateManager()
     const caller = address(1)
@@ -46,9 +46,9 @@ describe('EVM call opcodes', () => {
       target,
       new Uint8Array([0x60, 0x2a, 0x5f, 0x52, 0x60, 0x40, 0x5f, 0xf3]),
     )
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: caller,
       code: new Uint8Array([...callCode(target), 0x3d, 0x60, 0x40, 0x52, 0x60, 0x80, 0x5f, 0xf3]),
     })
@@ -65,9 +65,9 @@ describe('EVM call opcodes', () => {
     const target = address(4)
     await stateManager.setBalance(caller, 10n)
     await stateManager.putCode(target, new Uint8Array([0x00]))
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const success = await evm.runCode({
+    const success = await qrvm.runCode({
       to: caller,
       code: new Uint8Array([...callCode(target, 3), 0x00]),
     })
@@ -76,7 +76,7 @@ describe('EVM call opcodes', () => {
     assert.strictEqual(await stateManager.getBalance(caller), 7n)
     assert.strictEqual(await stateManager.getBalance(target), 3n)
 
-    const failed = await evm.runCode({
+    const failed = await qrvm.runCode({
       to: caller,
       code: new Uint8Array([...callCode(target, 9), 0x00]),
     })
@@ -91,9 +91,9 @@ describe('EVM call opcodes', () => {
     const caller = address(5)
     const target = address(6)
     await stateManager.putCode(target, new Uint8Array([0x60, 0x2a, 0x5f, 0x55, 0x00]))
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: caller,
       code: new Uint8Array([...staticCallCode(target), 0x00]),
     })
@@ -119,8 +119,8 @@ describe('EVM call opcodes', () => {
       await stateManager.putAccount(empty, new stateQrl.Account())
       await stateManager.putCode(other, new Uint8Array(otherCode))
       await stateManager.setBalance(address(1), 10n)
-      const evm = new qrl.EVM({ stateManager })
-      await evm.runCode({ to: address(1), code: new Uint8Array(code), gasLimit: 100000n })
+      const qrvm = new qrl.QRVM({ stateManager })
+      await qrvm.runCode({ to: address(1), code: new Uint8Array(code), gasLimit: 100000n })
       // What go-qrl does when the transaction ends.
       await stateManager.cleanupTouchedAccounts()
       return stateManager.accountExists(empty)
@@ -165,7 +165,7 @@ describe('EVM call opcodes', () => {
     await stateManager.putAccount(empty, new stateQrl.Account())
     await stateManager.putStorage(empty, slot, value)
     await stateManager.setBalance(address(1), 10n)
-    await new qrl.EVM({ stateManager }).runCode({
+    await new qrl.QRVM({ stateManager }).runCode({
       to: address(1),
       code: new Uint8Array([...callCode(empty), ...callCode(empty, 1), stop]),
       gasLimit: 100000n,
@@ -183,9 +183,9 @@ describe('EVM call opcodes', () => {
       target,
       new Uint8Array([0x60, 0x2a, 0x5f, 0x55, 0x30, 0x5f, 0x52, 0x60, 0x40, 0x5f, 0xf3]),
     )
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: caller,
       code: new Uint8Array([...delegateCallCode(target), 0x60, 0x40, 0x5f, 0xf3]),
     })
@@ -207,9 +207,9 @@ describe('EVM call opcodes', () => {
       target,
       new Uint8Array([0x60, 0x2a, 0x5f, 0x52, 0x60, 0x40, 0x5f, 0xf3]),
     )
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: caller,
       gasLimit: 100000n,
       code: new Uint8Array([...callCode(target), 0x00]),
@@ -225,9 +225,9 @@ describe('EVM call opcodes', () => {
     const caller = address(11)
     const target = address(12)
     await stateManager.putCode(target, new Uint8Array([0x00]))
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: caller,
       gasLimit: 100000n,
       code: new Uint8Array([...callCode(target), 0x50, ...callCode(target), 0x00]),
@@ -242,7 +242,7 @@ describe('EVM call opcodes', () => {
     // A CALL to an empty account with a 64-byte output region that nothing
     // is written to, then MSIZE is returned: go-qrl reports 64 bytes and
     // 2640 gas.
-    const result = await new qrl.EVM().runCode({
+    const result = await new qrl.QRVM().runCode({
       gasLimit: 10_000_000n,
       code: hexToBytes('0x6040600060006000600061123461fffff1505960005260406000f3'),
     })
@@ -257,9 +257,9 @@ describe('EVM call opcodes', () => {
     const caller = address(13)
     const target = address(14)
     await stateManager.setBalance(caller, 10n)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: caller,
       gasLimit: 100000n,
       code: new Uint8Array([...callCode(target, 3), 0x00]),
@@ -288,7 +288,7 @@ describe('EVM call opcodes', () => {
       await stateManager.setBalance(caller, 1000n)
       await stateManager.putCode(callee, new Uint8Array(calleeCode))
 
-      const result = await new qrl.EVM({ stateManager }).runCode({
+      const result = await new qrl.QRVM({ stateManager }).runCode({
         to: caller,
         gasLimit: 10_000_000n,
         code,
@@ -314,7 +314,7 @@ describe('EVM call opcodes', () => {
       const caller = address(18)
       await stateManager.setBalance(caller, balance)
 
-      const result = await new qrl.EVM({ stateManager }).runCode({
+      const result = await new qrl.QRVM({ stateManager }).runCode({
         to: caller,
         gasLimit: 10_000_000n,
         code,
@@ -340,7 +340,7 @@ describe('EVM call opcodes', () => {
       const contract = address(19)
       await stateManager.putCode(contract, hexToBytes(`0x${descent}${attempt}${after}`))
 
-      const result = await new qrl.EVM({ stateManager }).runCall({
+      const result = await new qrl.QRVM({ stateManager }).runCall({
         to: contract,
         gasLimit: 10_000_000_000_000n,
         // The destination of a transaction is warm.
@@ -359,9 +359,9 @@ describe('EVM call opcodes', () => {
     const caller = address(15)
     const target = address(16)
     await stateManager.putCode(target, new Uint8Array([0x5a, 0x00]))
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: caller,
       gasLimit: 10000n,
       code: new Uint8Array([...callCode(target), 0x00]),

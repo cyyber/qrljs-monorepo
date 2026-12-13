@@ -23,7 +23,7 @@ export interface RunBlockOptions {
   block: blockQrl.Block
   /** The state the block is run on: that of its parent. */
   stateManager: stateQrl.StateManager
-  evm?: evmQrl.EVM
+  qrvm?: evmQrl.QRVM
   /** The chain the block is of. */
   chainId: bigint
   /**
@@ -141,7 +141,7 @@ export async function runBlock(options: RunBlockOptions): Promise<RunBlockResult
         result = await runTx({
           tx,
           stateManager,
-          evm: options.evm,
+          qrvm: options.qrvm,
           sender: options.senders?.[index],
           signer: options.signer,
           context,

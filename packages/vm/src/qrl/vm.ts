@@ -15,7 +15,7 @@ import { type RunTxOptions, runTx } from './runTx.ts'
 
 export interface VMOptions {
   stateManager?: stateQrl.StateManager
-  evm?: evmQrl.EVM
+  qrvm?: evmQrl.QRVM
   context?: RunTxContext
   /** The blockchain the blocks the VM runs are taken into. */
   blockchain?: RunBlockBlockchain
@@ -23,22 +23,22 @@ export interface VMOptions {
 
 export class VM {
   public readonly stateManager: stateQrl.StateManager
-  public readonly evm: evmQrl.EVM
+  public readonly qrvm: evmQrl.QRVM
   public readonly blockchain?: RunBlockBlockchain
   private readonly context?: RunTxContext
 
   public constructor(options: VMOptions = {}) {
     this.stateManager = options.stateManager ?? new stateQrl.StateManager()
-    this.evm = options.evm ?? new evmQrl.EVM({ stateManager: this.stateManager })
+    this.qrvm = options.qrvm ?? new evmQrl.QRVM({ stateManager: this.stateManager })
     this.context = options.context
     this.blockchain = options.blockchain
   }
 
-  public runTx(options: Omit<RunTxOptions, 'stateManager' | 'evm'>): ReturnType<typeof runTx> {
+  public runTx(options: Omit<RunTxOptions, 'stateManager' | 'qrvm'>): ReturnType<typeof runTx> {
     return runTx({
       ...options,
       stateManager: this.stateManager,
-      evm: this.evm,
+      qrvm: this.qrvm,
       context: options.context ?? this.context,
     })
   }
@@ -49,14 +49,14 @@ export class VM {
    * none is given.
    */
   public runBlock(
-    options: Omit<RunBlockOptions, 'stateManager' | 'evm' | 'chainId'> & { chainId?: bigint },
+    options: Omit<RunBlockOptions, 'stateManager' | 'qrvm' | 'chainId'> & { chainId?: bigint },
   ): ReturnType<typeof runBlock> {
     return runBlock({
       ...options,
       blockchain: options.blockchain ?? this.blockchain,
       chainId: options.chainId ?? this.context?.chainId ?? 1n,
       stateManager: this.stateManager,
-      evm: this.evm,
+      qrvm: this.qrvm,
     })
   }
   /**
@@ -76,7 +76,7 @@ export class VM {
       blockchain: this.chain(),
       chainId: options.chainId ?? this.context?.chainId ?? 1n,
       stateManager: this.stateManager,
-      evm: this.evm,
+      qrvm: this.qrvm,
     })
   }
 

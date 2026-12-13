@@ -8,7 +8,7 @@ function address(byte: number): utilQrl.Address {
   return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
-describe('EVM public API', () => {
+describe('QRVM public API', () => {
   it('runCall loads code from the target account', async () => {
     const stateManager = new stateQrl.StateManager()
     const target = address(1)
@@ -16,9 +16,9 @@ describe('EVM public API', () => {
       target,
       new Uint8Array([0x60, 0x2a, 0x5f, 0x52, 0x60, 0x40, 0x5f, 0xf3]),
     )
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCall({ to: target })
+    const result = await qrvm.runCall({ to: target })
 
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(result.returnValue.length, 64)
@@ -29,11 +29,11 @@ describe('EVM public API', () => {
     const identity = new Uint8Array(64)
     identity[63] = 0x04
     const seen: string[] = []
-    const evm = new qrl.EVM({
+    const qrvm = new qrl.QRVM({
       traceListener: { precompile: (frame) => seen.push(`${frame.depth}:${frame.address}`) },
     })
 
-    const result = await evm.runCall({
+    const result = await qrvm.runCall({
       to: utilQrl.Address.fromBytes(identity),
       data: new Uint8Array([0x2a, 0x2b]),
       gasLimit: 9000n,
@@ -46,7 +46,7 @@ describe('EVM public API', () => {
     assert.deepEqual(seen, [`0:${utilQrl.Address.fromBytes(identity)}`])
 
     // Without the gas for it the call fails and keeps what it was given.
-    const failed = await evm.runCall({
+    const failed = await qrvm.runCall({
       to: utilQrl.Address.fromBytes(identity),
       data: new Uint8Array([0x2a, 0x2b]),
       gasLimit: 17n,
@@ -58,9 +58,9 @@ describe('EVM public API', () => {
 
   it('runCall supports explicit code while preserving target address context', async () => {
     const target = address(2)
-    const evm = new qrl.EVM()
+    const qrvm = new qrl.QRVM()
 
-    const result = await evm.runCall({
+    const result = await qrvm.runCall({
       to: target,
       code: new Uint8Array([0x30, 0x5f, 0x52, 0x60, 0x40, 0x5f, 0xf3]),
     })

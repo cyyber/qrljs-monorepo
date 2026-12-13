@@ -64,7 +64,7 @@ function recordingListener() {
 describe('QRL trace listener', () => {
   it('emits steps with pc, opcode, depth, and a lazy stack snapshot', async () => {
     const steps: Array<{ pc: number; opcode: number; stackDepth: number; code: number[] }> = []
-    const evm = new qrl.EVM({
+    const qrvm = new qrl.QRVM({
       stateManager: new stateQrl.StateManager(),
       traceListener: {
         step: (step) =>
@@ -78,7 +78,7 @@ describe('QRL trace listener', () => {
     })
 
     // PUSH1 0x2a; PUSH0; MSTORE; STOP
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: address(1),
       code: new Uint8Array([0x60, 0x2a, 0x5f, 0x52, 0x00]),
     })
@@ -100,9 +100,9 @@ describe('QRL trace listener', () => {
     const callee = address(5)
     await stateManager.putCode(callee, new Uint8Array([0x00]))
     const { frames, steps, listener } = recordingListener()
-    const evm = new qrl.EVM({ stateManager, traceListener: listener })
+    const qrvm = new qrl.QRVM({ stateManager, traceListener: listener })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: address(6),
       code: new Uint8Array(callCode(callee)),
     })
@@ -119,13 +119,13 @@ describe('QRL trace listener', () => {
 
   it('emits enter/exit frames with the created address for a nested create', async () => {
     const { frames, listener } = recordingListener()
-    const evm = new qrl.EVM({
+    const qrvm = new qrl.QRVM({
       stateManager: new stateQrl.StateManager(),
       traceListener: listener,
     })
 
     // Init code returning one zero byte of runtime.
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: address(7),
       code: new Uint8Array(createCode([0x60, 0x01, 0x5f, 0xf3])),
     })
@@ -141,14 +141,14 @@ describe('QRL trace listener', () => {
     const reverter = address(8)
     await stateManager.putCode(reverter, new Uint8Array([0x5f, 0x5f, 0xfd]))
     const exits: Array<{ failed: boolean }> = []
-    const evm = new qrl.EVM({
+    const qrvm = new qrl.QRVM({
       stateManager,
       traceListener: {
         exitFrame: (frame) => exits.push({ failed: frame.exceptionError !== undefined }),
       },
     })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: address(9),
       code: new Uint8Array(callCode(reverter)),
     })
@@ -163,18 +163,18 @@ describe('QRL trace listener', () => {
     await stateManager.putCode(callee, new Uint8Array([0x00]))
     const code = new Uint8Array(callCode(callee))
 
-    const control = await new qrl.EVM({
+    const control = await new qrl.QRVM({
       stateManager: new stateQrl.StateManager(),
     }).runCode({ to: address(11), code })
     // Rebuild callee state for the control run comparison.
     const controlState = new stateQrl.StateManager()
     await controlState.putCode(callee, new Uint8Array([0x00]))
-    const plain = await new qrl.EVM({ stateManager: controlState }).runCode({
+    const plain = await new qrl.QRVM({ stateManager: controlState }).runCode({
       to: address(11),
       code,
     })
 
-    const traced = await new qrl.EVM({
+    const traced = await new qrl.QRVM({
       stateManager,
       traceListener: {
         enterFrame: () => {
@@ -220,7 +220,7 @@ describe('QRL trace listener', () => {
     let enters = 0
     let exits = 0
     let erroredExits = 0
-    const evm = new qrl.EVM({
+    const qrvm = new qrl.QRVM({
       stateManager,
       traceListener: {
         enterFrame: () => {
@@ -236,7 +236,7 @@ describe('QRL trace listener', () => {
     })
 
     // STATICCALL into valueCaller from the root frame.
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: address(22),
       code: new Uint8Array([
         0x5f,
@@ -280,12 +280,12 @@ describe('QRL trace listener', () => {
       0x00,
     ])
     const { frames, listener } = recordingListener()
-    const evm = new qrl.EVM({
+    const qrvm = new qrl.QRVM({
       stateManager: new stateQrl.StateManager(),
       traceListener: listener,
     })
 
-    const result = await evm.runCode({ to: address(12), code })
+    const result = await qrvm.runCode({ to: address(12), code })
 
     assert.isUndefined(result.exceptionError)
     assert.deepInclude(frames[0], { type: 'enter', kind: 'staticcall', depth: 1 })

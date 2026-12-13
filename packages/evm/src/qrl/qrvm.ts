@@ -7,7 +7,7 @@ import { isPrecompile, runPrecompile } from './precompiles.ts'
 import { type ExecutionResult } from './result.ts'
 import type { TraceListener } from './trace.ts'
 
-export interface EVMOptions {
+export interface QRVMOptions {
   stateManager?: stateQrl.StateManager
   context?: Partial<ExecutionContext>
   /** Skip the deployed-code size limit (local testing only). */
@@ -46,13 +46,13 @@ export interface RunCallOptions {
   warmedStorage?: WarmStorageAccess[]
 }
 
-export class EVM {
+export class QRVM {
   public readonly stateManager: stateQrl.StateManager
   private readonly baseContext: ExecutionContext
   public readonly allowUnlimitedContractSize?: boolean
   private readonly traceListener?: TraceListener
 
-  public constructor(options: EVMOptions = {}) {
+  public constructor(options: QRVMOptions = {}) {
     this.stateManager = options.stateManager ?? new stateQrl.StateManager()
     this.baseContext = {
       ...defaultExecutionContext(),

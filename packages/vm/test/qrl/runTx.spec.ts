@@ -696,7 +696,7 @@ describe('runTx', () => {
       ...[0x44, 0x60, 0x00, 0x52, 0x61, 0x03, 0xe7, 0x40, 0x60, 0x40, 0x52],
       ...[0x60, 0x80, 0x60, 0x00, 0xf3],
     ])
-    const run = async (context: qrl.RunTxContext, evmContext?: { prevRandao: bigint }) => {
+    const run = async (context: qrl.RunTxContext, qrvmContext?: { prevRandao: bigint }) => {
       const stateManager = new stateQrl.StateManager()
       await stateManager.setBalance(sender, 100000n)
       await stateManager.putCode(receiver, code)
@@ -705,10 +705,10 @@ describe('runTx', () => {
         stateManager,
         sender,
         context,
-        evm:
-          evmContext === undefined
+        qrvm:
+          qrvmContext === undefined
             ? undefined
-            : new evmQrl.EVM({ stateManager, context: evmContext }),
+            : new evmQrl.QRVM({ stateManager, context: qrvmContext }),
       })
       assert.strictEqual(result.status, 1)
       return result.returnValue
@@ -723,7 +723,7 @@ describe('runTx', () => {
     assert.deepEqual(returned.slice(0, 64), new Uint8Array(64).fill(0xab))
     assert.deepEqual(returned.slice(64), blockHash)
 
-    // What the context leaves out stays as the EVM that was passed in has it.
+    // What the context leaves out stays as the QRVM that was passed in has it.
     const kept = await run({ chainId: 1n, blockNumber: 1000n }, { prevRandao: 7n })
     assert.strictEqual(evmQrl.Uint512.fromBytes(kept.slice(0, 64)).toBigInt(), 7n)
     assert.deepEqual(kept.slice(64), new Uint8Array(64))

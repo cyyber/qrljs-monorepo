@@ -14,7 +14,7 @@ describe('QRL low-level VM API', () => {
   it('composes execution, tracing, receipts, roots, and state copies', async () => {
     const stateManager = new stateQrl.StateManager()
     const tracedOpcodes: number[] = []
-    const evm = new evmQrl.EVM({
+    const qrvm = new evmQrl.QRVM({
       stateManager,
       traceListener: {
         step: (step) => tracedOpcodes.push(step.opcode),
@@ -22,7 +22,7 @@ describe('QRL low-level VM API', () => {
     })
     const vm = new qrl.VM({
       stateManager,
-      evm,
+      qrvm,
       context: { chainId: 1n },
     })
     const sender = address(1)
@@ -73,14 +73,14 @@ describe('QRL low-level VM API', () => {
     const stateManager = new stateQrl.StateManager()
     const target = address(3)
     const storageKey = new Uint8Array(64)
-    const evm = new evmQrl.EVM({ stateManager })
+    const qrvm = new evmQrl.QRVM({ stateManager })
 
     // PUSH1 0x2a; PUSH0; SSTORE; STOP
     await stateManager.putCode(target, new Uint8Array([0x60, 0x2a, 0x5f, 0x55, 0x00]))
     const stateRootBeforeCall = await stateManager.getStateRoot()
 
     await stateManager.checkpoint()
-    const result = await evm.runCall({
+    const result = await qrvm.runCall({
       to: target,
       caller: address(4),
       gasLimit: 100000n,

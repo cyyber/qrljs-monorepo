@@ -26,7 +26,7 @@ export interface ChainOptions {
 export interface InsertChainOptions extends ChainOptions {
   /** The blocks to take, each the child of the one before it. */
   blocks: readonly blockQrl.Block[]
-  evm?: evmQrl.EVM
+  qrvm?: evmQrl.QRVM
   /** The chain the blocks are of. */
   chainId: bigint
   /**
@@ -107,7 +107,7 @@ export async function insertChain(
       const result = await runBlock({
         block,
         stateManager,
-        evm: options.evm,
+        qrvm: options.qrvm,
         chainId: options.chainId,
         senders: options.senders?.[index],
         signer: options.signer,

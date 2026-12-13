@@ -56,15 +56,15 @@ function create2Code(
   return [...prefix, ...after, ...initCode]
 }
 
-describe('EVM create opcodes', () => {
+describe('QRVM create opcodes', () => {
   it('executes CREATE and stores returned runtime code', async () => {
     const stateManager = new stateQrl.StateManager()
     const caller = address(1)
     const initCode = [0x60, 0x2a, 0x5f, 0x53, 0x60, 0x01, 0x5f, 0xf3]
     const expectedAddress = utilQrl.createContractAddress(caller, 0n)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: caller,
       code: new Uint8Array(createCode(initCode)),
     })
@@ -82,9 +82,9 @@ describe('EVM create opcodes', () => {
     const initCode = [0x60, 0x00, 0x60, 0x00, 0xf3]
     const expectedAddress = utilQrl.createContractAddress(caller, 0n)
     await stateManager.setBalance(caller, 10n)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: caller,
       code: new Uint8Array(createCode(initCode, 3)),
     })
@@ -106,9 +106,9 @@ describe('EVM create opcodes', () => {
       salt,
       keccak_512(new Uint8Array(initCode)),
     )
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: caller,
       code: new Uint8Array(create2Code(initCode, 0x7b)),
     })
@@ -123,9 +123,9 @@ describe('EVM create opcodes', () => {
     // Keccak-512 hash of this init code.
     const caller = address(0x11)
     const initCode = [0x60, 0x00, 0x60, 0x00, 0xf3]
-    const evm = new qrl.EVM()
+    const qrvm = new qrl.QRVM()
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: caller,
       code: new Uint8Array(create2Code(initCode, 0x2a)),
     })
@@ -142,9 +142,9 @@ describe('EVM create opcodes', () => {
     const caller = address(4)
     const initCode = [0x60, 0xaa, 0x5f, 0x53, 0x60, 0x01, 0x5f, 0xfd]
     const expectedAddress = utilQrl.createContractAddress(caller, 0n)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: caller,
       code: new Uint8Array(createCode(initCode, 0, [0x3d, 0x5f, 0x52, 0x60, 0x40, 0x5f, 0xf3])),
     })
@@ -157,8 +157,8 @@ describe('EVM create opcodes', () => {
   })
 
   it('rejects CREATE in static execution', async () => {
-    const evm = new qrl.EVM()
-    const result = await evm.runCode({
+    const qrvm = new qrl.QRVM()
+    const result = await qrvm.runCode({
       isStatic: true,
       code: new Uint8Array(createCode([0x00])),
     })
@@ -171,14 +171,14 @@ describe('EVM create opcodes', () => {
     const caller = address(6)
     const createInitCode = [0x60, 0x2a, 0x5f, 0x53, 0x60, 0x01, 0x5f, 0xf3]
     const create2InitCode = [0x60, 0x2b, 0x5f, 0x53, 0x60, 0x01, 0x5f, 0xf3]
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const created = await evm.runCode({
+    const created = await qrvm.runCode({
       to: caller,
       gasLimit: 100000n,
       code: new Uint8Array(createCode(createInitCode)),
     })
-    const created2 = await evm.runCode({
+    const created2 = await qrvm.runCode({
       to: caller,
       gasLimit: 100000n,
       code: new Uint8Array(create2Code(create2InitCode, 0x7c)),
@@ -202,7 +202,7 @@ describe('EVM create opcodes', () => {
       [deploys512, 134465n],
       [deploys32ByCreate2, 38459n],
     ] as const) {
-      const result = await new qrl.EVM().runCode({
+      const result = await new qrl.QRVM().runCode({
         to: address(11),
         gasLimit: 10_000_000n,
         code: hexToBytes(`0x${code}`),
@@ -218,7 +218,7 @@ describe('EVM create opcodes', () => {
     const stateManager = new stateQrl.StateManager()
     const creator = address(11)
     const created = utilQrl.createContractAddress(creator, 0n)
-    const result = await new qrl.EVM({ stateManager }).runCode({
+    const result = await new qrl.QRVM({ stateManager }).runCode({
       to: creator,
       gasLimit: 100_000n,
       code: hexToBytes(`0x${deploys512}`),
@@ -236,7 +236,7 @@ describe('EVM create opcodes', () => {
     // contract the first created, and loses the gas forwarded to it.
     const stateManager = new stateQrl.StateManager()
     const creator = address(12)
-    const result = await new qrl.EVM({ stateManager }).runCode({
+    const result = await new qrl.QRVM({ stateManager }).runCode({
       to: creator,
       gasLimit: 200_000n,
       code: hexToBytes('0x6000600060006000f5506000600060006000f560005260406000f3'),
@@ -258,7 +258,7 @@ describe('EVM create opcodes', () => {
     ] as const) {
       const stateManager = new stateQrl.StateManager()
       const creator = address(13)
-      const result = await new qrl.EVM({ stateManager }).runCode({
+      const result = await new qrl.QRVM({ stateManager }).runCode({
         to: creator,
         gasLimit,
         code: hexToBytes(`0x${code}`),
@@ -290,7 +290,7 @@ describe('EVM create opcodes', () => {
       // contract would have had: it is warm although nothing was created.
       [`6460006000fd6000526005603b6000f0509f${created}3160005260406000f3`, 32146n],
     ] as const) {
-      const result = await new qrl.EVM().runCode({
+      const result = await new qrl.QRVM().runCode({
         to: creator,
         gasLimit: 10_000_000n,
         code: hexToBytes(`0x${code}`),
@@ -304,7 +304,7 @@ describe('EVM create opcodes', () => {
   it('fails the frame on init code over the size limit as go-qrl does', async () => {
     // CREATE and CREATE2 of 49153 bytes of memory, one byte over the limit.
     for (const code of ['61c00160006000f0', '600061c00160006000f5']) {
-      const result = await new qrl.EVM().runCode({
+      const result = await new qrl.QRVM().runCode({
         to: address(9),
         gasLimit: 10_000_000n,
         code: hexToBytes(`0x${code}60005260406000f3`),
@@ -316,7 +316,7 @@ describe('EVM create opcodes', () => {
     }
 
     // CREATE of exactly 49152 bytes, which go-qrl runs for 37013 gas.
-    const atLimit = await new qrl.EVM().runCode({
+    const atLimit = await new qrl.QRVM().runCode({
       to: address(9),
       gasLimit: 10_000_000n,
       code: hexToBytes('0x61c00060006000f060005260406000f3'),
@@ -336,7 +336,7 @@ describe('EVM create opcodes', () => {
       [tenWords, 32194n],
       [oneWord, 32041n],
     ] as const) {
-      const result = await new qrl.EVM().runCode({
+      const result = await new qrl.QRVM().runCode({
         to: address(8),
         gasLimit: 10_000_000n,
         code: hexToBytes(`0x${code}`),

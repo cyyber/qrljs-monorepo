@@ -9,13 +9,13 @@ function address(byte: number): utilQrl.Address {
   return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
-describe('EVM state opcodes', () => {
+describe('QRVM state opcodes', () => {
   it('round-trips 64-byte storage values through SSTORE and SLOAD', async () => {
     const stateManager = new stateQrl.StateManager()
     const addr = address(1)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const store = await evm.runCode({
+    const store = await qrvm.runCode({
       to: addr,
       code: new Uint8Array([0x60, 0x2a, 0x60, 0x01, 0x55, 0x00]),
     })
@@ -27,7 +27,7 @@ describe('EVM state opcodes', () => {
     assert.strictEqual(stored.length, 64)
     assert.strictEqual(stored[63], 0x2a)
 
-    const load = await evm.runCode({
+    const load = await qrvm.runCode({
       to: addr,
       code: new Uint8Array([0x60, 0x01, 0x54, 0x60, 0x00, 0x52, 0x60, 0x40, 0x60, 0x00, 0xf3]),
     })
@@ -38,7 +38,7 @@ describe('EVM state opcodes', () => {
   it('keys storage slots by all 512 bits', async () => {
     const stateManager = new stateQrl.StateManager()
     const addr = address(1)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
     // Slot 2^256 + 1 and slot 1 differ only above the low 32 bytes.
     const highKey = new Uint8Array(64)
     highKey[31] = 1
@@ -46,7 +46,7 @@ describe('EVM state opcodes', () => {
     const lowKey = new Uint8Array(64)
     lowKey[63] = 1
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: addr,
       code: Uint8Array.from([
         // PUSH1 0x2a PUSH33 2^256+1 SSTORE
@@ -89,16 +89,16 @@ describe('EVM state opcodes', () => {
     const account = address(4)
     await stateManager.setBalance(contract, 123n)
     await stateManager.setBalance(account, 456n)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const balance = await evm.runCode({
+    const balance = await qrvm.runCode({
       to: contract,
       code: new Uint8Array([0x9f, ...account.toBytes(), 0x31, 0x00]),
     })
     assert.isUndefined(balance.exceptionError)
     assert.strictEqual(balance.stack?.pop().toBigInt(), 456n)
 
-    const selfBalance = await evm.runCode({
+    const selfBalance = await qrvm.runCode({
       to: contract,
       code: new Uint8Array([0x47, 0x00]),
     })
@@ -112,16 +112,16 @@ describe('EVM state opcodes', () => {
     const target = address(6)
     const code = new Uint8Array([0x60, 0x2a, 0x5f, 0x52, 0x00])
     await stateManager.putCode(target, code)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const codeSize = await evm.runCode({
+    const codeSize = await qrvm.runCode({
       to: contract,
       code: new Uint8Array([0x9f, ...target.toBytes(), 0x3b, 0x00]),
     })
     assert.isUndefined(codeSize.exceptionError)
     assert.strictEqual(codeSize.stack?.pop().toBigInt(), BigInt(code.length))
 
-    const codeCopy = await evm.runCode({
+    const codeCopy = await qrvm.runCode({
       to: contract,
       code: new Uint8Array([
         0x60,
@@ -143,14 +143,14 @@ describe('EVM state opcodes', () => {
     assert.isUndefined(codeCopy.exceptionError)
     assert.deepEqual([...codeCopy.returnValue], [...code.slice(1, 4)])
 
-    const codeHash = await evm.runCode({
+    const codeHash = await qrvm.runCode({
       to: contract,
       code: new Uint8Array([0x9f, ...target.toBytes(), 0x3f, 0x00]),
     })
     assert.isUndefined(codeHash.exceptionError)
     assert.deepEqual(codeHash.stack?.pop().toBytes64(), keccak_512(code))
 
-    const missingHash = await evm.runCode({
+    const missingHash = await qrvm.runCode({
       to: contract,
       code: new Uint8Array([0x9f, ...address(7).toBytes(), 0x3f, 0x00]),
     })
@@ -164,7 +164,7 @@ describe('EVM state opcodes', () => {
     await stateManager.putAccount(emptyAccount, stateQrl.Account.empty())
     await stateManager.setBalance(fundedAccount, 1n)
     const hashOf = async (account: utilQrl.Address) => {
-      const result = await evm.runCode({
+      const result = await qrvm.runCode({
         to: contract,
         code: new Uint8Array([0x9f, ...account.toBytes(), 0x3f, 0x00]),
       })
@@ -178,16 +178,16 @@ describe('EVM state opcodes', () => {
   it('rejects static SSTORE and reverts state changes on failure', async () => {
     const stateManager = new stateQrl.StateManager()
     const addr = address(2)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const staticResult = await evm.runCode({
+    const staticResult = await qrvm.runCode({
       to: addr,
       isStatic: true,
       code: new Uint8Array([0x60, 0x2a, 0x60, 0x01, 0x55, 0x00]),
     })
     assert.instanceOf(staticResult.exceptionError, qrl.VMError)
 
-    const revertResult = await evm.runCode({
+    const revertResult = await qrvm.runCode({
       to: addr,
       code: new Uint8Array([0x60, 0x2a, 0x60, 0x01, 0x55, 0x60, 0x00, 0x60, 0x00, 0xfd]),
     })
@@ -206,14 +206,14 @@ describe('EVM state opcodes', () => {
     const value = new Uint8Array(64)
     value[63] = 0x2a
     await stateManager.putStorage(addr, key, value)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const cold = await evm.runCode({
+    const cold = await qrvm.runCode({
       to: addr,
       gasLimit: 3000n,
       code: new Uint8Array([0x60, 0x01, 0x54, 0x00]),
     })
-    const warm = await evm.runCode({
+    const warm = await qrvm.runCode({
       to: addr,
       gasLimit: 3000n,
       code: new Uint8Array([0x60, 0x01, 0x54, 0x50, 0x60, 0x01, 0x54, 0x00]),
@@ -235,19 +235,19 @@ describe('EVM state opcodes', () => {
     const value = new Uint8Array(64)
     value[63] = 0x2a
     await stateManager.putStorage(addr, key, value)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const create = await evm.runCode({
+    const create = await qrvm.runCode({
       to: addr,
       gasLimit: 30000n,
       code: new Uint8Array([0x60, 0x2a, 0x60, 0x02, 0x55, 0x00]),
     })
-    const noop = await evm.runCode({
+    const noop = await qrvm.runCode({
       to: addr,
       gasLimit: 30000n,
       code: new Uint8Array([0x60, 0x2a, 0x60, 0x01, 0x55, 0x00]),
     })
-    const clear = await evm.runCode({
+    const clear = await qrvm.runCode({
       to: addr,
       gasLimit: 30000n,
       code: new Uint8Array([0x5f, 0x60, 0x01, 0x55, 0x00]),
@@ -267,9 +267,9 @@ describe('EVM state opcodes', () => {
   it('tracks QRL SSTORE dirty slot reset refunds within one execution', async () => {
     const stateManager = new stateQrl.StateManager()
     const addr = address(10)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: addr,
       gasLimit: 30000n,
       code: new Uint8Array([0x60, 0x2a, 0x60, 0x01, 0x55, 0x5f, 0x60, 0x01, 0x55, 0x00]),
@@ -291,9 +291,9 @@ describe('EVM state opcodes', () => {
     const value = new Uint8Array(64)
     value[63] = 0x2a
     await stateManager.putStorage(addr, key, value)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: addr,
       gasLimit: 30000n,
       code: new Uint8Array([0x5f, 0x60, 0x01, 0x55, 0x5f, 0x5f, 0xfd]),
@@ -314,9 +314,9 @@ describe('EVM state opcodes', () => {
     value[63] = 0x2a
     await stateManager.putStorage(child, key, value)
     await stateManager.putCode(child, new Uint8Array([0x5f, 0x60, 0x01, 0x55, 0x5f, 0x5f, 0xfd]))
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: parent,
       gasLimit: 100000n,
       code: new Uint8Array([
@@ -344,9 +344,9 @@ describe('EVM state opcodes', () => {
   it('rejects QRL SSTORE when sentry gas is not available', async () => {
     const stateManager = new stateQrl.StateManager()
     const addr = address(11)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const result = await evm.runCode({
+    const result = await qrvm.runCode({
       to: addr,
       gasLimit: 2306n,
       code: new Uint8Array([0x60, 0x2a, 0x60, 0x01, 0x55, 0x00]),
@@ -381,7 +381,7 @@ describe('EVM state opcodes', () => {
       const contract = address(14)
       await stateManager.putCode(contract, hexToBytes(`0x${code}`))
 
-      const result = await new qrl.EVM({ stateManager }).runCall({
+      const result = await new qrl.QRVM({ stateManager }).runCall({
         to: contract,
         gasLimit: 10_000_000n,
         warmedAccounts: [contract],
@@ -399,14 +399,14 @@ describe('EVM state opcodes', () => {
     const code = new Uint8Array([0x60, 0x2a, 0x5f, 0x52, 0x00])
     await stateManager.setBalance(target, 456n)
     await stateManager.putCode(target, code)
-    const evm = new qrl.EVM({ stateManager })
+    const qrvm = new qrl.QRVM({ stateManager })
 
-    const balance = await evm.runCode({
+    const balance = await qrvm.runCode({
       to: contract,
       gasLimit: 4000n,
       code: new Uint8Array([0x9f, ...target.toBytes(), 0x31, 0x00]),
     })
-    const warmBalance = await evm.runCode({
+    const warmBalance = await qrvm.runCode({
       to: contract,
       gasLimit: 5000n,
       code: new Uint8Array([
@@ -420,17 +420,17 @@ describe('EVM state opcodes', () => {
         0x00,
       ]),
     })
-    const codeSize = await evm.runCode({
+    const codeSize = await qrvm.runCode({
       to: contract,
       gasLimit: 4000n,
       code: new Uint8Array([0x9f, ...target.toBytes(), 0x3b, 0x00]),
     })
-    const codeHash = await evm.runCode({
+    const codeHash = await qrvm.runCode({
       to: contract,
       gasLimit: 4000n,
       code: new Uint8Array([0x9f, ...target.toBytes(), 0x3f, 0x00]),
     })
-    const codeCopy = await evm.runCode({
+    const codeCopy = await qrvm.runCode({
       to: contract,
       gasLimit: 5000n,
       code: new Uint8Array([0x60, 0x03, 0x60, 0x01, 0x5f, 0x9f, ...target.toBytes(), 0x3c, 0x00]),

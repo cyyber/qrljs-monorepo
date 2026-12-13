@@ -147,11 +147,11 @@ const CASES: MCopyCase[] = [
 describe('QRL MCOPY', () => {
   for (const testCase of CASES) {
     it(testCase.name, async () => {
-      const evm = new qrl.EVM()
+      const qrvm = new qrl.QRVM()
       const setup = [...storeMemory(testCase.pre), ...pushArgs(testCase)]
       // MSIZE PUSH0 RETURN: return the whole memory.
       const returnMemory = [0x59, 0x5f, 0xf3]
-      const result = await evm.runCode({
+      const result = await qrvm.runCode({
         code: Uint8Array.from([...setup, 0x5e, ...returnMemory]),
       })
 
@@ -161,7 +161,7 @@ describe('QRL MCOPY', () => {
       }
 
       // The same program with three POPs (2 gas each) in place of the MCOPY.
-      const baseline = await evm.runCode({
+      const baseline = await qrvm.runCode({
         code: Uint8Array.from([...setup, 0x50, 0x50, 0x50, ...returnMemory]),
       })
 
@@ -173,8 +173,8 @@ describe('QRL MCOPY', () => {
   }
 
   it('runs out of gas when the copy gas exceeds the limit', async () => {
-    const evm = new qrl.EVM()
-    const result = await evm.runCode({
+    const qrvm = new qrl.QRVM()
+    const result = await qrvm.runCode({
       gasLimit: 20n,
       // PUSH1 0x41 PUSH0 PUSH0 MCOPY: 5 + 2 + 2 + 3 gas, then 12 dynamic gas.
       code: new Uint8Array([0x60, 0x41, 0x5f, 0x5f, 0x5e, 0x00]),

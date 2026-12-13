@@ -1,6 +1,6 @@
 # QRL VM
 
-QRL virtual machine execution, receipt, and tracing primitives built on the QRL transaction, state-manager, and EVM packages.
+QRL virtual machine execution, receipt, and tracing primitives built on the QRL transaction, state-manager, and QRVM packages.
 
 ## Usage
 

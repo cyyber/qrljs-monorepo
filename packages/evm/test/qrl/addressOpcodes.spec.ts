@@ -7,13 +7,13 @@ function address(byte: number): utilQrl.Address {
   return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
-describe('EVM address opcodes', () => {
+describe('QRVM address opcodes', () => {
   it('pushes 64-byte ADDRESS, ORIGIN, CALLER, and COINBASE values', async () => {
     const contract = address(1)
     const origin = address(2)
     const caller = address(3)
     const coinbase = address(4)
-    const evm = new qrl.EVM({
+    const qrvm = new qrl.QRVM({
       context: {
         origin,
         coinbase,
@@ -26,7 +26,7 @@ describe('EVM address opcodes', () => {
       [0x33, caller],
       [0x41, coinbase],
     ] as const) {
-      const result = await evm.runCode({
+      const result = await qrvm.runCode({
         to: contract,
         caller,
         code: new Uint8Array([opcode, 0x60, 0x00, 0x52, 0x60, 0x40, 0x60, 0x00, 0xf3]),
