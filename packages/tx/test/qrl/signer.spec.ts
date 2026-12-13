@@ -132,6 +132,103 @@ describe('QRLTxSigner', () => {
     )
   })
 
+  it('gives a transaction its signature as go-qrl does', () => {
+    // From go-qrl: tx.WithAuthValues(signer, ...) of the signer of chain
+    // 1337, on a transaction of these fields.
+    const made = (chainId: bigint): qrl.QRLDynamicFeeTransaction =>
+      new qrl.QRLDynamicFeeTransaction({
+        chainId,
+        nonce: 2n,
+        gasTipCap: 3n,
+        gasFeeCap: 7n,
+        gasLimit: 21000n,
+        to: qrlUtil.QRLAddress.fromBytes(new Uint8Array(64).fill(0xaa)),
+        value: 11n,
+        data: new Uint8Array([1, 2, 3]),
+        accessList: [
+          {
+            address: qrlUtil.QRLAddress.fromBytes(new Uint8Array(64).fill(0xbb)),
+            storageKeys: [Uint8Array.from({ length: 64 }, (_, index) => (index === 63 ? 0x7b : 0))],
+          },
+        ],
+        descriptor: new Uint8Array([1, 0, 0]),
+        extraParams: new Uint8Array([4]),
+        signature: new Uint8Array([5]),
+        publicKey: new Uint8Array([6]),
+      })
+    const counting = (length: number): Uint8Array =>
+      Uint8Array.from({ length }, (_, index) => (index % 251) + 1)
+    const signer = qrl.createQRLTxSigner(1337n)
+    const auth = (changes: Partial<qrl.QRLAuthValues> = {}): qrl.QRLAuthValues => ({
+      signature: counting(4627),
+      publicKey: counting(2592),
+      descriptor: new Uint8Array([1, 0, 0]),
+      extraParams: new Uint8Array(0),
+      ...changes,
+    })
+    const GIVEN = `0x${'3ef097978db1fcb06d30566b36ac5794c2a5c774a10b864a0956bd37d7f3ce56'}${'ea27b532590ec06f6c7f56a04a4fc9eecabbbc6c6c84fac0600ad37f745972bf'}`
+
+    const before = made(1337n)
+    const hashBefore = bytesToHex(before.hash())
+    const given = before.withAuthValues(signer, auth())
+    assert.strictEqual(given.serialize().length, 7452)
+    assert.strictEqual(bytesToHex(given.hash()), GIVEN)
+    assert.deepEqual(given.signature, counting(4627))
+    assert.deepEqual(given.publicKey, counting(2592))
+    assert.strictEqual(given.extraParams.length, 0)
+    // The transaction it was given to is as it was.
+    assert.strictEqual(bytesToHex(before.hash()), hashBefore)
+    assert.strictEqual(before.signature[0], 5)
+
+    // A transaction that names no chain takes the chain of the signer.
+    const unnamed = made(0n).withAuthValues(signer, auth())
+    assert.strictEqual(unnamed.chainId, 1337n)
+    assert.strictEqual(bytesToHex(unnamed.hash()), GIVEN)
+    // Any signer of the chain will do: only its chain is asked for.
+    assert.strictEqual(
+      bytesToHex(made(0n).withAuthValues({ chainId: 1337n }, auth()).hash()),
+      GIVEN,
+    )
+
+    // What the descriptor and the extra parameters say is not looked at.
+    const other = made(1337n).withAuthValues(
+      signer,
+      auth({ descriptor: new Uint8Array([9, 8, 7]), extraParams: new Uint8Array([4, 5]) }),
+    )
+    assert.strictEqual(other.serialize().length, 7454)
+    assert.strictEqual(
+      bytesToHex(other.hash()),
+      `0x${'f062826e94bb81eb4d4ef91ba34f80e834abded3e743815063fb0a93ef3bc2d7'}${'5830b7a48f63545191c5670324e2a27da193f5a5aa5a9e6c824585f0730befc8'}`,
+    )
+
+    // What go-qrl refuses, in its order: the chain, the signature, the
+    // public key, the descriptor.
+    const refusal = (chainId: bigint, changes: Partial<qrl.QRLAuthValues>): string =>
+      code(() => made(chainId).withAuthValues(signer, auth(changes)))
+    const wrong = {
+      signature: counting(1),
+      publicKey: counting(1),
+      descriptor: new Uint8Array([1]),
+    }
+    assert.strictEqual(refusal(5n, {}), 'INVALID_CHAIN_ID')
+    assert.strictEqual(refusal(5n, wrong), 'INVALID_CHAIN_ID')
+    assert.strictEqual(refusal(1337n, { signature: counting(4626) }), 'INVALID_SIGNATURE')
+    assert.strictEqual(refusal(1337n, { signature: counting(4628) }), 'INVALID_SIGNATURE')
+    assert.strictEqual(refusal(1337n, { signature: new Uint8Array(0) }), 'INVALID_SIGNATURE')
+    assert.strictEqual(refusal(1337n, wrong), 'INVALID_SIGNATURE')
+    assert.strictEqual(refusal(1337n, { publicKey: counting(2591) }), 'INVALID_PUBLIC_KEY_SIZE')
+    assert.strictEqual(refusal(1337n, { publicKey: counting(2593) }), 'INVALID_PUBLIC_KEY_SIZE')
+    assert.strictEqual(
+      refusal(1337n, { publicKey: counting(2591), descriptor: new Uint8Array([1, 0]) }),
+      'INVALID_PUBLIC_KEY_SIZE',
+    )
+    assert.strictEqual(refusal(1337n, { descriptor: new Uint8Array([1, 0]) }), 'INVALID_DESCRIPTOR')
+    assert.strictEqual(
+      refusal(1337n, { descriptor: new Uint8Array([1, 0, 0, 0]) }),
+      'INVALID_DESCRIPTOR',
+    )
+  })
+
   it('derives the sender go-qrl derives', () => {
     const signer = qrl.createQRLTxSigner(1n)
     const signed = qrl.signQRLTx(

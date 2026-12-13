@@ -22,7 +22,10 @@ import {
   QRL_MLDSA87_SIGNATURE_BYTES,
 } from './constants.ts'
 
+import { qrlSigningError } from './signing.ts'
+
 import type { Input } from '@theqrl/rlp'
+import type { QRLAuthValues, QRLSigner } from './signing.ts'
 import type {
   NormalizedQRLDynamicFeeTxData,
   QRLDynamicFeeTxData,
@@ -159,6 +162,46 @@ export class QRLDynamicFeeTransaction {
 
   public serialize(): Uint8Array {
     return concatBytes(new Uint8Array([this.type]), RLP.encode(this.raw() as Input))
+  }
+
+  /**
+   * The transaction with a signature that was made for it, as go-qrl's
+   * WithAuthValues gives it: of the chain of the signer, with the signature,
+   * the public key, the descriptor and the extra parameters it is given. A
+   * transaction that names no chain takes that of the signer. One of another
+   * chain is refused, and so are a signature, a public key and a descriptor
+   * that are not of their lengths. Whether the signature is one of the key
+   * over the transaction is not looked at here: the signer says it, of the
+   * sender.
+   */
+  public withAuthValues(
+    signer: Pick<QRLSigner, 'chainId'>,
+    auth: QRLAuthValues,
+  ): QRLDynamicFeeTransaction {
+    if (this.chainId !== 0n && this.chainId !== signer.chainId) {
+      throw qrlSigningError(
+        'INVALID_CHAIN_ID',
+        `QRL transaction is of chain ${this.chainId}, the signer of chain ${signer.chainId}`,
+      )
+    }
+    ofLength('INVALID_SIGNATURE', 'signature', auth.signature, QRL_MLDSA87_SIGNATURE_BYTES)
+    ofLength('INVALID_PUBLIC_KEY_SIZE', 'public key', auth.publicKey, QRL_MLDSA87_PUBLIC_KEY_BYTES)
+    ofLength('INVALID_DESCRIPTOR', 'descriptor', auth.descriptor, QRL_DESCRIPTOR_BYTES)
+    return new QRLDynamicFeeTransaction({
+      chainId: signer.chainId,
+      nonce: this.nonce,
+      gasTipCap: this.gasTipCap,
+      gasFeeCap: this.gasFeeCap,
+      gasLimit: this.gasLimit,
+      to: this.to,
+      value: this.value,
+      data: this.data,
+      accessList: this.accessList,
+      descriptor: auth.descriptor,
+      extraParams: auth.extraParams,
+      signature: auth.signature,
+      publicKey: auth.publicKey,
+    })
   }
 
   /** The transaction under the names go-qrl gives its fields in JSON. */
@@ -299,6 +342,13 @@ function authBytes(bytes: Uint8Array | undefined, length: number, decoded: boole
   const sized = new Uint8Array(length)
   sized.set(given.subarray(0, length))
   return sized
+}
+
+function ofLength(code: string, name: string, bytes: Uint8Array, length: number): void {
+  if (!(bytes instanceof Uint8Array) || bytes.length !== length) {
+    const has = bytes instanceof Uint8Array ? bytes.length : 'no'
+    throw qrlSigningError(code, `QRL ${name} has ${has} bytes, not ${length}`)
+  }
 }
 
 function normalizeTo(to?: qrl.QRLAddress | Uint8Array | string): qrl.QRLAddress | undefined {

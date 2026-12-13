@@ -3,12 +3,7 @@ import { cryptoSignVerify } from '@theqrl/mldsa87'
 import { RLP } from '@theqrl/rlp'
 import { bigIntToUnpaddedBytes, concatBytes, type qrl } from '@theqrl/util'
 
-import {
-  QRL_MLDSA87_PUBLIC_KEY_BYTES,
-  QRL_MLDSA87_SIGNATURE_BYTES,
-  QRL_MLDSA87_WALLET_TYPE,
-} from './constants.ts'
-import { QRLDynamicFeeTransaction } from './dynamicFee.ts'
+import { QRL_MLDSA87_SIGNATURE_BYTES, QRL_MLDSA87_WALLET_TYPE } from './constants.ts'
 import { type QRLSigner, QRLSigningError, qrlSigningError } from './signing.ts'
 import {
   type QRLWallet,
@@ -19,6 +14,7 @@ import {
 } from './wallet.ts'
 
 import type { Input } from '@theqrl/rlp'
+import type { QRLDynamicFeeTransaction } from './dynamicFee.ts'
 
 /**
  * The signer of go-qrl, for the transactions of one chain: it gives the hash
@@ -137,31 +133,10 @@ export function signQRLTx(
   }
   const extraParams = new Uint8Array(0)
   const signature = wallet.sign(signer.hash(tx, wallet.descriptor, extraParams))
-  if (signature.length !== QRL_MLDSA87_SIGNATURE_BYTES) {
-    throw qrlSigningError(
-      'INVALID_SIGNATURE',
-      `QRL signature has ${signature.length} bytes, not ${QRL_MLDSA87_SIGNATURE_BYTES}`,
-    )
-  }
-  if (wallet.publicKey.length !== QRL_MLDSA87_PUBLIC_KEY_BYTES) {
-    throw qrlSigningError(
-      'INVALID_PUBLIC_KEY_SIZE',
-      `QRL public key has ${wallet.publicKey.length} bytes, not ${QRL_MLDSA87_PUBLIC_KEY_BYTES}`,
-    )
-  }
-  return new QRLDynamicFeeTransaction({
-    chainId: signer.chainId,
-    nonce: tx.nonce,
-    gasTipCap: tx.gasTipCap,
-    gasFeeCap: tx.gasFeeCap,
-    gasLimit: tx.gasLimit,
-    to: tx.to,
-    value: tx.value,
-    data: tx.data,
-    accessList: tx.accessList,
-    descriptor: wallet.descriptor,
-    extraParams,
+  return tx.withAuthValues(signer, {
     signature,
     publicKey: wallet.publicKey,
+    descriptor: wallet.descriptor,
+    extraParams,
   })
 }
