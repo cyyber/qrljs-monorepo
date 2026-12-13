@@ -79,6 +79,13 @@ jobs:
     with:
       dep-cache-key: ${{ needs.build.outputs.dep-cache-key }}
 
+  rlp:
+    needs: build
+    uses: ./.github/workflows/rlp-build.yml
+    secrets: inherit
+    with:
+      dep-cache-key: ${{ needs.build.outputs.dep-cache-key }}
+
   statemanager:
     needs: build
     uses: ./.github/workflows/statemanager-build.yml
