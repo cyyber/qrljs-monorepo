@@ -65,6 +65,13 @@ jobs:
     with:
       dep-cache-key: ${{ needs.build.outputs.dep-cache-key }}
 
+  mpt:
+    needs: build
+    uses: ./.github/workflows/mpt-build.yml
+    secrets: inherit
+    with:
+      dep-cache-key: ${{ needs.build.outputs.dep-cache-key }}
+
   qrvm:
     needs: build
     uses: ./.github/workflows/qrvm-build.yml
