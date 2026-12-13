@@ -1,0 +1,59 @@
+{
+  "name": "@theqrl/blockchain",
+  "version": "10.1.2",
+  "description": "QRL blockchain: the blocks of a chain, its head, and the rules a block is taken by",
+  "keywords": ["qrl", "blockchain"],
+  "homepage": "https://github.com/adamtka42/qrljs-monorepo/tree/qrl-adaptation/packages/blockchain#readme",
+  "bugs": {
+    "url": "https://github.com/adamtka42/qrljs-monorepo/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/adamtka42/qrljs-monorepo.git",
+    "directory": "packages/blockchain"
+  },
+  "license": "MPL-2.0",
+  "author": "QRL JS contributors",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": {
+        "typescript": "./src/index.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": "./dist/cjs/index.js"
+    }
+  },
+  "main": "dist/cjs/index.js",
+  "module": "dist/esm/index.js",
+  "files": ["dist", "src"],
+  "scripts": {
+    "biome": "npx @biomejs/biome check",
+    "biome:fix": "npx @biomejs/biome check --write",
+    "build": "../../config/cli/ts-build.sh",
+    "clean": "../../config/cli/clean-package.sh",
+    "coverage": "npx vitest run test/qrl -c ../../config/vitest.config.coverage.mts",
+    "docs:build": "typedoc --options typedoc.mjs",
+    "lint": "npm run biome && eslint  --config ./eslint.config.mjs .",
+    "lint:fix": "npm run biome:fix && eslint  --fix --config ./eslint.config.mjs .",
+    "prepublishOnly": "../../config/cli/prepublish.sh",
+    "sc": "npm run spellcheck",
+    "spellcheck": "npm run spellcheck:ts && npm run spellcheck:md",
+    "spellcheck:md": "npx cspell --gitignore -c ../../config/cspell-md.json \"**.md\" --cache --show-suggestions --show-context",
+    "spellcheck:ts": "npx cspell --gitignore -c ../../config/cspell-ts.json \"./**/*.ts\" --cache --show-suggestions --show-context",
+    "test": "npm run test:qrl",
+    "test:node": "npm run test:qrl",
+    "test:qrl": "npx vitest run test/qrl -c ../../config/vitest.config.mts",
+    "tsc": "../../config/cli/ts-compile.sh"
+  },
+  "dependencies": {
+    "@theqrl/block": "^10.1.2",
+    "@theqrl/statemanager": "^10.1.2",
+    "@theqrl/util": "^10.1.2"
+  },
+  "devDependencies": {},
+  "engines": {
+    "node": ">=20"
+  }
+}

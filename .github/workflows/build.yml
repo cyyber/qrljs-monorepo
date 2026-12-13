@@ -58,6 +58,13 @@ jobs:
     with:
       dep-cache-key: ${{ needs.build.outputs.dep-cache-key }}
 
+  blockchain:
+    needs: build
+    uses: ./.github/workflows/blockchain-build.yml
+    secrets: inherit
+    with:
+      dep-cache-key: ${{ needs.build.outputs.dep-cache-key }}
+
   evm:
     needs: build
     uses: ./.github/workflows/evm-build.yml

@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.prod.cjs.json",
+  "compilerOptions": {
+    "lib": ["dom"],
+    "rootDir": "src",
+    "outDir": "dist/cjs"
+  },
+  "include": ["src/index.ts", "src/qrl/**/*.ts"],
+  "references": [
+    {
+      "path": "../block/tsconfig.prod.cjs.json"
+    },
+    {
+      "path": "../statemanager/tsconfig.prod.cjs.json"
+    },
+    {
+      "path": "../util/tsconfig.prod.cjs.json"
+    }
+  ]
+}
