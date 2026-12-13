@@ -132,6 +132,92 @@ describe('QRLTxSigner', () => {
     )
   })
 
+  it('signs a transaction with a seed, as go-qrl signs it', () => {
+    const tx = new qrl.QRLDynamicFeeTransaction(unsignedData())
+    const signer = qrl.createQRLTxSigner(1n)
+    const hashBefore = bytesToHex(tx.hash())
+    const asked = { deterministic: true }
+
+    // With the seed of the wallet, with the one go-qrl keeps for an account,
+    // a descriptor and the seed after it, and with the wallet.
+    const extended = new Uint8Array([1, 0, 0, ...SEED])
+    assert.deepEqual(wallet.getExtendedSeed(), extended)
+    for (const key of [SEED, extended, wallet]) {
+      const signed = tx.sign(key, asked)
+      assert.strictEqual(bytesToHex(signed.hash()), SIGNED_HASH)
+      assert.strictEqual(signed.chainId, 1n)
+      assert.deepEqual(signed.descriptor, wallet.descriptor)
+      assert.deepEqual(signed.publicKey, wallet.publicKey)
+      assert.strictEqual(signed.extraParams.length, 0)
+      assert.strictEqual(bytesToHex(signer.sender(signed).toBytes()), ADDRESS)
+    }
+    // The transaction, the seeds and the wallet are as they were.
+    assert.strictEqual(bytesToHex(tx.hash()), hashBefore)
+    assert.deepEqual(
+      SEED,
+      Uint8Array.from({ length: 48 }, (_, i) => i + 1),
+    )
+    assert.deepEqual(extended.subarray(3), SEED)
+    assert.strictEqual(bytesToHex(tx.sign(wallet, asked).hash()), SIGNED_HASH)
+
+    // As go-qrl signs, a transaction is not signed twice with one signature.
+    const first = tx.sign(SEED)
+    const second = tx.sign(SEED)
+    assert.notDeepEqual(first.signature, second.signature)
+    assert.notStrictEqual(bytesToHex(first.hash()), SIGNED_HASH)
+    assert.strictEqual(bytesToHex(signer.sender(first).toBytes()), ADDRESS)
+    assert.strictEqual(bytesToHex(signer.sender(second).toBytes()), ADDRESS)
+
+    // It is signed for the chain it names, that of no chain too.
+    const ofFive = new qrl.QRLDynamicFeeTransaction(unsignedData(5n)).sign(SEED)
+    assert.strictEqual(ofFive.chainId, 5n)
+    assert.strictEqual(bytesToHex(qrl.createQRLTxSigner(5n).sender(ofFive).toBytes()), ADDRESS)
+    assert.strictEqual(
+      code(() => signer.sender(ofFive)),
+      'INVALID_CHAIN_ID',
+    )
+    const unnamed = new qrl.QRLDynamicFeeTransaction(unsignedData(0n)).sign(SEED)
+    assert.strictEqual(unnamed.chainId, 0n)
+    assert.strictEqual(bytesToHex(qrl.createQRLTxSigner(0n).sender(unnamed).toBytes()), ADDRESS)
+
+    // The transaction of go-qrl is signed the same way.
+    const wrapped = qrl.QRLTransaction.fromDynamicFee(unsignedData())
+    assert.strictEqual(bytesToHex(wrapped.sign(SEED, asked).hash()), SIGNED_HASH)
+    assert.strictEqual(bytesToHex(wrapped.hash()), hashBefore)
+    // And so does signQRLTx, with the signer named.
+    assert.strictEqual(bytesToHex(qrl.signQRLTx(tx, signer, wallet, asked).hash()), SIGNED_HASH)
+
+    // What is not a seed is refused.
+    assert.strictEqual(
+      code(() => tx.sign(SEED.subarray(1))),
+      'INVALID_SEED',
+    )
+    assert.strictEqual(
+      code(() => tx.sign(new Uint8Array(0))),
+      'INVALID_SEED',
+    )
+    assert.strictEqual(
+      code(() => tx.sign(new Uint8Array([...extended, 0]))),
+      'INVALID_SEED',
+    )
+    assert.strictEqual(
+      code(() => tx.sign(new Uint8Array([2, 0, 0, ...SEED]))),
+      'INVALID_DESCRIPTOR',
+    )
+    assert.strictEqual(
+      code(() => tx.sign(new Uint8Array([1, 0, 1, ...SEED]))),
+      'INVALID_DESCRIPTOR',
+    )
+    assert.strictEqual(
+      code(() => tx.sign(bytesToHex(SEED) as unknown as Uint8Array)),
+      'INVALID_SEED',
+    )
+    assert.strictEqual(
+      code(() => tx.sign(undefined as unknown as Uint8Array)),
+      'INVALID_SEED',
+    )
+  })
+
   it('gives a transaction its signature as go-qrl does', () => {
     // From go-qrl: tx.WithAuthValues(signer, ...) of the signer of chain
     // 1337, on a transaction of these fields.

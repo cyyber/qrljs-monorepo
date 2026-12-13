@@ -27,12 +27,33 @@ A transaction is signed with the ML-DSA-87 keys of a wallet, and its sender is
 the address of the public key it carries. Both are done as go-qrl does them.
 
 ```ts
-// The wallet of a seed of 48 bytes.
-const wallet = qrl.QRLMLDSA87Wallet.fromSeed(seed)
-const signer = qrl.createQRLTxSigner(1n)
+// The seed of a wallet: 48 bytes, or the 51 go-qrl keeps for an account,
+// a descriptor and the seed after it.
+const signed = tx.sign(seed)
 
-const signed = qrl.signQRLTx(tx, signer, wallet)
+const signer = qrl.createQRLTxSigner(1n)
+signer.sender(signed) // the address of the wallet of the seed
+```
+
+`sign` gives a new transaction, signed for the chain the transaction names, and
+leaves the one it is called on as it was. A wallet can be given in place of a
+seed, which saves making its keys again for each transaction:
+
+```ts
+const wallet = qrl.QRLMLDSA87Wallet.fromSeed(seed)
+
+const signed = tx.sign(wallet)
 signer.sender(signed).equals(wallet.getAddress()) // true
+```
+
+As in go-qrl, two signatures of one transaction differ, unless a deterministic
+one is asked for. A signature that was made elsewhere is put on a transaction
+with `withAuthValues`:
+
+```ts
+tx.sign(seed, { deterministic: true }) // the same signature each time
+
+tx.withAuthValues(signer, { signature, publicKey, descriptor, extraParams })
 ```
 
 `sender` throws a `QRLSigningError` for a transaction go-qrl refuses, with the

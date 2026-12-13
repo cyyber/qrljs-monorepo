@@ -6,6 +6,7 @@ import { bigIntToUnpaddedBytes, concatBytes, type qrl } from '@theqrl/util'
 import { QRL_MLDSA87_SIGNATURE_BYTES, QRL_MLDSA87_WALLET_TYPE } from './constants.ts'
 import { type QRLSigner, QRLSigningError, qrlSigningError } from './signing.ts'
 import {
+  type QRLSignOptions,
   type QRLWallet,
   isValidQRLDescriptor,
   qrlAddressFromPublicKey,
@@ -124,6 +125,7 @@ export function signQRLTx(
   tx: QRLDynamicFeeTransaction,
   signer: QRLSigner,
   wallet: QRLWallet,
+  options: QRLSignOptions = {},
 ): QRLDynamicFeeTransaction {
   if (tx.chainId !== 0n && tx.chainId !== signer.chainId) {
     throw qrlSigningError(
@@ -132,7 +134,7 @@ export function signQRLTx(
     )
   }
   const extraParams = new Uint8Array(0)
-  const signature = wallet.sign(signer.hash(tx, wallet.descriptor, extraParams))
+  const signature = wallet.sign(signer.hash(tx, wallet.descriptor, extraParams), options)
   return tx.withAuthValues(signer, {
     signature,
     publicKey: wallet.publicKey,

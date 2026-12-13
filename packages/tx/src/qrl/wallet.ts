@@ -23,6 +23,15 @@ import { qrlSigningError } from './signing.ts'
 // descriptor of the wallet.
 const SIGNING_CONTEXT_PREFIX = new Uint8Array([0x5a, 0x4f, 0x4e, 0x44, 0x01])
 
+/** How a wallet is asked to sign. */
+export interface QRLSignOptions {
+  /**
+   * The signature is the same each time for one digest, as that of go-qrl's
+   * SignDeterministic is. Otherwise it differs each time, as go-qrl signs.
+   */
+  deterministic?: boolean
+}
+
 /** What signs a transaction: the keys of an account. */
 export interface QRLWallet {
   /** The type of the wallet, and two bytes that are 0. */
@@ -30,7 +39,7 @@ export interface QRLWallet {
   readonly publicKey: Uint8Array
   getAddress(): qrl.QRLAddress
   /** Signs a digest of 64 bytes. */
-  sign(digest: Uint8Array): Uint8Array
+  sign(digest: Uint8Array, options?: QRLSignOptions): Uint8Array
 }
 
 /** Whether a descriptor is one of a wallet of ML-DSA-87 keys, the only kind go-qrl has. */
@@ -139,7 +148,7 @@ export class QRLMLDSA87Wallet implements QRLWallet {
    * Signs a digest of 64 bytes. Two signatures of one digest differ, as
    * those of go-qrl do, unless the signature is asked to be deterministic.
    */
-  public sign(digest: Uint8Array, options: { deterministic?: boolean } = {}): Uint8Array {
+  public sign(digest: Uint8Array, options: QRLSignOptions = {}): Uint8Array {
     this.usable()
     if (!(digest instanceof Uint8Array) || digest.length !== QRL_SIGNING_DIGEST_BYTES) {
       throw qrlSigningError(

@@ -18,11 +18,14 @@ import {
 import {
   QRL_DESCRIPTOR_BYTES,
   QRL_DYNAMIC_FEE_TX_TYPE,
+  QRL_EXTENDED_SEED_BYTES,
   QRL_MLDSA87_PUBLIC_KEY_BYTES,
   QRL_MLDSA87_SIGNATURE_BYTES,
+  QRL_SEED_BYTES,
 } from './constants.ts'
-
+import { QRLTxSigner, signQRLTx } from './signer.ts'
 import { qrlSigningError } from './signing.ts'
+import { QRLMLDSA87Wallet } from './wallet.ts'
 
 import type { Input } from '@theqrl/rlp'
 import type { QRLAuthValues, QRLSigner } from './signing.ts'
@@ -31,6 +34,7 @@ import type {
   QRLDynamicFeeTxData,
   QRLDynamicFeeTxOptions,
 } from './types.ts'
+import type { QRLSignOptions, QRLWallet } from './wallet.ts'
 
 const MAX_UINT64 = (1n << 64n) - 1n
 
@@ -162,6 +166,41 @@ export class QRLDynamicFeeTransaction {
 
   public serialize(): Uint8Array {
     return concatBytes(new Uint8Array([this.type]), RLP.encode(this.raw() as Input))
+  }
+
+  /**
+   * Signs the transaction with the keys of a seed, as go-qrl signs it.
+   *
+   * The signed transaction is a new one, and this one is as it was:
+   * ```ts
+   * const signedTx = tx.sign(seed)
+   * ```
+   *
+   * The seed is that of a wallet, of 48 bytes, or the one go-qrl keeps for
+   * an account, of 51: a descriptor, and the seed after it. A wallet can be
+   * given in its place. The transaction is signed for the chain it names,
+   * and takes the descriptor and the public key of the wallet. Two
+   * signatures of one transaction differ, as those of go-qrl do, unless a
+   * deterministic one is asked for.
+   */
+  public sign(
+    seed: Uint8Array | QRLWallet,
+    options: QRLSignOptions = {},
+  ): QRLDynamicFeeTransaction {
+    // A wallet that is made here of a seed is done away with here.
+    const made = seed instanceof Uint8Array ? walletOfSeed(seed) : undefined
+    const wallet = made ?? (seed as QRLWallet)
+    if (typeof wallet?.sign !== 'function') {
+      throw qrlSigningError(
+        'INVALID_SEED',
+        'QRL transaction is signed with a seed, as bytes, or with a wallet',
+      )
+    }
+    try {
+      return signQRLTx(this, new QRLTxSigner(this.chainId), wallet, options)
+    } finally {
+      made?.zeroize()
+    }
   }
 
   /**
@@ -342,6 +381,21 @@ function authBytes(bytes: Uint8Array | undefined, length: number, decoded: boole
   const sized = new Uint8Array(length)
   sized.set(given.subarray(0, length))
   return sized
+}
+
+// The wallet of a seed, or of the seed go-qrl keeps for an account: a
+// descriptor, and the seed after it.
+function walletOfSeed(seed: Uint8Array): QRLMLDSA87Wallet {
+  if (seed.length === QRL_SEED_BYTES) {
+    return QRLMLDSA87Wallet.fromSeed(seed)
+  }
+  if (seed.length === QRL_EXTENDED_SEED_BYTES) {
+    return QRLMLDSA87Wallet.fromExtendedSeed(seed)
+  }
+  throw qrlSigningError(
+    'INVALID_SEED',
+    `QRL seed has ${seed.length} bytes, not ${QRL_SEED_BYTES}, or ${QRL_EXTENDED_SEED_BYTES} with its descriptor`,
+  )
 }
 
 function ofLength(code: string, name: string, bytes: Uint8Array, length: number): void {

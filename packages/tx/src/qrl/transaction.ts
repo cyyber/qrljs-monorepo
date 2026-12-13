@@ -5,6 +5,7 @@ import { QRL_DYNAMIC_FEE_TX_TYPE } from './constants.ts'
 import { QRLDynamicFeeTransaction } from './dynamicFee.ts'
 
 import type { QRLDynamicFeeTxData } from './types.ts'
+import type { QRLSignOptions, QRLWallet } from './wallet.ts'
 
 export class QRLTransaction {
   public readonly inner: QRLDynamicFeeTransaction
@@ -75,6 +76,14 @@ export class QRLTransaction {
 
   serialize(): Uint8Array {
     return this.inner.serialize()
+  }
+
+  /**
+   * The transaction signed with the keys of a seed, or with a wallet, as
+   * go-qrl signs it. This one is as it was.
+   */
+  sign(seed: Uint8Array | QRLWallet, options: QRLSignOptions = {}): QRLTransaction {
+    return new QRLTransaction(this.inner.sign(seed, options))
   }
 
   isContractCreation(): boolean {
