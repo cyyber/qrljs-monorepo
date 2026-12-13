@@ -2,10 +2,13 @@ import { VMError } from './errors.ts'
 import { Uint512, WORD_BYTES } from './uint512.ts'
 
 export class Memory {
+  // The buffer is kept larger than the memory in use. Memory that grows a word
+  // at a time would otherwise be copied each time it grows.
   private store = new Uint8Array(0)
+  private size = 0
 
   public length(): number {
-    return this.store.length
+    return this.size
   }
 
   public resize(size: number): void {
@@ -13,12 +16,15 @@ export class Memory {
       throw new VMError(`Invalid QRL memory size=${size}`)
     }
     const alignedSize = alignMemorySize(size)
-    if (alignedSize <= this.store.length) {
+    if (alignedSize <= this.size) {
       return
     }
-    const next = new Uint8Array(alignedSize)
-    next.set(this.store)
-    this.store = next
+    if (alignedSize > this.store.length) {
+      const next = new Uint8Array(Math.max(alignedSize, this.store.length * 2))
+      next.set(this.store.subarray(0, this.size))
+      this.store = next
+    }
+    this.size = alignedSize
   }
 
   public getCopy(offset: number, size: number): Uint8Array {

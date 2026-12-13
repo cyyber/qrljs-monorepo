@@ -40,6 +40,36 @@ describe('Memory', () => {
     assert.strictEqual(memory.length(), 128)
   })
 
+  it('keeps what it holds, and reads zeros past it, as it grows', () => {
+    const memory = new qrl.Memory()
+
+    for (let word = 0; word < 100; word++) {
+      memory.setWord(word * 64, qrl.Uint512.fromBigInt(BigInt(word + 1)))
+      assert.strictEqual(memory.length(), (word + 1) * 64)
+    }
+    for (let word = 0; word < 100; word++) {
+      assert.strictEqual(memory.getWord(word * 64).toBigInt(), BigInt(word + 1))
+    }
+
+    // What lies past the memory in use has never been written.
+    assert.isTrue(memory.getCopy(100 * 64, 640).every((byte) => byte === 0))
+    assert.strictEqual(memory.length(), 110 * 64)
+  })
+
+  it('does not copy the memory each time it grows by a word', { timeout: 5000 }, () => {
+    const memory = new qrl.Memory()
+    const zero = qrl.Uint512.fromBigInt(0n)
+
+    // A loop that clears an array writes memory like this. Copying the memory
+    // at every word took minutes for the size a block's gas can pay for.
+    const words = 100_000
+    for (let word = 0; word < words; word++) {
+      memory.setWord(word * 64, zero)
+    }
+
+    assert.strictEqual(memory.length(), words * 64)
+  })
+
   it('does not grow memory for zero-length reads', () => {
     const memory = new qrl.Memory()
 
