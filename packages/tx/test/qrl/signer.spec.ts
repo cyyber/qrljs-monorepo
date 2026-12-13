@@ -14,7 +14,7 @@ const SIGNED_HASH = `0x${'7df99dd9c16f84f8f0a11e8d80394031bc04b762207aac1f4cbfea
 const SIGNING_HASH_5 = `0x${'60c32ab73da1830de76933b9839a8ad5c2d4cf5a3e64af175602468f1f70f98b'}${'aaa9724fef086ca69274775f86612b48978e23c0fc76e14653816a8fad0cfd7c'}`
 const SIGNED_HASH_5 = `0x${'696ea359ec860fe96ac6013514ed5c4435ade944c299469973fc17a927e937e1'}${'913d08d45e63dcfc6c7ba8648415fac8663f1716cdc366555ec07ab213f6f6bc'}`
 
-const wallet = qrl.QRLMLDSA87Wallet.fromSeed(SEED)
+const wallet = qrl.MLDSA87Wallet.fromSeed(SEED)
 // go-qrl was asked for deterministic signatures, to have them made again here.
 const deterministic: qrl.QRLWallet = {
   descriptor: wallet.descriptor,
@@ -368,7 +368,7 @@ describe('QRLTxSigner', () => {
       return copy
     }
     const weak = new Uint8Array(2592)
-    const other = qrl.QRLMLDSA87Wallet.fromSeed(new Uint8Array(48))
+    const other = qrl.MLDSA87Wallet.fromSeed(new Uint8Array(48))
 
     // Each of the checks, in the order go-qrl makes them.
     assert.strictEqual(refusal({}, qrl.createQRLTxSigner(2n)), 'INVALID_CHAIN_ID')

@@ -114,23 +114,21 @@ describe('QRL mnemonic', () => {
   })
 
   it('gives the mnemonic of a wallet, and the wallet of a mnemonic, as go-qrllib does', () => {
-    const wallet = qrl.QRLMLDSA87Wallet.fromSeed(SEED)
+    const wallet = qrl.MLDSA87Wallet.fromSeed(SEED)
     assert.strictEqual(wallet.getMnemonic(), MNEMONIC)
     assert.strictEqual(MNEMONIC.split(' ').length, 34)
 
-    const restored = qrl.QRLMLDSA87Wallet.fromMnemonic(MNEMONIC)
+    const restored = qrl.MLDSA87Wallet.fromMnemonic(MNEMONIC)
     assert.strictEqual(bytesToHex(restored.getAddress().toBytes()), ADDRESS)
     assert.deepEqual(restored.publicKey, wallet.publicKey)
     assert.deepEqual(restored.getExtendedSeed(), wallet.getExtendedSeed())
     assert.strictEqual(restored.getMnemonic(), MNEMONIC)
 
     // A wallet that is generated is the wallet of its mnemonic.
-    const generated = qrl.QRLMLDSA87Wallet.generate()
+    const generated = qrl.MLDSA87Wallet.generate()
     const words = generated.getMnemonic()
     assert.strictEqual(words.split(' ').length, 34)
-    assert.isTrue(
-      qrl.QRLMLDSA87Wallet.fromMnemonic(words).getAddress().equals(generated.getAddress()),
-    )
+    assert.isTrue(qrl.MLDSA87Wallet.fromMnemonic(words).getAddress().equals(generated.getAddress()))
     // And it signs a transaction as that wallet.
     const tx = new qrl.QRLDynamicFeeTransaction({
       chainId: 1n,
@@ -139,13 +137,13 @@ describe('QRL mnemonic', () => {
       gasFeeCap: 2n,
       gasLimit: 21000n,
     })
-    const signed = tx.sign(qrl.QRLMLDSA87Wallet.fromMnemonic(words))
+    const signed = tx.sign(qrl.MLDSA87Wallet.fromMnemonic(words))
     assert.isTrue(qrl.createQRLTxSigner(1n).sender(signed).equals(generated.getAddress()))
 
     // What go-qrllib refuses: what is no mnemonic, words that are not those
     // of an extended seed, and a descriptor that is not one of ML-DSA-87.
     const restore = (mnemonic: string): string =>
-      code(() => qrl.QRLMLDSA87Wallet.fromMnemonic(mnemonic))
+      code(() => qrl.MLDSA87Wallet.fromMnemonic(mnemonic))
     const listed = MNEMONIC.split(' ')
     assert.strictEqual(restore(listed.slice(0, 33).join(' ')), 'INVALID_MNEMONIC')
     assert.strictEqual(restore(MNEMONIC.toUpperCase()), 'INVALID_MNEMONIC')

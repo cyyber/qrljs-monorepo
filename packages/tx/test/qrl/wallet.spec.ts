@@ -26,9 +26,9 @@ function code(action: () => unknown): string {
   return assert.fail('Expected to be refused')
 }
 
-describe('QRLMLDSA87Wallet', () => {
+describe('MLDSA87Wallet', () => {
   it('makes the keys and the address go-qrl makes of a seed', () => {
-    const wallet = qrl.QRLMLDSA87Wallet.fromSeed(SEED)
+    const wallet = qrl.MLDSA87Wallet.fromSeed(SEED)
 
     assert.deepEqual(wallet.descriptor, new Uint8Array([1, 0, 0]))
     assert.strictEqual(wallet.publicKey.length, qrl.QRL_MLDSA87_PUBLIC_KEY_BYTES)
@@ -37,7 +37,7 @@ describe('QRLMLDSA87Wallet', () => {
     assert.strictEqual(bytesToHex(wallet.getExtendedSeed()), EXTENDED_SEED)
 
     // The extended seed is the descriptor and the seed: it gives the wallet again.
-    const again = qrl.QRLMLDSA87Wallet.fromExtendedSeed(hexToBytes(EXTENDED_SEED))
+    const again = qrl.MLDSA87Wallet.fromExtendedSeed(hexToBytes(EXTENDED_SEED))
     assert.deepEqual(again.publicKey, wallet.publicKey)
     // The address is that of the public key and the descriptor.
     assert.strictEqual(
@@ -47,16 +47,16 @@ describe('QRLMLDSA87Wallet', () => {
 
     // The seed is copied: the wallet is not that of what the seed is changed to.
     const seed = new Uint8Array(SEED)
-    const kept = qrl.QRLMLDSA87Wallet.fromSeed(seed)
+    const kept = qrl.MLDSA87Wallet.fromSeed(seed)
     seed.fill(0)
     assert.strictEqual(bytesToHex(kept.getExtendedSeed()), EXTENDED_SEED)
-    const other = qrl.QRLMLDSA87Wallet.fromSeed(seed)
+    const other = qrl.MLDSA87Wallet.fromSeed(seed)
     assert.notDeepEqual(other.publicKey, wallet.publicKey)
     assert.notStrictEqual(bytesToHex(other.getAddress().toBytes()), ADDRESS)
   })
 
   it('signs a digest as go-qrl does', () => {
-    const wallet = qrl.QRLMLDSA87Wallet.fromSeed(SEED)
+    const wallet = qrl.MLDSA87Wallet.fromSeed(SEED)
     const context = qrl.qrlSigningContext(wallet.descriptor)
     // "ZOND", the version 1, and the descriptor.
     assert.strictEqual(bytesToHex(context), '0x5a4f4e4401010000')
@@ -82,16 +82,16 @@ describe('QRLMLDSA87Wallet', () => {
 
   it('refuses the seeds, digests, keys and descriptors go-qrl refuses', () => {
     assert.strictEqual(
-      code(() => qrl.QRLMLDSA87Wallet.fromSeed(SEED.subarray(1))),
+      code(() => qrl.MLDSA87Wallet.fromSeed(SEED.subarray(1))),
       'INVALID_SEED',
     )
     assert.strictEqual(
-      code(() => qrl.QRLMLDSA87Wallet.fromSeed(new Uint8Array(49))),
+      code(() => qrl.MLDSA87Wallet.fromSeed(new Uint8Array(49))),
       'INVALID_SEED',
     )
     const extended = hexToBytes(EXTENDED_SEED)
     assert.strictEqual(
-      code(() => qrl.QRLMLDSA87Wallet.fromExtendedSeed(extended.subarray(1))),
+      code(() => qrl.MLDSA87Wallet.fromExtendedSeed(extended.subarray(1))),
       'INVALID_SEED',
     )
     // A wallet of another type, and a descriptor with more than a type.
@@ -104,14 +104,14 @@ describe('QRLMLDSA87Wallet', () => {
       const changed = new Uint8Array(extended)
       changed.set(descriptor)
       assert.strictEqual(
-        code(() => qrl.QRLMLDSA87Wallet.fromExtendedSeed(changed)),
+        code(() => qrl.MLDSA87Wallet.fromExtendedSeed(changed)),
         'INVALID_DESCRIPTOR',
       )
       assert.isFalse(qrl.isValidQRLDescriptor(new Uint8Array(descriptor)))
     }
     assert.isFalse(qrl.isValidQRLDescriptor(new Uint8Array([1, 0])))
 
-    const wallet = qrl.QRLMLDSA87Wallet.fromSeed(SEED)
+    const wallet = qrl.MLDSA87Wallet.fromSeed(SEED)
     assert.strictEqual(
       code(() => wallet.sign(DIGEST.subarray(1))),
       'INVALID_DIGEST',
@@ -152,7 +152,7 @@ describe('QRLMLDSA87Wallet', () => {
   })
 
   it('generates a wallet of a random seed, as go-qrl does', () => {
-    const wallet = qrl.QRLMLDSA87Wallet.generate()
+    const wallet = qrl.MLDSA87Wallet.generate()
     assert.deepEqual(wallet.descriptor, new Uint8Array([1, 0, 0]))
     assert.strictEqual(wallet.publicKey.length, qrl.QRL_MLDSA87_PUBLIC_KEY_BYTES)
 
@@ -161,11 +161,11 @@ describe('QRLMLDSA87Wallet', () => {
     assert.strictEqual(extended.length, qrl.QRL_EXTENDED_SEED_BYTES)
     assert.deepEqual(extended.subarray(0, 3), wallet.descriptor)
     assert.isTrue(extended.subarray(3).some((byte) => byte !== 0))
-    const again = qrl.QRLMLDSA87Wallet.fromExtendedSeed(extended)
+    const again = qrl.MLDSA87Wallet.fromExtendedSeed(extended)
     assert.deepEqual(again.publicKey, wallet.publicKey)
     assert.isTrue(again.getAddress().equals(wallet.getAddress()))
     assert.isTrue(
-      qrl.QRLMLDSA87Wallet.fromSeed(extended.subarray(3)).getAddress().equals(wallet.getAddress()),
+      qrl.MLDSA87Wallet.fromSeed(extended.subarray(3)).getAddress().equals(wallet.getAddress()),
     )
 
     // It signs as any wallet does.
@@ -184,7 +184,7 @@ describe('QRLMLDSA87Wallet', () => {
     assert.isTrue(signer.sender(tx.sign(extended)).equals(wallet.getAddress()))
 
     // No two are the same.
-    const other = qrl.QRLMLDSA87Wallet.generate()
+    const other = qrl.MLDSA87Wallet.generate()
     assert.notDeepEqual(other.getExtendedSeed(), extended)
     assert.notDeepEqual(other.publicKey, wallet.publicKey)
     assert.isFalse(other.getAddress().equals(wallet.getAddress()))
@@ -199,7 +199,7 @@ describe('QRLMLDSA87Wallet', () => {
       return array
     })
     try {
-      const known = qrl.QRLMLDSA87Wallet.generate()
+      const known = qrl.MLDSA87Wallet.generate()
       assert.strictEqual(bytesToHex(known.getAddress().toBytes()), ADDRESS)
       assert.strictEqual(bytesToHex(keccak_512(known.publicKey)), PUBLIC_KEY_HASH)
       assert.strictEqual(bytesToHex(known.getExtendedSeed()), EXTENDED_SEED)
@@ -212,7 +212,7 @@ describe('QRLMLDSA87Wallet', () => {
   })
 
   it('has no keys after they are overwritten', () => {
-    const wallet = qrl.QRLMLDSA87Wallet.fromSeed(SEED)
+    const wallet = qrl.MLDSA87Wallet.fromSeed(SEED)
     wallet.zeroize()
 
     assert.strictEqual(

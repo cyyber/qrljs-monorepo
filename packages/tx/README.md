@@ -40,7 +40,7 @@ leaves the one it is called on as it was. A wallet can be given in place of a
 seed, which saves making its keys again for each transaction:
 
 ```ts
-const wallet = qrl.QRLMLDSA87Wallet.fromSeed(seed)
+const wallet = qrl.MLDSA87Wallet.fromSeed(seed)
 
 const signed = tx.sign(wallet)
 signer.sender(signed).equals(wallet.getAddress()) // true
@@ -50,7 +50,7 @@ A new wallet is generated of a random seed, as go-qrl generates one. Its seed
 is the only way back to its keys, so it has to be kept:
 
 ```ts
-const wallet = qrl.QRLMLDSA87Wallet.generate()
+const wallet = qrl.MLDSA87Wallet.generate()
 
 // The descriptor and the seed after it, 51 bytes: what go-qrl keeps for an
 // account, and what `tx.sign` and `fromExtendedSeed` take.
@@ -63,7 +63,7 @@ write it in, and the wallet made of them again:
 ```ts
 const mnemonic = wallet.getMnemonic()
 
-const same = qrl.QRLMLDSA87Wallet.fromMnemonic(mnemonic)
+const same = qrl.MLDSA87Wallet.fromMnemonic(mnemonic)
 same.getAddress().equals(wallet.getAddress()) // true
 ```
 

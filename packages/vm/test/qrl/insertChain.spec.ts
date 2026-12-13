@@ -227,7 +227,7 @@ describe('insertQRLChain', () => {
     // A block with two transfers of the wallet of the seed 01 02 .. 30, as
     // go-qrl built it and took it: the hashes, the roots and the balances
     // are those go-qrl has.
-    const wallet = txQrl.QRLMLDSA87Wallet.fromSeed(Uint8Array.from({ length: 48 }, (_, i) => i + 1))
+    const wallet = txQrl.MLDSA87Wallet.fromSeed(Uint8Array.from({ length: 48 }, (_, i) => i + 1))
     // go-qrl was asked for deterministic signatures, to have them made again here.
     const deterministic: txQrl.QRLWallet = {
       descriptor: wallet.descriptor,

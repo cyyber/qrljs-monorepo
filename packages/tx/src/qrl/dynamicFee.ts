@@ -25,7 +25,7 @@ import {
 } from './constants.ts'
 import { QRLTxSigner, signQRLTx } from './signer.ts'
 import { qrlSigningError } from './signing.ts'
-import { QRLMLDSA87Wallet } from './wallet.ts'
+import { MLDSA87Wallet } from './wallet.ts'
 
 import type { Input } from '@theqrl/rlp'
 import type { QRLAuthValues, QRLSigner } from './signing.ts'
@@ -385,12 +385,12 @@ function authBytes(bytes: Uint8Array | undefined, length: number, decoded: boole
 
 // The wallet of a seed, or of the seed go-qrl keeps for an account: a
 // descriptor, and the seed after it.
-function walletOfSeed(seed: Uint8Array): QRLMLDSA87Wallet {
+function walletOfSeed(seed: Uint8Array): MLDSA87Wallet {
   if (seed.length === QRL_SEED_BYTES) {
-    return QRLMLDSA87Wallet.fromSeed(seed)
+    return MLDSA87Wallet.fromSeed(seed)
   }
   if (seed.length === QRL_EXTENDED_SEED_BYTES) {
-    return QRLMLDSA87Wallet.fromExtendedSeed(seed)
+    return MLDSA87Wallet.fromExtendedSeed(seed)
   }
   throw qrlSigningError(
     'INVALID_SEED',

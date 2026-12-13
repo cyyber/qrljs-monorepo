@@ -93,7 +93,7 @@ export function qrlAddressFromPublicKey(
 }
 
 /** A wallet of ML-DSA-87 keys, made of a seed as go-qrl makes it. */
-export class QRLMLDSA87Wallet implements QRLWallet {
+export class MLDSA87Wallet implements QRLWallet {
   public readonly descriptor: Uint8Array
   public readonly publicKey: Uint8Array
 
@@ -119,22 +119,22 @@ export class QRLMLDSA87Wallet implements QRLWallet {
    * A new wallet, as go-qrl generates one: of a seed of 48 random bytes.
    * The seed is the only way back to its keys, and getExtendedSeed gives it.
    */
-  public static generate(): QRLMLDSA87Wallet {
+  public static generate(): MLDSA87Wallet {
     const seed = randomBytes(QRL_SEED_BYTES)
     try {
-      return new QRLMLDSA87Wallet(seed)
+      return new MLDSA87Wallet(seed)
     } finally {
       seed.fill(0)
     }
   }
 
   /** The wallet of a seed of 48 bytes. */
-  public static fromSeed(seed: Uint8Array): QRLMLDSA87Wallet {
-    return new QRLMLDSA87Wallet(seed)
+  public static fromSeed(seed: Uint8Array): MLDSA87Wallet {
+    return new MLDSA87Wallet(seed)
   }
 
   /** The wallet of an extended seed: a descriptor, and the seed after it. */
-  public static fromExtendedSeed(extendedSeed: Uint8Array): QRLMLDSA87Wallet {
+  public static fromExtendedSeed(extendedSeed: Uint8Array): MLDSA87Wallet {
     if (!(extendedSeed instanceof Uint8Array) || extendedSeed.length !== QRL_EXTENDED_SEED_BYTES) {
       throw qrlSigningError(
         'INVALID_SEED',
@@ -144,7 +144,7 @@ export class QRLMLDSA87Wallet implements QRLWallet {
     if (!isValidQRLDescriptor(extendedSeed.subarray(0, QRL_DESCRIPTOR_BYTES))) {
       throw qrlSigningError('INVALID_DESCRIPTOR', 'QRL descriptor is not one of ML-DSA-87')
     }
-    return new QRLMLDSA87Wallet(extendedSeed.subarray(QRL_DESCRIPTOR_BYTES))
+    return new MLDSA87Wallet(extendedSeed.subarray(QRL_DESCRIPTOR_BYTES))
   }
 
   /**
@@ -152,10 +152,10 @@ export class QRLMLDSA87Wallet implements QRLWallet {
    * them. They are read as go-qrl reads them: as they are in its list, with
    * one space between two.
    */
-  public static fromMnemonic(mnemonic: string): QRLMLDSA87Wallet {
+  public static fromMnemonic(mnemonic: string): MLDSA87Wallet {
     const extendedSeed = qrlMnemonicToBytes(mnemonic)
     try {
-      return QRLMLDSA87Wallet.fromExtendedSeed(extendedSeed)
+      return MLDSA87Wallet.fromExtendedSeed(extendedSeed)
     } finally {
       extendedSeed.fill(0)
     }

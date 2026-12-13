@@ -74,7 +74,7 @@ describe('runQRLTx', () => {
   })
 
   it('derives the sender of a transaction from its signature as go-qrl does', async () => {
-    const wallet = txQrl.QRLMLDSA87Wallet.fromSeed(Uint8Array.from({ length: 48 }, (_, i) => i + 1))
+    const wallet = txQrl.MLDSA87Wallet.fromSeed(Uint8Array.from({ length: 48 }, (_, i) => i + 1))
     const signer = txQrl.createQRLTxSigner(1n)
     const from = wallet.getAddress()
     const funded = async (): Promise<stateQrl.QRLStateManager> => {
@@ -114,7 +114,7 @@ describe('runQRLTx', () => {
     const other = txQrl.signQRLTx(
       tx({ gasFeeCap: 1n }),
       signer,
-      txQrl.QRLMLDSA87Wallet.fromSeed(new Uint8Array(48)),
+      txQrl.MLDSA87Wallet.fromSeed(new Uint8Array(48)),
     )
     const poor = await refusal(async () =>
       qrl.runQRLTx({ tx: other, stateManager: await funded(), context }),
