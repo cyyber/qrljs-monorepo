@@ -3,13 +3,13 @@ import { qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
 
 import {
-  type QRLTraceFrame,
+  type TraceFrame,
   createFrameCollector,
   createRawStructLogCollector,
 } from '../../src/qrl/tracer.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
 interface FeedEvent {
@@ -54,7 +54,7 @@ function runFeed(
           if (counters !== undefined) {
             counters.stackReads += 1
           }
-          return [evmQrl.QRLUint512.fromBigInt(1n)]
+          return [evmQrl.Uint512.fromBigInt(1n)]
         },
         memory: () => {
           if (counters !== undefined) {
@@ -92,7 +92,7 @@ describe('structLog collector truncation', () => {
       depth: 0,
       code: new Uint8Array([0x01]),
       gasLeft: 100n,
-      stack: () => [evmQrl.QRLUint512.fromBigInt(42n)],
+      stack: () => [evmQrl.Uint512.fromBigInt(42n)],
       memory: () => new Uint8Array([1, 2]),
     })
 
@@ -134,7 +134,7 @@ describe('structLog collector truncation', () => {
   })
 
   it('records interleaved frame steps and exposes collector failures', () => {
-    const root: QRLTraceFrame = {
+    const root: TraceFrame = {
       kind: 'call' as const,
       depth: 0,
       input: new Uint8Array(0),

@@ -1,7 +1,7 @@
-import { QRLVMError } from './errors.ts'
-import { QRLUint512, QRL_WORD_BYTES } from './uint512.ts'
+import { VMError } from './errors.ts'
+import { Uint512, WORD_BYTES } from './uint512.ts'
 
-export class QRLMemory {
+export class Memory {
   private store = new Uint8Array(0)
 
   public length(): number {
@@ -10,7 +10,7 @@ export class QRLMemory {
 
   public resize(size: number): void {
     if (!Number.isSafeInteger(size) || size < 0) {
-      throw new QRLVMError(`Invalid QRL memory size=${size}`)
+      throw new VMError(`Invalid QRL memory size=${size}`)
     }
     const alignedSize = alignMemorySize(size)
     if (alignedSize <= this.store.length) {
@@ -30,14 +30,14 @@ export class QRLMemory {
     return new Uint8Array(this.store.subarray(offset, offset + size))
   }
 
-  public getWord(offset: number): QRLUint512 {
-    return QRLUint512.fromBytes(this.getCopy(offset, QRL_WORD_BYTES))
+  public getWord(offset: number): Uint512 {
+    return Uint512.fromBytes(this.getCopy(offset, WORD_BYTES))
   }
 
   public set(offset: number, size: number, value: Uint8Array): void {
     this.assertRange(offset, size)
     if (value.length < size) {
-      throw new QRLVMError('QRL memory write value is shorter than size')
+      throw new VMError('QRL memory write value is shorter than size')
     }
     if (size === 0) {
       // An empty write touches no memory, whatever its offset is.
@@ -47,17 +47,17 @@ export class QRLMemory {
     this.store.set(value.subarray(0, size), offset)
   }
 
-  public setWord(offset: number, value: QRLUint512): void {
-    this.set(offset, QRL_WORD_BYTES, value.toBytes64())
+  public setWord(offset: number, value: Uint512): void {
+    this.set(offset, WORD_BYTES, value.toBytes64())
   }
 
-  public setByte(offset: number, value: QRLUint512): void {
+  public setByte(offset: number, value: Uint512): void {
     this.set(offset, 1, new Uint8Array([Number(value.toBigInt() & 0xffn)]))
   }
 
   private assertRange(offset: number, size: number): void {
     if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(size) || offset < 0 || size < 0) {
-      throw new QRLVMError(`Invalid QRL memory range offset=${offset} size=${size}`)
+      throw new VMError(`Invalid QRL memory range offset=${offset} size=${size}`)
     }
   }
 }
@@ -66,5 +66,5 @@ function alignMemorySize(size: number): number {
   if (size === 0) {
     return 0
   }
-  return Math.ceil(size / QRL_WORD_BYTES) * QRL_WORD_BYTES
+  return Math.ceil(size / WORD_BYTES) * WORD_BYTES
 }

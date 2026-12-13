@@ -7,8 +7,8 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
 // Blocks that pay withdrawals, on two chains of one genesis, as they were
@@ -26,17 +26,17 @@ const B2_HASH = `0x${'92a6c8210fa00970b64ebeacd029f0b5e062e2c6bc411cf0e43545de22
 const ALLOC = { [address(0x01).toString()]: { balance: 5n } }
 
 async function child(
-  parent: blockQrl.QRLBlock,
+  parent: blockQrl.Block,
   extra: string,
   seconds: bigint,
   stateRoot: string,
   ...paid: Array<[index: bigint, validatorIndex: bigint, to: number, amount: bigint]>
-): Promise<blockQrl.QRLBlock> {
+): Promise<blockQrl.Block> {
   const withdrawals = paid.map(
     ([index, validatorIndex, to, amount]) =>
-      new blockQrl.QRLWithdrawal({ index, validatorIndex, address: address(to), amount }),
+      new blockQrl.Withdrawal({ index, validatorIndex, address: address(to), amount }),
   )
-  return new blockQrl.QRLBlock({
+  return new blockQrl.Block({
     header: {
       parentHash: parent.hash(),
       number: parent.header.number + 1n,
@@ -45,14 +45,14 @@ async function child(
       extraData: new TextEncoder().encode(extra),
       baseFee: parent.header.calcNextBaseFee(),
       stateRoot: hexToBytes(stateRoot as `0x${string}`),
-      withdrawalsRoot: await blockQrl.genQRLWithdrawalsRoot(withdrawals),
+      withdrawalsRoot: await blockQrl.genWithdrawalsRoot(withdrawals),
     },
     withdrawals,
   })
 }
 
-async function setup(stateOptions: stateQrl.QRLStateManagerOptions = {}) {
-  const blockchain = await chainQrl.createQRLBlockchain({
+async function setup(stateOptions: stateQrl.StateManagerOptions = {}) {
+  const blockchain = await chainQrl.createBlockchain({
     genesis: {
       timestamp: 1000n,
       extraData: new TextEncoder().encode('qrl'),
@@ -61,9 +61,9 @@ async function setup(stateOptions: stateQrl.QRLStateManagerOptions = {}) {
       alloc: ALLOC,
     },
   })
-  const stateManager = new stateQrl.QRLStateManager(stateOptions)
+  const stateManager = new stateQrl.StateManager(stateOptions)
   await stateManager.applyGenesisState(ALLOC)
-  const vm = new qrl.QRLVM({ stateManager, blockchain, context: { chainId: 1n } })
+  const vm = new qrl.VM({ stateManager, blockchain, context: { chainId: 1n } })
 
   const genesis = blockchain.genesisBlock
   const a1 = await child(genesis, 'a', 10n, ROOTS.a1, [0n, 1n, 0x0a, 3n])
@@ -110,7 +110,7 @@ async function code(action: () => Promise<unknown>): Promise<string> {
   return assert.fail('Expected to be refused')
 }
 
-describe('insertQRLChain', () => {
+describe('insertChain', () => {
   it('takes blocks into a chain as go-qrl does', async () => {
     const { vm, blockchain, a1, a2, a3, b1, b2, bad, chain } = await setup()
     assert.strictEqual(bytesToHex(a3.hash()), A3_HASH)
@@ -191,23 +191,23 @@ describe('insertQRLChain', () => {
     assert.strictEqual(await chain(), 'genesis | genesis | 0 0 0')
 
     // The header before the body, the body before the result.
-    const withdrawal = new blockQrl.QRLWithdrawal({
+    const withdrawal = new blockQrl.Withdrawal({
       index: 9n,
       validatorIndex: 9n,
       address: address(0x0d),
       amount: 9n,
     })
-    const late = new blockQrl.QRLBlock({
+    const late = new blockQrl.Block({
       header: { ...a1.header, timestamp: genesis.header.timestamp, stateRoot: new Uint8Array(64) },
       withdrawals: [withdrawal],
     })
     assert.strictEqual(await code(() => vm.insertChain([late])), 'INVALID_TIMESTAMP')
-    const tampered = new blockQrl.QRLBlock({
+    const tampered = new blockQrl.Block({
       header: { ...a1.header, stateRoot: new Uint8Array(64) },
       withdrawals: [withdrawal],
     })
     assert.strictEqual(await code(() => vm.insertChain([tampered])), 'WITHDRAWALS_ROOT_MISMATCH')
-    const wrong = new blockQrl.QRLBlock({
+    const wrong = new blockQrl.Block({
       header: { ...a1.header, stateRoot: new Uint8Array(64) },
       withdrawals: [...a1.withdrawals],
     })
@@ -217,7 +217,7 @@ describe('insertQRLChain', () => {
 
     // The blocks before the one that is refused are in the chain.
     assert.strictEqual(
-      await code(() => vm.insertChain([a1, a2, new blockQrl.QRLBlock({ header: a3.header })])),
+      await code(() => vm.insertChain([a1, a2, new blockQrl.Block({ header: a3.header })])),
       'WITHDRAWALS_ROOT_MISMATCH',
     )
     assert.strictEqual(await chain(), 'a2 | genesis a1 a2 | 7000000000 0 0')
@@ -229,7 +229,7 @@ describe('insertQRLChain', () => {
     // are those go-qrl has.
     const wallet = txQrl.MLDSA87Wallet.fromSeed(Uint8Array.from({ length: 48 }, (_, i) => i + 1))
     // go-qrl was asked for deterministic signatures, to have them made again here.
-    const deterministic: txQrl.QRLWallet = {
+    const deterministic: txQrl.Wallet = {
       descriptor: wallet.descriptor,
       publicKey: wallet.publicKey,
       getAddress: () => wallet.getAddress(),
@@ -237,7 +237,7 @@ describe('insertQRLChain', () => {
     }
     const from = wallet.getAddress()
     const alloc = { [from.toString()]: { balance: 10n ** 18n } }
-    const blockchain = await chainQrl.createQRLBlockchain({
+    const blockchain = await chainQrl.createBlockchain({
       genesis: {
         timestamp: 1000n,
         extraData: new TextEncoder().encode('qrl'),
@@ -251,14 +251,14 @@ describe('insertQRLChain', () => {
       bytesToHex(genesis.hash()),
       `0x${'c9367be7020ac7cee5c3d41b63398d7395f6dd4cc1cbbcc7e9bba1faa749debd'}${'c7c17803420291c44b9dec9d6e70d4fd529e49827d1d939632c661614975a266'}`,
     )
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     await stateManager.applyGenesisState(alloc)
-    const vm = new qrl.QRLVM({ stateManager, blockchain, context: { chainId: 1n } })
+    const vm = new qrl.VM({ stateManager, blockchain, context: { chainId: 1n } })
 
-    const signer = txQrl.createQRLTxSigner(1n)
+    const signer = txQrl.createTxSigner(1n)
     const transfer = (nonce: bigint, value: bigint) =>
-      txQrl.signQRLTx(
-        new txQrl.QRLDynamicFeeTransaction({
+      txQrl.signTx(
+        new txQrl.DynamicFeeTransaction({
           chainId: 1n,
           nonce,
           gasTipCap: 2n,
@@ -270,8 +270,8 @@ describe('insertQRLChain', () => {
         signer,
         deterministic,
       )
-    const block = async (transactions: txQrl.QRLDynamicFeeTransaction[]) =>
-      new blockQrl.QRLBlock({
+    const block = async (transactions: txQrl.DynamicFeeTransaction[]) =>
+      new blockQrl.Block({
         header: {
           parentHash: genesis.hash(),
           number: 1n,
@@ -287,8 +287,8 @@ describe('insertQRLChain', () => {
           receiptsRoot: hexToBytes(
             `0x${'b37715c7e4a96abd1e2b4dfe42cd1bd3508a29e5e4282387912c6105baeeebd8'}${'58817b58bbb72e42999daf954fa837ffc989f7b700e95602106e4255f0d4af41'}`,
           ),
-          transactionsRoot: await blockQrl.genQRLTransactionsRoot(transactions),
-          withdrawalsRoot: await blockQrl.genQRLWithdrawalsRoot([]),
+          transactionsRoot: await blockQrl.genTransactionsRoot(transactions),
+          withdrawalsRoot: await blockQrl.genWithdrawalsRoot([]),
         },
         transactions,
         withdrawals: [],
@@ -306,19 +306,19 @@ describe('insertQRLChain', () => {
     signature[100] ^= 1
     const changed = await block([
       transfers[0],
-      new txQrl.QRLDynamicFeeTransaction({ ...transfers[1], signature }),
+      new txQrl.DynamicFeeTransaction({ ...transfers[1], signature }),
     ])
-    let refused: qrl.QRLRunBlockError | undefined
+    let refused: qrl.RunBlockError | undefined
     try {
       await vm.insertChain([changed])
     } catch (error) {
-      refused = error as qrl.QRLRunBlockError
+      refused = error as qrl.RunBlockError
     }
     assert.strictEqual(refused?.code, 'INVALID_TRANSACTION')
     assert.strictEqual(refused?.txIndex, 1)
-    const cause = refused?.cause as qrl.QRLRunTxError
+    const cause = refused?.cause as qrl.RunTxError
     assert.strictEqual(cause.code, 'INVALID_SENDER')
-    assert.strictEqual((cause.cause as txQrl.QRLSigningError).code, 'INVALID_SIGNATURE')
+    assert.strictEqual((cause.cause as txQrl.SigningError).code, 'INVALID_SIGNATURE')
     assert.deepEqual((await blockchain.getCanonicalHeadBlock()).hash(), genesis.hash())
     assert.strictEqual(await stateManager.getNonce(from), 0n)
 
@@ -364,9 +364,9 @@ describe('insertQRLChain', () => {
   it('needs a blockchain that blocks can be taken into', async () => {
     const { stateManager, a1, blockchain } = await setup()
 
-    const without = new qrl.QRLVM({ stateManager })
+    const without = new qrl.VM({ stateManager })
     assert.strictEqual(await code(() => without.insertChain([a1])), 'NO_BLOCKCHAIN')
-    const checking = new qrl.QRLVM({
+    const checking = new qrl.VM({
       stateManager,
       blockchain: { validateHeader: (header) => blockchain.validateHeader(header) },
     })
@@ -375,7 +375,7 @@ describe('insertQRLChain', () => {
     assert.strictEqual(await code(() => checking.resetCanonicalHead(0n)), 'NO_BLOCKCHAIN')
 
     // Without a VM, the blocks are taken with a blockchain and a state manager.
-    const results = await qrl.insertQRLChain({
+    const results = await qrl.insertChain({
       blocks: [a1],
       blockchain,
       stateManager,

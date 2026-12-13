@@ -19,15 +19,15 @@ function code(action: () => unknown): string {
   try {
     action()
   } catch (error) {
-    assert.instanceOf(error, qrl.QRLSigningError)
-    return (error as qrl.QRLSigningError).code
+    assert.instanceOf(error, qrl.SigningError)
+    return (error as qrl.SigningError).code
   }
   return assert.fail('Expected to be refused')
 }
 
 describe('QRL mnemonic', () => {
   it('has the word list of go-qrllib', () => {
-    const words = qrl.QRL_MNEMONIC_WORD_LIST
+    const words = qrl.MNEMONIC_WORD_LIST
     // A word for each value of 12 bits.
     assert.strictEqual(words.length, 4096)
     assert.strictEqual(new Set(words).size, 4096)
@@ -42,7 +42,7 @@ describe('QRL mnemonic', () => {
   })
 
   it('writes bytes as the words go-qrllib writes them as', () => {
-    const written = (hex: `0x${string}`): string => qrl.qrlBytesToMnemonic(hexToBytes(hex))
+    const written = (hex: `0x${string}`): string => qrl.bytesToMnemonic(hexToBytes(hex))
 
     assert.strictEqual(written('0x'), '')
     assert.strictEqual(written('0x000000'), 'aback aback')
@@ -60,7 +60,7 @@ describe('QRL mnemonic', () => {
   })
 
   it('reads words as go-qrllib reads them', () => {
-    const read = (mnemonic: string): string => bytesToHex(qrl.qrlMnemonicToBytes(mnemonic))
+    const read = (mnemonic: string): string => bytesToHex(qrl.mnemonicToBytes(mnemonic))
 
     assert.strictEqual(read('aback aback'), '0x000000')
     assert.strictEqual(read('zurich zurich'), '0xffffff')
@@ -98,17 +98,17 @@ describe('QRL mnemonic', () => {
       )
     }
     assert.strictEqual(
-      code(() => qrl.qrlMnemonicToBytes(['aback', 'aback'] as unknown as string)),
+      code(() => qrl.mnemonicToBytes(['aback', 'aback'] as unknown as string)),
       'INVALID_MNEMONIC',
     )
 
     // The bytes of the words of bytes are those bytes.
     for (let length = 0; length <= 60; length += 3) {
       const bytes = Uint8Array.from({ length }, (_, i) => (i * 73 + length * 31 + 5) & 0xff)
-      const mnemonic = qrl.qrlBytesToMnemonic(bytes)
+      const mnemonic = qrl.bytesToMnemonic(bytes)
       assert.strictEqual(mnemonic === '' ? 0 : mnemonic.split(' ').length, (length / 3) * 2)
       if (length > 0) {
-        assert.deepEqual(qrl.qrlMnemonicToBytes(mnemonic), bytes)
+        assert.deepEqual(qrl.mnemonicToBytes(mnemonic), bytes)
       }
     }
   })
@@ -130,7 +130,7 @@ describe('QRL mnemonic', () => {
     assert.strictEqual(words.split(' ').length, 34)
     assert.isTrue(qrl.MLDSA87Wallet.fromMnemonic(words).getAddress().equals(generated.getAddress()))
     // And it signs a transaction as that wallet.
-    const tx = new qrl.QRLDynamicFeeTransaction({
+    const tx = new qrl.DynamicFeeTransaction({
       chainId: 1n,
       nonce: 0n,
       gasTipCap: 1n,
@@ -138,7 +138,7 @@ describe('QRL mnemonic', () => {
       gasLimit: 21000n,
     })
     const signed = tx.sign(qrl.MLDSA87Wallet.fromMnemonic(words))
-    assert.isTrue(qrl.createQRLTxSigner(1n).sender(signed).equals(generated.getAddress()))
+    assert.isTrue(qrl.createTxSigner(1n).sender(signed).equals(generated.getAddress()))
 
     // What go-qrllib refuses: what is no mnemonic, words that are not those
     // of an extended seed, and a descriptor that is not one of ML-DSA-87.
@@ -152,12 +152,12 @@ describe('QRL mnemonic', () => {
     assert.strictEqual(restore(''), 'INVALID_MNEMONIC')
     assert.strictEqual(restore(listed.slice(0, 32).join(' ')), 'INVALID_SEED')
     assert.strictEqual(restore(`${MNEMONIC} aback aback`), 'INVALID_SEED')
-    assert.strictEqual(restore(qrl.qrlBytesToMnemonic(SEED)), 'INVALID_SEED')
-    const ofAnother = qrl.qrlBytesToMnemonic(new Uint8Array([2, 0, 0, ...SEED]))
+    assert.strictEqual(restore(qrl.bytesToMnemonic(SEED)), 'INVALID_SEED')
+    const ofAnother = qrl.bytesToMnemonic(new Uint8Array([2, 0, 0, ...SEED]))
     assert.isTrue(ofAnother.startsWith('action aback '))
     assert.strictEqual(restore(ofAnother), 'INVALID_DESCRIPTOR')
     assert.strictEqual(
-      restore(qrl.qrlBytesToMnemonic(new Uint8Array([1, 0, 1, ...SEED]))),
+      restore(qrl.bytesToMnemonic(new Uint8Array([1, 0, 1, ...SEED]))),
       'INVALID_DESCRIPTOR',
     )
 

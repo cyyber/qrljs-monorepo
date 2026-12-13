@@ -1,54 +1,54 @@
-import { QRLVMError } from './errors.ts'
-import { QRLUint512 } from './uint512.ts'
+import { VMError } from './errors.ts'
+import { Uint512 } from './uint512.ts'
 
-export class QRLStack {
-  private readonly data: QRLUint512[] = []
+export class Stack {
+  private readonly data: Uint512[] = []
   private readonly limit: number
 
   public constructor(limit = 1024) {
     this.limit = limit
   }
 
-  public push(value: QRLUint512): void {
+  public push(value: Uint512): void {
     if (this.data.length >= this.limit) {
-      throw new QRLVMError('QRL stack overflow')
+      throw new VMError('QRL stack overflow')
     }
-    this.data.push(QRLUint512.fromBigInt(value.toBigInt()))
+    this.data.push(Uint512.fromBigInt(value.toBigInt()))
   }
 
-  public pop(): QRLUint512 {
+  public pop(): Uint512 {
     const value = this.data.pop()
     if (value === undefined) {
-      throw new QRLVMError('QRL stack underflow')
+      throw new VMError('QRL stack underflow')
     }
     return value
   }
 
-  public peek(): QRLUint512 {
+  public peek(): Uint512 {
     const value = this.data[this.data.length - 1]
     if (value === undefined) {
-      throw new QRLVMError('QRL stack underflow')
+      throw new VMError('QRL stack underflow')
     }
     return value
   }
 
-  public replaceTop(value: QRLUint512): void {
+  public replaceTop(value: Uint512): void {
     if (this.data.length === 0) {
-      throw new QRLVMError('QRL stack underflow')
+      throw new VMError('QRL stack underflow')
     }
-    this.data[this.data.length - 1] = QRLUint512.fromBigInt(value.toBigInt())
+    this.data[this.data.length - 1] = Uint512.fromBigInt(value.toBigInt())
   }
 
   public dup(position: number): void {
     if (position < 1 || position > this.data.length) {
-      throw new QRLVMError('QRL stack underflow')
+      throw new VMError('QRL stack underflow')
     }
     this.push(this.data[this.data.length - position])
   }
 
   public swap(position: number): void {
     if (position < 1 || position >= this.data.length) {
-      throw new QRLVMError('QRL stack underflow')
+      throw new VMError('QRL stack underflow')
     }
     const top = this.data.length - 1
     const other = top - position
@@ -61,7 +61,7 @@ export class QRLStack {
     return this.data.length
   }
 
-  public values(): QRLUint512[] {
-    return this.data.map((value) => QRLUint512.fromBigInt(value.toBigInt()))
+  public values(): Uint512[] {
+    return this.data.map((value) => Uint512.fromBigInt(value.toBigInt()))
   }
 }

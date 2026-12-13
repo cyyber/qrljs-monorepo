@@ -4,19 +4,19 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
-describe('QRLEVM public API', () => {
+describe('EVM public API', () => {
   it('runCall loads code from the target account', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const target = address(1)
     await stateManager.putCode(
       target,
       new Uint8Array([0x60, 0x2a, 0x5f, 0x52, 0x60, 0x40, 0x5f, 0xf3]),
     )
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCall({ to: target })
 
@@ -29,12 +29,12 @@ describe('QRLEVM public API', () => {
     const identity = new Uint8Array(64)
     identity[63] = 0x04
     const seen: string[] = []
-    const evm = new qrl.QRLEVM({
+    const evm = new qrl.EVM({
       traceListener: { precompile: (frame) => seen.push(`${frame.depth}:${frame.address}`) },
     })
 
     const result = await evm.runCall({
-      to: utilQrl.QRLAddress.fromBytes(identity),
+      to: utilQrl.Address.fromBytes(identity),
       data: new Uint8Array([0x2a, 0x2b]),
       gasLimit: 9000n,
     })
@@ -43,11 +43,11 @@ describe('QRLEVM public API', () => {
     assert.deepEqual(result.returnValue, new Uint8Array([0x2a, 0x2b]))
     assert.strictEqual(result.gasUsed, 18n)
     assert.strictEqual(result.gasRemaining, 8982n)
-    assert.deepEqual(seen, [`0:${utilQrl.QRLAddress.fromBytes(identity)}`])
+    assert.deepEqual(seen, [`0:${utilQrl.Address.fromBytes(identity)}`])
 
     // Without the gas for it the call fails and keeps what it was given.
     const failed = await evm.runCall({
-      to: utilQrl.QRLAddress.fromBytes(identity),
+      to: utilQrl.Address.fromBytes(identity),
       data: new Uint8Array([0x2a, 0x2b]),
       gasLimit: 17n,
     })
@@ -58,7 +58,7 @@ describe('QRLEVM public API', () => {
 
   it('runCall supports explicit code while preserving target address context', async () => {
     const target = address(2)
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
 
     const result = await evm.runCall({
       to: target,
@@ -69,11 +69,11 @@ describe('QRLEVM public API', () => {
     assert.deepEqual(result.returnValue, target.toBytes())
   })
 
-  it('QRLMessage defensively copies data, code, and previous return data', () => {
+  it('Message defensively copies data, code, and previous return data', () => {
     const data = new Uint8Array([1])
     const code = new Uint8Array([2])
     const returnData = new Uint8Array([3])
-    const message = new qrl.QRLMessage({
+    const message = new qrl.Message({
       caller: address(3),
       to: address(4),
       data,

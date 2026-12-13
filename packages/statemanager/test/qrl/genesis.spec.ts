@@ -5,7 +5,7 @@ import { qrl as stateQrl } from '../../src/index.ts'
 
 import type { PrefixedHexString } from '@theqrl/util'
 
-const ADDRESS = utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(0x11)).toString()
+const ADDRESS = utilQrl.Address.fromBytes(new Uint8Array(64).fill(0x11)).toString()
 
 async function assertRejects(action: () => Promise<unknown>): Promise<void> {
   try {
@@ -18,12 +18,12 @@ async function assertRejects(action: () => Promise<unknown>): Promise<void> {
 
 describe('QRL genesis loader', () => {
   it('loads prefunded accounts, code, nonce, and storage', async () => {
-    const state = new stateQrl.QRLStateManager()
-    const address = utilQrl.QRLAddress.fromString(ADDRESS)
+    const state = new stateQrl.StateManager()
+    const address = utilQrl.Address.fromString(ADDRESS)
     const key = `0x${'01'.repeat(64)}`
     const value = `0x${'02'.repeat(64)}`
 
-    await stateQrl.applyQRLGenesisState(state, {
+    await stateQrl.applyGenesisState(state, {
       [ADDRESS]: {
         balance: '100',
         nonce: 2,
@@ -44,7 +44,7 @@ describe('QRL genesis loader', () => {
   })
 
   it('loads hex balances through constructor genesis options', async () => {
-    const state = new stateQrl.QRLStateManager({
+    const state = new stateQrl.StateManager({
       genesis: {
         [ADDRESS]: {
           balance: '0x10',
@@ -52,14 +52,14 @@ describe('QRL genesis loader', () => {
       },
     })
 
-    assert.strictEqual(await state.getBalance(utilQrl.QRLAddress.fromString(ADDRESS)), 16n)
+    assert.strictEqual(await state.getBalance(utilQrl.Address.fromString(ADDRESS)), 16n)
   })
 
   it('rejects invalid genesis entries early', async () => {
-    const state = new stateQrl.QRLStateManager()
+    const state = new stateQrl.StateManager()
 
     await assertRejects(() =>
-      stateQrl.applyQRLGenesisState(state, {
+      stateQrl.applyGenesisState(state, {
         notAQrlAddress: {
           balance: 1n,
         },
@@ -67,7 +67,7 @@ describe('QRL genesis loader', () => {
     )
 
     await assertRejects(() =>
-      stateQrl.applyQRLGenesisState(state, {
+      stateQrl.applyGenesisState(state, {
         [ADDRESS]: {
           storage: {
             '0x01': `0x${'02'.repeat(64)}`,
@@ -77,7 +77,7 @@ describe('QRL genesis loader', () => {
     )
 
     await assertRejects(() =>
-      stateQrl.applyQRLGenesisState(state, {
+      stateQrl.applyGenesisState(state, {
         [ADDRESS]: {
           storage: {
             [`0x${'01'.repeat(32)}`]: `0x${'02'.repeat(64)}`,
@@ -87,7 +87,7 @@ describe('QRL genesis loader', () => {
     )
 
     await assertRejects(() =>
-      stateQrl.applyQRLGenesisState(state, {
+      stateQrl.applyGenesisState(state, {
         [ADDRESS]: {
           storage: {
             [`0x${'01'.repeat(64)}`]: '0x02',

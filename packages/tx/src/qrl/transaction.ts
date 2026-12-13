@@ -1,29 +1,29 @@
 import type { qrl } from '@theqrl/util'
 import { QRLJSErrorWithoutCode } from '@theqrl/util'
 
-import { QRL_DYNAMIC_FEE_TX_TYPE } from './constants.ts'
-import { QRLDynamicFeeTransaction } from './dynamicFee.ts'
+import { DYNAMIC_FEE_TX_TYPE } from './constants.ts'
+import { DynamicFeeTransaction } from './dynamicFee.ts'
 
-import type { QRLDynamicFeeTxData } from './types.ts'
-import type { QRLSignOptions, QRLWallet } from './wallet.ts'
+import type { DynamicFeeTxData } from './types.ts'
+import type { SignOptions, Wallet } from './wallet.ts'
 
-export class QRLTransaction {
-  public readonly inner: QRLDynamicFeeTransaction
+export class Transaction {
+  public readonly inner: DynamicFeeTransaction
 
-  private constructor(inner: QRLDynamicFeeTransaction) {
+  private constructor(inner: DynamicFeeTransaction) {
     this.inner = inner
     Object.freeze(this)
   }
 
-  static fromDynamicFee(data: QRLDynamicFeeTxData): QRLTransaction {
-    return new QRLTransaction(new QRLDynamicFeeTransaction(data))
+  static fromDynamicFee(data: DynamicFeeTxData): Transaction {
+    return new Transaction(new DynamicFeeTransaction(data))
   }
 
-  static fromSerialized(bytes: Uint8Array): QRLTransaction {
-    if (bytes[0] !== QRL_DYNAMIC_FEE_TX_TYPE) {
+  static fromSerialized(bytes: Uint8Array): Transaction {
+    if (bytes[0] !== DYNAMIC_FEE_TX_TYPE) {
       throw QRLJSErrorWithoutCode(`Unsupported QRL transaction type=${bytes[0]}`)
     }
-    return new QRLTransaction(QRLDynamicFeeTransaction.fromSerialized(bytes))
+    return new Transaction(DynamicFeeTransaction.fromSerialized(bytes))
   }
 
   type(): number {
@@ -38,7 +38,7 @@ export class QRLTransaction {
     return this.inner.nonce
   }
 
-  to(): qrl.QRLAddress | undefined {
+  to(): qrl.Address | undefined {
     return this.inner.to
   }
 
@@ -82,8 +82,8 @@ export class QRLTransaction {
    * The transaction signed with the keys of a seed, or with a wallet, as
    * go-qrl signs it. This one is as it was.
    */
-  sign(seed: Uint8Array | QRLWallet, options: QRLSignOptions = {}): QRLTransaction {
-    return new QRLTransaction(this.inner.sign(seed, options))
+  sign(seed: Uint8Array | Wallet, options: SignOptions = {}): Transaction {
+    return new Transaction(this.inner.sign(seed, options))
   }
 
   isContractCreation(): boolean {

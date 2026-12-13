@@ -1,11 +1,11 @@
-export class QRLVMError extends Error {
+export class VMError extends Error {
   public constructor(message: string) {
     super(message)
-    this.name = 'QRLVMError'
+    this.name = 'VMError'
   }
 }
 
-export class QRLVMRevert extends QRLVMError {
+export class VMRevert extends VMError {
   public readonly returnValue: Uint8Array
 
   public constructor(returnValue: Uint8Array) {

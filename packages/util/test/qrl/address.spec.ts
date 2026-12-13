@@ -4,7 +4,7 @@ import { bytesToHex, hexToBytes, qrl } from '../../src/index.ts'
 
 import type { PrefixedHexString } from '../../src/index.ts'
 
-describe('QRLAddress', () => {
+describe('Address', () => {
   const LOWERCASE_ADDRESS =
     'Qd5812f6cf4a0f645aa620cd57319a0ed649dd8f5519a9dde7770ae5b0e49e547985f35eb972a2a07041561aa39c65a3991478f9b1e6749e05277dcf58a9a8b72'
   const CHECKSUM_ADDRESS =
@@ -16,18 +16,18 @@ describe('QRLAddress', () => {
 
   it('constructs from exactly 64 bytes', () => {
     const bytes = hexToBytes(LOWERCASE_HEX)
-    const address = qrl.QRLAddress.fromBytes(bytes)
+    const address = qrl.Address.fromBytes(bytes)
     assert.strictEqual(address.toHex(), LOWERCASE_HEX)
   })
 
   it('rejects non-64-byte arrays', () => {
-    assert.throws(() => qrl.QRLAddress.fromBytes(new Uint8Array(63)))
-    assert.throws(() => qrl.QRLAddress.fromBytes(new Uint8Array(65)))
+    assert.throws(() => qrl.Address.fromBytes(new Uint8Array(63)))
+    assert.throws(() => qrl.Address.fromBytes(new Uint8Array(65)))
   })
 
   it('copies input and output bytes', () => {
     const bytes = hexToBytes(LOWERCASE_HEX)
-    const address = qrl.QRLAddress.fromBytes(bytes)
+    const address = qrl.Address.fromBytes(bytes)
     bytes.fill(0)
     assert.strictEqual(address.toHex(), LOWERCASE_HEX)
 
@@ -37,87 +37,81 @@ describe('QRLAddress', () => {
   })
 
   it('constructs from 0x-prefixed hex', () => {
-    const address = qrl.QRLAddress.fromHex(LOWERCASE_HEX)
+    const address = qrl.Address.fromHex(LOWERCASE_HEX)
     assert.strictEqual(address.toHex(), LOWERCASE_HEX)
   })
 
   it('rejects malformed hex', () => {
-    assert.throws(() => qrl.QRLAddress.fromHex(LOWERCASE_BODY))
-    assert.throws(() => qrl.QRLAddress.fromHex(`0x${LOWERCASE_BODY.slice(2)}`))
-    assert.throws(() => qrl.QRLAddress.fromHex(`0x${LOWERCASE_BODY}00`))
-    assert.throws(() => qrl.QRLAddress.fromHex(`0x${LOWERCASE_BODY.slice(0, -1)}g`))
+    assert.throws(() => qrl.Address.fromHex(LOWERCASE_BODY))
+    assert.throws(() => qrl.Address.fromHex(`0x${LOWERCASE_BODY.slice(2)}`))
+    assert.throws(() => qrl.Address.fromHex(`0x${LOWERCASE_BODY}00`))
+    assert.throws(() => qrl.Address.fromHex(`0x${LOWERCASE_BODY.slice(0, -1)}g`))
   })
 
   it('constructs from lowercase QRL string', () => {
-    const address = qrl.QRLAddress.fromString(LOWERCASE_ADDRESS)
+    const address = qrl.Address.fromString(LOWERCASE_ADDRESS)
     assert.strictEqual(address.toHex(), LOWERCASE_HEX)
     assert.strictEqual(address.toString(), CHECKSUM_ADDRESS)
   })
 
   it('constructs from checksummed QRL string', () => {
-    const address = qrl.QRLAddress.fromString(CHECKSUM_ADDRESS)
+    const address = qrl.Address.fromString(CHECKSUM_ADDRESS)
     assert.strictEqual(address.toHex(), LOWERCASE_HEX)
     assert.strictEqual(address.toString(), CHECKSUM_ADDRESS)
   })
 
   it('rejects invalid QRL strings', () => {
-    assert.throws(() => qrl.QRLAddress.fromString(`q${LOWERCASE_BODY}`))
-    assert.throws(() => qrl.QRLAddress.fromString(`Q${LOWERCASE_BODY.slice(2)}`))
-    assert.throws(() => qrl.QRLAddress.fromString(`Q${LOWERCASE_BODY}00`))
-    assert.throws(() => qrl.QRLAddress.fromString(`Q${LOWERCASE_BODY.slice(0, -1)}g`))
-    assert.throws(() => qrl.QRLAddress.fromString(CHECKSUM_ADDRESS.replace('d', 'D')))
+    assert.throws(() => qrl.Address.fromString(`q${LOWERCASE_BODY}`))
+    assert.throws(() => qrl.Address.fromString(`Q${LOWERCASE_BODY.slice(2)}`))
+    assert.throws(() => qrl.Address.fromString(`Q${LOWERCASE_BODY}00`))
+    assert.throws(() => qrl.Address.fromString(`Q${LOWERCASE_BODY.slice(0, -1)}g`))
+    assert.throws(() => qrl.Address.fromString(CHECKSUM_ADDRESS.replace('d', 'D')))
   })
 
   it('validates address strings', () => {
-    assert.isTrue(qrl.isValidQRLAddress(LOWERCASE_ADDRESS))
-    assert.isTrue(qrl.isValidQRLAddress(`Q${LOWERCASE_BODY.toUpperCase()}`))
-    assert.isTrue(qrl.isValidQRLAddress(CHECKSUM_ADDRESS))
-    assert.isTrue(qrl.isValidQRLAddress(CONTRACT_ADDRESS))
-    assert.isFalse(qrl.isValidQRLAddress(`q${LOWERCASE_BODY}`))
-    assert.isFalse(qrl.isValidQRLAddress(`Q${LOWERCASE_BODY.slice(2)}`))
-    assert.isFalse(qrl.isValidQRLAddress(CHECKSUM_ADDRESS.replace('d', 'D')))
+    assert.isTrue(qrl.isValidAddress(LOWERCASE_ADDRESS))
+    assert.isTrue(qrl.isValidAddress(`Q${LOWERCASE_BODY.toUpperCase()}`))
+    assert.isTrue(qrl.isValidAddress(CHECKSUM_ADDRESS))
+    assert.isTrue(qrl.isValidAddress(CONTRACT_ADDRESS))
+    assert.isFalse(qrl.isValidAddress(`q${LOWERCASE_BODY}`))
+    assert.isFalse(qrl.isValidAddress(`Q${LOWERCASE_BODY.slice(2)}`))
+    assert.isFalse(qrl.isValidAddress(CHECKSUM_ADDRESS.replace('d', 'D')))
   })
 
   it('compares addresses and detects zero address', () => {
-    const address1 = qrl.QRLAddress.fromString(LOWERCASE_ADDRESS)
-    const address2 = qrl.QRLAddress.fromHex(LOWERCASE_HEX)
-    const zero = qrl.QRLAddress.zero()
+    const address1 = qrl.Address.fromString(LOWERCASE_ADDRESS)
+    const address2 = qrl.Address.fromHex(LOWERCASE_HEX)
+    const zero = qrl.Address.zero()
 
     assert.isTrue(address1.equals(address2))
     assert.isFalse(address1.equals(zero))
     assert.isTrue(zero.isZero())
     assert.isFalse(address1.isZero())
-    assert.strictEqual(zero.toHex(), bytesToHex(new Uint8Array(qrl.QRL_ADDRESS_BYTES)))
+    assert.strictEqual(zero.toHex(), bytesToHex(new Uint8Array(qrl.ADDRESS_BYTES)))
   })
 
   it('derives deterministic CREATE and CREATE2 QRL contract addresses', () => {
-    const sender = qrl.QRLAddress.fromString(LOWERCASE_ADDRESS)
-    const salt = new Uint8Array(qrl.QRL_ADDRESS_BYTES).fill(1)
+    const sender = qrl.Address.fromString(LOWERCASE_ADDRESS)
+    const salt = new Uint8Array(qrl.ADDRESS_BYTES).fill(1)
     const initCodeHash = new Uint8Array(64).fill(2)
-    const created = qrl.createQRLContractAddress(sender, 7n)
-    const createdAgain = qrl.createQRLContractAddress(sender, 7n)
-    const created2 = qrl.createQRLContractAddress2(sender, salt, initCodeHash)
+    const created = qrl.createContractAddress(sender, 7n)
+    const createdAgain = qrl.createContractAddress(sender, 7n)
+    const created2 = qrl.createContractAddress2(sender, salt, initCodeHash)
 
-    assert.strictEqual(created.toString().length, qrl.QRL_ADDRESS_HEX_LENGTH + 1)
+    assert.strictEqual(created.toString().length, qrl.ADDRESS_HEX_LENGTH + 1)
     assert.isTrue(created.equals(createdAgain))
     assert.isFalse(created.equals(sender))
-    assert.strictEqual(created2.toString().length, qrl.QRL_ADDRESS_HEX_LENGTH + 1)
+    assert.strictEqual(created2.toString().length, qrl.ADDRESS_HEX_LENGTH + 1)
     assert.isFalse(created2.equals(created))
   })
 
   it('validates CREATE and CREATE2 address derivation inputs', () => {
-    const sender = qrl.QRLAddress.fromString(LOWERCASE_ADDRESS)
+    const sender = qrl.Address.fromString(LOWERCASE_ADDRESS)
 
-    assert.throws(() => qrl.createQRLContractAddress(sender, -1n))
-    assert.throws(() => qrl.createQRLContractAddress(sender, 2n ** 64n))
-    assert.throws(() =>
-      qrl.createQRLContractAddress2(sender, new Uint8Array(63), new Uint8Array(64)),
-    )
-    assert.throws(() =>
-      qrl.createQRLContractAddress2(sender, new Uint8Array(64), new Uint8Array(63)),
-    )
-    assert.throws(() =>
-      qrl.createQRLContractAddress2(sender, new Uint8Array(64), new Uint8Array(32)),
-    )
+    assert.throws(() => qrl.createContractAddress(sender, -1n))
+    assert.throws(() => qrl.createContractAddress(sender, 2n ** 64n))
+    assert.throws(() => qrl.createContractAddress2(sender, new Uint8Array(63), new Uint8Array(64)))
+    assert.throws(() => qrl.createContractAddress2(sender, new Uint8Array(64), new Uint8Array(63)))
+    assert.throws(() => qrl.createContractAddress2(sender, new Uint8Array(64), new Uint8Array(32)))
   })
 })

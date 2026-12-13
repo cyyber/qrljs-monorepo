@@ -9,7 +9,7 @@ The blockchain runs no block. Whether the transactions of a block give the resul
 ```ts
 import { qrl } from '@theqrl/blockchain'
 
-const blockchain = await qrl.createQRLBlockchain({
+const blockchain = await qrl.createBlockchain({
   genesis: { gasLimit: 10_000_000n },
 })
 

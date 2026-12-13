@@ -1,21 +1,21 @@
 import { qrl as blockQrl } from '@theqrl/block'
 
-import type { QRLRunTxResult } from './result.ts'
+import type { RunTxResult } from './result.ts'
 
-export interface CreateQRLReceiptFromRunTxResultOptions {
-  result: QRLRunTxResult
+export interface CreateReceiptFromRunTxResultOptions {
+  result: RunTxResult
   blockHash?: Uint8Array
   blockNumber?: bigint
   transactionIndex?: number
   cumulativeGasUsed?: bigint
-  logs?: blockQrl.QRLLog[]
+  logs?: blockQrl.Log[]
 }
 
-export function createQRLReceiptFromRunTxResult(
-  options: CreateQRLReceiptFromRunTxResultOptions,
-): blockQrl.QRLReceipt {
+export function createReceiptFromRunTxResult(
+  options: CreateReceiptFromRunTxResultOptions,
+): blockQrl.Receipt {
   const { result } = options
-  return new blockQrl.QRLReceipt({
+  return new blockQrl.Receipt({
     txHash: result.txHash,
     blockHash: options.blockHash,
     blockNumber: options.blockNumber,
@@ -33,10 +33,10 @@ export function createQRLReceiptFromRunTxResult(
   })
 }
 
-function logsFromResult(result: QRLRunTxResult): blockQrl.QRLLog[] {
+function logsFromResult(result: RunTxResult): blockQrl.Log[] {
   return (result.logs ?? []).map(
     (log) =>
-      new blockQrl.QRLLog({
+      new blockQrl.Log({
         address: log.address,
         topics: log.topics.map((topic) => new Uint8Array(topic)),
         data: new Uint8Array(log.data),

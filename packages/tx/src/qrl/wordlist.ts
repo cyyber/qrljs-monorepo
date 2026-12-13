@@ -3,7 +3,7 @@
  * The words of a mnemonic of go-qrl: 4096 of them, one for each value of 12
  * bits, in the order of their values. It is the list of go-qrllib.
  */
-export const QRL_MNEMONIC_WORD_LIST: readonly string[] = Object.freeze(
+export const MNEMONIC_WORD_LIST: readonly string[] = Object.freeze(
   `aback
 abbey
 abbot

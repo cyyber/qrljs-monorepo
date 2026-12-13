@@ -6,11 +6,11 @@ import { bytesToHex, qrl as qrlUtil } from '@theqrl/util'
 
 import { qrl } from '../../src/index.ts'
 
-describe('QRLTransaction', () => {
+describe('Transaction', () => {
   const ADDRESS =
     'Qd5812f6cf4a0f645aa620cd57319a0ed649dd8f5519a9dde7770ae5b0e49e547985f35eb972a2a07041561aa39c65a3991478f9b1e6749e05277dcf58a9a8b72'
 
-  function txData(overrides: Partial<qrl.QRLDynamicFeeTxData> = {}): qrl.QRLDynamicFeeTxData {
+  function txData(overrides: Partial<qrl.DynamicFeeTxData> = {}): qrl.DynamicFeeTxData {
     return {
       chainId: 1n,
       nonce: 2n,
@@ -29,11 +29,11 @@ describe('QRLTransaction', () => {
   }
 
   it('serializes and deserializes a QRL dynamic fee transaction', () => {
-    const tx = qrl.createQRLDynamicFeeTransaction(txData())
+    const tx = qrl.createDynamicFeeTransaction(txData())
     const serialized = tx.serialize()
-    const decoded = qrl.QRLDynamicFeeTransaction.fromSerialized(serialized)
+    const decoded = qrl.DynamicFeeTransaction.fromSerialized(serialized)
 
-    assert.strictEqual(serialized[0], qrl.QRL_DYNAMIC_FEE_TX_TYPE)
+    assert.strictEqual(serialized[0], qrl.DYNAMIC_FEE_TX_TYPE)
     assert.strictEqual(decoded.chainId, tx.chainId)
     assert.strictEqual(decoded.nonce, tx.nonce)
     assert.strictEqual(decoded.gasTipCap, tx.gasTipCap)
@@ -49,10 +49,10 @@ describe('QRLTransaction', () => {
   })
 
   it('wraps dynamic fee transactions', () => {
-    const tx = qrl.QRLTransaction.fromDynamicFee(txData())
-    const decoded = qrl.QRLTransaction.fromSerialized(tx.serialize())
+    const tx = qrl.Transaction.fromDynamicFee(txData())
+    const decoded = qrl.Transaction.fromSerialized(tx.serialize())
 
-    assert.strictEqual(tx.type(), qrl.QRL_DYNAMIC_FEE_TX_TYPE)
+    assert.strictEqual(tx.type(), qrl.DYNAMIC_FEE_TX_TYPE)
     assert.strictEqual(decoded.type(), tx.type())
     assert.strictEqual(decoded.chainId(), tx.chainId())
     assert.strictEqual(decoded.nonce(), tx.nonce())
@@ -63,7 +63,7 @@ describe('QRLTransaction', () => {
   })
 
   it('keeps transaction hash stable', () => {
-    const tx = qrl.createQRLDynamicFeeTransaction(txData())
+    const tx = qrl.createDynamicFeeTransaction(txData())
 
     assert.strictEqual(bytesToHex(tx.hash()), bytesToHex(tx.hash()))
     assert.strictEqual(tx.hash().length, 64)
@@ -74,18 +74,18 @@ describe('QRLTransaction', () => {
     // From go-qrl: the hash of types.NewTx(...) of these fields, and of the
     // transaction it decodes of them, for a signature and a public key of
     // several lengths.
-    const fields = (signature?: Uint8Array, publicKey?: Uint8Array): qrl.QRLDynamicFeeTxData => ({
+    const fields = (signature?: Uint8Array, publicKey?: Uint8Array): qrl.DynamicFeeTxData => ({
       chainId: 1337n,
       nonce: 2n,
       gasTipCap: 3n,
       gasFeeCap: 7n,
       gasLimit: 21000n,
-      to: qrlUtil.QRLAddress.fromBytes(new Uint8Array(64).fill(0xaa)),
+      to: qrlUtil.Address.fromBytes(new Uint8Array(64).fill(0xaa)),
       value: 11n,
       data: new Uint8Array([1, 2, 3]),
       accessList: [
         {
-          address: qrlUtil.QRLAddress.fromBytes(new Uint8Array(64).fill(0xbb)),
+          address: qrlUtil.Address.fromBytes(new Uint8Array(64).fill(0xbb)),
           storageKeys: [Uint8Array.from({ length: 64 }, (_, index) => (index === 63 ? 0x7b : 0))],
         },
       ],
@@ -131,28 +131,28 @@ describe('QRLTransaction', () => {
     for (const [signature, publicKey, made, decodedSize, decoded] of cases) {
       // A transaction that is made has both of the lengths of ML-DSA-87:
       // what it is given is filled with zeros, or cut.
-      const tx = new qrl.QRLDynamicFeeTransaction(fields(signature, publicKey))
-      assert.strictEqual(tx.signature.length, qrl.QRL_MLDSA87_SIGNATURE_BYTES)
-      assert.strictEqual(tx.publicKey.length, qrl.QRL_MLDSA87_PUBLIC_KEY_BYTES)
+      const tx = new qrl.DynamicFeeTransaction(fields(signature, publicKey))
+      assert.strictEqual(tx.signature.length, qrl.MLDSA87_SIGNATURE_BYTES)
+      assert.strictEqual(tx.publicKey.length, qrl.MLDSA87_PUBLIC_KEY_BYTES)
       assert.strictEqual(tx.serialize().length, 7452)
       assert.strictEqual(bytesToHex(tx.hash()), made)
 
       // One that is decoded keeps what it came with.
-      const kept = new qrl.QRLDynamicFeeTransaction(fields(signature, publicKey), { decoded: true })
+      const kept = new qrl.DynamicFeeTransaction(fields(signature, publicKey), { decoded: true })
       assert.strictEqual(kept.signature.length, signature?.length ?? 0)
       assert.strictEqual(kept.publicKey.length, publicKey?.length ?? 0)
       const wire = kept.serialize()
       assert.strictEqual(wire.length, decodedSize)
-      const read = qrl.QRLDynamicFeeTransaction.fromSerialized(wire)
+      const read = qrl.DynamicFeeTransaction.fromSerialized(wire)
       assert.deepEqual(read.signature, kept.signature)
       assert.deepEqual(read.publicKey, kept.publicKey)
       assert.strictEqual(bytesToHex(read.hash()), decoded)
       assert.deepEqual(read.serialize(), wire)
-      assert.strictEqual(bytesToHex(qrl.QRLTransaction.fromSerialized(wire).hash()), decoded)
+      assert.strictEqual(bytesToHex(qrl.Transaction.fromSerialized(wire).hash()), decoded)
     }
 
     // With nothing but what a transaction needs.
-    const bare = new qrl.QRLDynamicFeeTransaction({
+    const bare = new qrl.DynamicFeeTransaction({
       chainId: 1n,
       nonce: 0n,
       gasTipCap: 0n,
@@ -164,24 +164,24 @@ describe('QRLTransaction', () => {
       bytesToHex(bare.hash()),
       `0x${'7a31d9f68847e87e39f74fdabc801063beda4a7af7c1ee61947c21d564efb57a'}${'8441583174cec07f0072111b92b15b2fb59d27db85880a4449462eb5adc60c9d'}`,
     )
-    assert.strictEqual(bytesToHex(qrl.QRLTransaction.fromDynamicFee(fields()).hash()), cases[0][2])
+    assert.strictEqual(bytesToHex(qrl.Transaction.fromDynamicFee(fields()).hash()), cases[0][2])
   })
 
   it('matches go-qrl transaction hashes and signing hashes', () => {
     // From go-qrl: types.NewTx(...).Hash() and types.NewZondSigner(chainId).Hash(...),
     // with a signature and a public key of ML-DSA-87 length.
-    const call = qrl.createQRLDynamicFeeTransaction({
+    const call = qrl.createDynamicFeeTransaction({
       chainId: 1337n,
       nonce: 2n,
       gasTipCap: 3n,
       gasFeeCap: 7n,
       gasLimit: 21000n,
-      to: qrlUtil.QRLAddress.fromBytes(new Uint8Array(64).fill(0xaa)),
+      to: qrlUtil.Address.fromBytes(new Uint8Array(64).fill(0xaa)),
       value: 11n,
       data: new Uint8Array([1, 2, 3]),
       accessList: [
         {
-          address: qrlUtil.QRLAddress.fromBytes(new Uint8Array(64).fill(0xbb)),
+          address: qrlUtil.Address.fromBytes(new Uint8Array(64).fill(0xbb)),
           storageKeys: [Uint8Array.from({ length: 64 }, (_, index) => (index === 63 ? 0x7b : 0))],
         },
       ],
@@ -190,7 +190,7 @@ describe('QRLTransaction', () => {
       signature: new Uint8Array(4627).fill(5),
       publicKey: new Uint8Array(2592).fill(6),
     })
-    const create = qrl.createQRLDynamicFeeTransaction({
+    const create = qrl.createDynamicFeeTransaction({
       chainId: 1n,
       nonce: 0n,
       gasTipCap: 0n,
@@ -226,11 +226,11 @@ describe('QRLTransaction', () => {
   })
 
   it('uses descriptor and extraParams in the signing hash', () => {
-    const tx = qrl.createQRLDynamicFeeTransaction(txData())
-    const changedDescriptor = qrl.createQRLDynamicFeeTransaction(
+    const tx = qrl.createDynamicFeeTransaction(txData())
+    const changedDescriptor = qrl.createDynamicFeeTransaction(
       txData({ descriptor: new Uint8Array([2, 0, 0]) }),
     )
-    const changedExtraParams = qrl.createQRLDynamicFeeTransaction(
+    const changedExtraParams = qrl.createDynamicFeeTransaction(
       txData({ extraParams: new Uint8Array([9]) }),
     )
 
@@ -245,8 +245,8 @@ describe('QRLTransaction', () => {
   })
 
   it('does not include signature or public key in the signing hash', () => {
-    const tx = qrl.createQRLDynamicFeeTransaction(txData())
-    const changedAuth = qrl.createQRLDynamicFeeTransaction(
+    const tx = qrl.createDynamicFeeTransaction(txData())
+    const changedAuth = qrl.createDynamicFeeTransaction(
       txData({
         signature: new Uint8Array([9, 9]),
         publicKey: new Uint8Array([8, 8]),
@@ -261,47 +261,46 @@ describe('QRLTransaction', () => {
   })
 
   it('rejects a serialized access list storage key that is not 64 bytes', () => {
-    const address = qrlUtil.QRLAddress.fromString(ADDRESS)
-    const tx = qrl.createQRLDynamicFeeTransaction(
+    const address = qrlUtil.Address.fromString(ADDRESS)
+    const tx = qrl.createDynamicFeeTransaction(
       txData({ accessList: [{ address, storageKeys: [new Uint8Array(64).fill(7)] }] }),
     )
     const serializeWithStorageKey = (storageKey: Uint8Array) => {
       const raw = tx.raw()
       raw[8][0][1][0] = storageKey
-      return Uint8Array.from([qrl.QRL_DYNAMIC_FEE_TX_TYPE, ...RLP.encode(raw)])
+      return Uint8Array.from([qrl.DYNAMIC_FEE_TX_TYPE, ...RLP.encode(raw)])
     }
 
-    const decoded = qrl.QRLDynamicFeeTransaction.fromSerialized(
+    const decoded = qrl.DynamicFeeTransaction.fromSerialized(
       serializeWithStorageKey(new Uint8Array(64).fill(8)),
     )
     assert.strictEqual(bytesToHex(decoded.accessList[0].storageKeys[0]), `0x${'08'.repeat(64)}`)
     assert.throws(
-      () =>
-        qrl.QRLDynamicFeeTransaction.fromSerialized(serializeWithStorageKey(new Uint8Array(32))),
+      () => qrl.DynamicFeeTransaction.fromSerialized(serializeWithStorageKey(new Uint8Array(32))),
       /storage key length=32/,
     )
   })
 
   it('rejects a serialized integer with leading zero bytes as go-qrl does', () => {
-    const tx = qrl.createQRLDynamicFeeTransaction(
-      txData({ to: qrlUtil.QRLAddress.fromString(ADDRESS), value: 5n }),
+    const tx = qrl.createDynamicFeeTransaction(
+      txData({ to: qrlUtil.Address.fromString(ADDRESS), value: 5n }),
     )
     const serializeWithField = (index: number, field: Uint8Array) => {
       const raw: Uint8Array[] = tx.raw() as unknown as Uint8Array[]
       raw[index] = field
-      return Uint8Array.from([qrl.QRL_DYNAMIC_FEE_TX_TYPE, ...RLP.encode(raw)])
+      return Uint8Array.from([qrl.DYNAMIC_FEE_TX_TYPE, ...RLP.encode(raw)])
     }
 
     // The chain id, the nonce, the tip, the fee cap, the gas limit and the value.
     for (const index of [0, 1, 2, 3, 4, 6]) {
       const field = (tx.raw() as unknown as Uint8Array[])[index]
       assert.doesNotThrow(() =>
-        qrl.QRLDynamicFeeTransaction.fromSerialized(serializeWithField(index, field)),
+        qrl.DynamicFeeTransaction.fromSerialized(serializeWithField(index, field)),
       )
       // The same number with a zero byte before it, and zero as a byte of its own.
       for (const padded of [Uint8Array.from([0, ...field]), new Uint8Array([0])]) {
         assert.throws(
-          () => qrl.QRLDynamicFeeTransaction.fromSerialized(serializeWithField(index, padded)),
+          () => qrl.DynamicFeeTransaction.fromSerialized(serializeWithField(index, padded)),
           /leading zero bytes/,
           `field ${index}`,
         )
@@ -310,23 +309,23 @@ describe('QRLTransaction', () => {
   })
 
   it('rejects a serialized nonce or gas limit of more than 64 bits as go-qrl does', () => {
-    const tx = qrl.createQRLDynamicFeeTransaction(txData())
+    const tx = qrl.createDynamicFeeTransaction(txData())
     const serializeWithField = (index: number, field: Uint8Array) => {
       const raw: Uint8Array[] = tx.raw() as unknown as Uint8Array[]
       raw[index] = field
-      return Uint8Array.from([qrl.QRL_DYNAMIC_FEE_TX_TYPE, ...RLP.encode(raw)])
+      return Uint8Array.from([qrl.DYNAMIC_FEE_TX_TYPE, ...RLP.encode(raw)])
     }
 
     // The nonce and the gas limit.
     for (const index of [1, 4]) {
       assert.doesNotThrow(() =>
-        qrl.QRLDynamicFeeTransaction.fromSerialized(
+        qrl.DynamicFeeTransaction.fromSerialized(
           serializeWithField(index, new Uint8Array(8).fill(0xff)),
         ),
       )
       assert.throws(
         () =>
-          qrl.QRLDynamicFeeTransaction.fromSerialized(
+          qrl.DynamicFeeTransaction.fromSerialized(
             serializeWithField(index, Uint8Array.from([1, ...new Uint8Array(8)])),
           ),
         /does not fit in 64 bits/,
@@ -335,12 +334,12 @@ describe('QRLTransaction', () => {
   })
 
   it('rejects unsupported serialized transaction types', () => {
-    assert.throws(() => qrl.QRLDynamicFeeTransaction.fromSerialized(new Uint8Array([1, 2, 3])))
-    assert.throws(() => qrl.QRLTransaction.fromSerialized(new Uint8Array([1, 2, 3])))
+    assert.throws(() => qrl.DynamicFeeTransaction.fromSerialized(new Uint8Array([1, 2, 3])))
+    assert.throws(() => qrl.Transaction.fromSerialized(new Uint8Array([1, 2, 3])))
   })
 
   it('wraps contract creation transactions and returns copied calldata', () => {
-    const tx = qrl.QRLTransaction.fromDynamicFee(txData({ to: undefined }))
+    const tx = qrl.Transaction.fromDynamicFee(txData({ to: undefined }))
 
     assert.isTrue(tx.isContractCreation())
     assert.strictEqual(tx.to(), undefined)

@@ -1,7 +1,7 @@
 import type { qrl as evmQrl } from '@theqrl/evm'
 import type { qrl } from '@theqrl/util'
 
-export interface QRLTraceConfig {
+export interface TraceConfig {
   disableStack?: boolean
   enableMemory?: boolean
   disableStorage?: boolean
@@ -9,7 +9,7 @@ export interface QRLTraceConfig {
   limit?: number
 }
 
-export interface QRLRawStructLog {
+export interface RawStructLog {
   pc: number
   opcode: number
   depth: number
@@ -19,7 +19,7 @@ export interface QRLRawStructLog {
   memory?: Uint8Array
 }
 
-interface CollectedStep extends Omit<QRLRawStructLog, 'gasCost'> {}
+interface CollectedStep extends Omit<RawStructLog, 'gasCost'> {}
 
 interface OpenFrame {
   gasLimit?: bigint
@@ -34,7 +34,7 @@ interface OpenFrame {
  * within the same frame; the frame's final step gets its exact cost from the
  * frame's gas accounting.
  */
-export function createRawStructLogCollector(config: QRLTraceConfig = {}) {
+export function createRawStructLogCollector(config: TraceConfig = {}) {
   const steps: CollectedStep[] = []
   const includeStack = config.disableStack !== true
   const includeMemory = config.enableMemory === true
@@ -51,7 +51,7 @@ export function createRawStructLogCollector(config: QRLTraceConfig = {}) {
   // O(limit + max depth) regardless of how long execution runs.
   const postLimitNextGas = new Map<number, bigint>()
 
-  const listener: evmQrl.QRLTraceListener = {
+  const listener: evmQrl.TraceListener = {
     step: (step) => {
       if (stepLimit !== undefined && steps.length >= stepLimit) {
         // Nothing is recorded past the limit; the frame is marked truncated
@@ -96,7 +96,7 @@ export function createRawStructLogCollector(config: QRLTraceConfig = {}) {
     },
   }
 
-  function finish(rootExecutionGas?: { gasLimit: bigint; gasUsed: bigint }): QRLRawStructLog[] {
+  function finish(rootExecutionGas?: { gasLimit: bigint; gasUsed: bigint }): RawStructLog[] {
     const root = frameStack[0]
     if (
       root?.lastStepIndex !== undefined &&
@@ -147,12 +147,12 @@ export function createRawStructLogCollector(config: QRLTraceConfig = {}) {
 }
 
 /** One node of the call tree produced by the frame collector. */
-export interface QRLTraceFrame {
+export interface TraceFrame {
   kind: 'call' | 'staticcall' | 'delegatecall' | 'create' | 'create2'
   depth: number
-  from?: qrl.QRLAddress
-  target?: qrl.QRLAddress
-  createdAddress?: qrl.QRLAddress
+  from?: qrl.Address
+  target?: qrl.Address
+  createdAddress?: qrl.Address
   input: Uint8Array
   value: bigint
   gasLimit: bigint
@@ -164,12 +164,12 @@ export interface QRLTraceFrame {
   /** Bytecode actually executed by this frame, including reverted creations. */
   code?: Uint8Array
   /** Address when this frame executed a native QRL precompile. */
-  precompile?: qrl.QRLAddress
+  precompile?: qrl.Address
   /** pc of the last step executed inside this frame (revert point on failure). */
   lastPc?: number
   /** Opcode positions and child frames in execution order. */
-  steps: Array<{ pc: number } | QRLTraceFrame>
-  children: QRLTraceFrame[]
+  steps: Array<{ pc: number } | TraceFrame>
+  children: TraceFrame[]
 }
 
 /**
@@ -178,14 +178,14 @@ export interface QRLTraceFrame {
  * frames come from the interpreter's enter/exit hooks, and `lastPc` tracks
  * the most recent step per frame so a failing frame carries its revert pc.
  */
-export function createFrameCollector(root: QRLTraceFrame) {
-  const stack: QRLTraceFrame[] = [root]
+export function createFrameCollector(root: TraceFrame) {
+  const stack: TraceFrame[] = [root]
   let lastError: Error | undefined
 
-  const listener: evmQrl.QRLTraceListener = {
+  const listener: evmQrl.TraceListener = {
     enterFrame: (frame) => {
       try {
-        const child: QRLTraceFrame = {
+        const child: TraceFrame = {
           kind: frame.kind,
           depth: frame.depth,
           from: frame.from,

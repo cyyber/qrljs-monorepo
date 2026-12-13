@@ -5,28 +5,28 @@ import {
   CryptoSecretKeyBytes,
   cryptoSignKeypair,
   cryptoSignSignature,
-  validatePublicKey,
+  validatePublicKey as validateMLDSA87PublicKey,
 } from '@theqrl/mldsa87'
 import { concatBytes, qrl } from '@theqrl/util'
 
 import {
-  QRL_DESCRIPTOR_BYTES,
-  QRL_EXTENDED_SEED_BYTES,
-  QRL_MLDSA87_PUBLIC_KEY_BYTES,
-  QRL_MLDSA87_SIGNATURE_BYTES,
-  QRL_MLDSA87_WALLET_TYPE,
-  QRL_SEED_BYTES,
-  QRL_SIGNING_DIGEST_BYTES,
+  DESCRIPTOR_BYTES,
+  EXTENDED_SEED_BYTES,
+  MLDSA87_PUBLIC_KEY_BYTES,
+  MLDSA87_SIGNATURE_BYTES,
+  MLDSA87_WALLET_TYPE,
+  SEED_BYTES,
+  SIGNING_DIGEST_BYTES,
 } from './constants.ts'
-import { qrlBytesToMnemonic, qrlMnemonicToBytes } from './mnemonic.ts'
-import { qrlSigningError } from './signing.ts'
+import { bytesToMnemonic, mnemonicToBytes } from './mnemonic.ts'
+import { signingError } from './signing.ts'
 
 // The context of every signature of a wallet: "ZOND", a version, and the
 // descriptor of the wallet.
 const SIGNING_CONTEXT_PREFIX = new Uint8Array([0x5a, 0x4f, 0x4e, 0x44, 0x01])
 
 /** How a wallet is asked to sign. */
-export interface QRLSignOptions {
+export interface SignOptions {
   /**
    * The signature is the same each time for one digest, as that of go-qrl's
    * SignDeterministic is. Otherwise it differs each time, as go-qrl signs.
@@ -35,27 +35,27 @@ export interface QRLSignOptions {
 }
 
 /** What signs a transaction: the keys of an account. */
-export interface QRLWallet {
+export interface Wallet {
   /** The type of the wallet, and two bytes that are 0. */
   readonly descriptor: Uint8Array
   readonly publicKey: Uint8Array
-  getAddress(): qrl.QRLAddress
+  getAddress(): qrl.Address
   /** Signs a digest of 64 bytes. */
-  sign(digest: Uint8Array, options?: QRLSignOptions): Uint8Array
+  sign(digest: Uint8Array, options?: SignOptions): Uint8Array
 }
 
 /** Whether a descriptor is one of a wallet of ML-DSA-87 keys, the only kind go-qrl has. */
-export function isValidQRLDescriptor(descriptor: Uint8Array): boolean {
+export function isValidDescriptor(descriptor: Uint8Array): boolean {
   return (
-    descriptor.length === QRL_DESCRIPTOR_BYTES &&
-    descriptor[0] === QRL_MLDSA87_WALLET_TYPE &&
+    descriptor.length === DESCRIPTOR_BYTES &&
+    descriptor[0] === MLDSA87_WALLET_TYPE &&
     descriptor[1] === 0 &&
     descriptor[2] === 0
   )
 }
 
 /** The context go-qrl signs and verifies with, for the wallets of a descriptor. */
-export function qrlSigningContext(descriptor: Uint8Array): Uint8Array {
+export function signingContext(descriptor: Uint8Array): Uint8Array {
   return concatBytes(SIGNING_CONTEXT_PREFIX, descriptor)
 }
 
@@ -63,15 +63,15 @@ export function qrlSigningContext(descriptor: Uint8Array): Uint8Array {
  * The public key of ML-DSA-87 that go-qrl takes: of the length of one, and
  * not a weak one, under which anyone can make a signature that verifies.
  */
-export function validateQRLPublicKey(publicKey: Uint8Array): void {
-  if (publicKey.length !== QRL_MLDSA87_PUBLIC_KEY_BYTES) {
-    throw qrlSigningError(
+export function validatePublicKey(publicKey: Uint8Array): void {
+  if (publicKey.length !== MLDSA87_PUBLIC_KEY_BYTES) {
+    throw signingError(
       'INVALID_PUBLIC_KEY_SIZE',
-      `QRL public key has ${publicKey.length} bytes, not ${QRL_MLDSA87_PUBLIC_KEY_BYTES}`,
+      `QRL public key has ${publicKey.length} bytes, not ${MLDSA87_PUBLIC_KEY_BYTES}`,
     )
   }
-  if (!validatePublicKey(publicKey).ok) {
-    throw qrlSigningError('WEAK_PUBLIC_KEY', 'QRL public key is weak')
+  if (!validateMLDSA87PublicKey(publicKey).ok) {
+    throw signingError('WEAK_PUBLIC_KEY', 'QRL public key is weak')
   }
 }
 
@@ -79,21 +79,18 @@ export function validateQRLPublicKey(publicKey: Uint8Array): void {
  * The address of a public key, as go-qrl derives it: the first 64 bytes of
  * SHAKE-256 of the descriptor and the key.
  */
-export function qrlAddressFromPublicKey(
-  publicKey: Uint8Array,
-  descriptor: Uint8Array,
-): qrl.QRLAddress {
-  if (!isValidQRLDescriptor(descriptor)) {
-    throw qrlSigningError('INVALID_DESCRIPTOR', 'QRL descriptor is not one of ML-DSA-87')
+export function addressFromPublicKey(publicKey: Uint8Array, descriptor: Uint8Array): qrl.Address {
+  if (!isValidDescriptor(descriptor)) {
+    throw signingError('INVALID_DESCRIPTOR', 'QRL descriptor is not one of ML-DSA-87')
   }
-  validateQRLPublicKey(publicKey)
-  return qrl.QRLAddress.fromBytes(
-    shake256(concatBytes(descriptor, publicKey), { dkLen: qrl.QRL_ADDRESS_BYTES }),
+  validatePublicKey(publicKey)
+  return qrl.Address.fromBytes(
+    shake256(concatBytes(descriptor, publicKey), { dkLen: qrl.ADDRESS_BYTES }),
   )
 }
 
 /** A wallet of ML-DSA-87 keys, made of a seed as go-qrl makes it. */
-export class MLDSA87Wallet implements QRLWallet {
+export class MLDSA87Wallet implements Wallet {
   public readonly descriptor: Uint8Array
   public readonly publicKey: Uint8Array
 
@@ -102,12 +99,12 @@ export class MLDSA87Wallet implements QRLWallet {
   private zeroized = false
 
   private constructor(seed: Uint8Array) {
-    if (!(seed instanceof Uint8Array) || seed.length !== QRL_SEED_BYTES) {
-      throw qrlSigningError('INVALID_SEED', `QRL seed is not of ${QRL_SEED_BYTES} bytes`)
+    if (!(seed instanceof Uint8Array) || seed.length !== SEED_BYTES) {
+      throw signingError('INVALID_SEED', `QRL seed is not of ${SEED_BYTES} bytes`)
     }
     this.seed = new Uint8Array(seed)
-    this.descriptor = new Uint8Array([QRL_MLDSA87_WALLET_TYPE, 0, 0])
-    this.publicKey = new Uint8Array(QRL_MLDSA87_PUBLIC_KEY_BYTES)
+    this.descriptor = new Uint8Array([MLDSA87_WALLET_TYPE, 0, 0])
+    this.publicKey = new Uint8Array(MLDSA87_PUBLIC_KEY_BYTES)
     this.secretKey = new Uint8Array(CryptoSecretKeyBytes)
     // The keys are made of the SHA-256 hash of the seed.
     const keySeed = sha256(this.seed)
@@ -120,7 +117,7 @@ export class MLDSA87Wallet implements QRLWallet {
    * The seed is the only way back to its keys, and getExtendedSeed gives it.
    */
   public static generate(): MLDSA87Wallet {
-    const seed = randomBytes(QRL_SEED_BYTES)
+    const seed = randomBytes(SEED_BYTES)
     try {
       return new MLDSA87Wallet(seed)
     } finally {
@@ -135,16 +132,13 @@ export class MLDSA87Wallet implements QRLWallet {
 
   /** The wallet of an extended seed: a descriptor, and the seed after it. */
   public static fromExtendedSeed(extendedSeed: Uint8Array): MLDSA87Wallet {
-    if (!(extendedSeed instanceof Uint8Array) || extendedSeed.length !== QRL_EXTENDED_SEED_BYTES) {
-      throw qrlSigningError(
-        'INVALID_SEED',
-        `QRL extended seed is not of ${QRL_EXTENDED_SEED_BYTES} bytes`,
-      )
+    if (!(extendedSeed instanceof Uint8Array) || extendedSeed.length !== EXTENDED_SEED_BYTES) {
+      throw signingError('INVALID_SEED', `QRL extended seed is not of ${EXTENDED_SEED_BYTES} bytes`)
     }
-    if (!isValidQRLDescriptor(extendedSeed.subarray(0, QRL_DESCRIPTOR_BYTES))) {
-      throw qrlSigningError('INVALID_DESCRIPTOR', 'QRL descriptor is not one of ML-DSA-87')
+    if (!isValidDescriptor(extendedSeed.subarray(0, DESCRIPTOR_BYTES))) {
+      throw signingError('INVALID_DESCRIPTOR', 'QRL descriptor is not one of ML-DSA-87')
     }
-    return new MLDSA87Wallet(extendedSeed.subarray(QRL_DESCRIPTOR_BYTES))
+    return new MLDSA87Wallet(extendedSeed.subarray(DESCRIPTOR_BYTES))
   }
 
   /**
@@ -153,7 +147,7 @@ export class MLDSA87Wallet implements QRLWallet {
    * one space between two.
    */
   public static fromMnemonic(mnemonic: string): MLDSA87Wallet {
-    const extendedSeed = qrlMnemonicToBytes(mnemonic)
+    const extendedSeed = mnemonicToBytes(mnemonic)
     try {
       return MLDSA87Wallet.fromExtendedSeed(extendedSeed)
     } finally {
@@ -161,9 +155,9 @@ export class MLDSA87Wallet implements QRLWallet {
     }
   }
 
-  public getAddress(): qrl.QRLAddress {
-    return qrl.QRLAddress.fromBytes(
-      shake256(concatBytes(this.descriptor, this.publicKey), { dkLen: qrl.QRL_ADDRESS_BYTES }),
+  public getAddress(): qrl.Address {
+    return qrl.Address.fromBytes(
+      shake256(concatBytes(this.descriptor, this.publicKey), { dkLen: qrl.ADDRESS_BYTES }),
     )
   }
 
@@ -180,7 +174,7 @@ export class MLDSA87Wallet implements QRLWallet {
   public getMnemonic(): string {
     const extendedSeed = this.getExtendedSeed()
     try {
-      return qrlBytesToMnemonic(extendedSeed)
+      return bytesToMnemonic(extendedSeed)
     } finally {
       extendedSeed.fill(0)
     }
@@ -190,21 +184,21 @@ export class MLDSA87Wallet implements QRLWallet {
    * Signs a digest of 64 bytes. Two signatures of one digest differ, as
    * those of go-qrl do, unless the signature is asked to be deterministic.
    */
-  public sign(digest: Uint8Array, options: QRLSignOptions = {}): Uint8Array {
+  public sign(digest: Uint8Array, options: SignOptions = {}): Uint8Array {
     this.usable()
-    if (!(digest instanceof Uint8Array) || digest.length !== QRL_SIGNING_DIGEST_BYTES) {
-      throw qrlSigningError(
+    if (!(digest instanceof Uint8Array) || digest.length !== SIGNING_DIGEST_BYTES) {
+      throw signingError(
         'INVALID_DIGEST',
-        `QRL wallet signs a digest of ${QRL_SIGNING_DIGEST_BYTES} bytes`,
+        `QRL wallet signs a digest of ${SIGNING_DIGEST_BYTES} bytes`,
       )
     }
-    const signature = new Uint8Array(QRL_MLDSA87_SIGNATURE_BYTES)
+    const signature = new Uint8Array(MLDSA87_SIGNATURE_BYTES)
     cryptoSignSignature(
       signature,
       digest,
       this.secretKey,
       options.deterministic !== true,
-      qrlSigningContext(this.descriptor),
+      signingContext(this.descriptor),
     )
     return signature
   }
@@ -218,7 +212,7 @@ export class MLDSA87Wallet implements QRLWallet {
 
   private usable(): void {
     if (this.zeroized) {
-      throw qrlSigningError('WALLET_ZEROIZED', 'QRL wallet has no keys any more')
+      throw signingError('WALLET_ZEROIZED', 'QRL wallet has no keys any more')
     }
   }
 }

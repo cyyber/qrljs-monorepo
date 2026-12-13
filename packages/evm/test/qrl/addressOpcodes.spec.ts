@@ -3,17 +3,17 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
-describe('QRLEVM address opcodes', () => {
+describe('EVM address opcodes', () => {
   it('pushes 64-byte ADDRESS, ORIGIN, CALLER, and COINBASE values', async () => {
     const contract = address(1)
     const origin = address(2)
     const caller = address(3)
     const coinbase = address(4)
-    const evm = new qrl.QRLEVM({
+    const evm = new qrl.EVM({
       context: {
         origin,
         coinbase,

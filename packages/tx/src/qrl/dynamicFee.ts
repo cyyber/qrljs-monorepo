@@ -10,35 +10,31 @@ import {
 } from '@theqrl/util'
 
 import {
-  type QRLAccessList,
+  type AccessList,
   accessListFromBytes,
   accessListToBytes,
-  copyQRLAccessList,
+  copyAccessList,
 } from './access.ts'
 import {
-  QRL_DESCRIPTOR_BYTES,
-  QRL_DYNAMIC_FEE_TX_TYPE,
-  QRL_EXTENDED_SEED_BYTES,
-  QRL_MLDSA87_PUBLIC_KEY_BYTES,
-  QRL_MLDSA87_SIGNATURE_BYTES,
-  QRL_SEED_BYTES,
+  DESCRIPTOR_BYTES,
+  DYNAMIC_FEE_TX_TYPE,
+  EXTENDED_SEED_BYTES,
+  MLDSA87_PUBLIC_KEY_BYTES,
+  MLDSA87_SIGNATURE_BYTES,
+  SEED_BYTES,
 } from './constants.ts'
-import { QRLTxSigner, signQRLTx } from './signer.ts'
-import { qrlSigningError } from './signing.ts'
+import { TxSigner, signTx } from './signer.ts'
+import { signingError } from './signing.ts'
 import { MLDSA87Wallet } from './wallet.ts'
 
 import type { Input } from '@theqrl/rlp'
-import type { QRLAuthValues, QRLSigner } from './signing.ts'
-import type {
-  NormalizedQRLDynamicFeeTxData,
-  QRLDynamicFeeTxData,
-  QRLDynamicFeeTxOptions,
-} from './types.ts'
-import type { QRLSignOptions, QRLWallet } from './wallet.ts'
+import type { AuthValues, Signer } from './signing.ts'
+import type { DynamicFeeTxData, DynamicFeeTxOptions, NormalizedDynamicFeeTxData } from './types.ts'
+import type { SignOptions, Wallet } from './wallet.ts'
 
 const MAX_UINT64 = (1n << 64n) - 1n
 
-type QRLDynamicFeeTxRaw = [
+type DynamicFeeTxRaw = [
   Uint8Array,
   Uint8Array,
   Uint8Array,
@@ -54,7 +50,7 @@ type QRLDynamicFeeTxRaw = [
   Uint8Array,
 ]
 
-type QRLDynamicFeeTxSigningRaw = [
+type DynamicFeeTxSigningRaw = [
   Uint8Array,
   Uint8Array,
   Uint8Array,
@@ -68,18 +64,18 @@ type QRLDynamicFeeTxSigningRaw = [
   Uint8Array,
 ]
 
-export class QRLDynamicFeeTransaction {
-  public readonly type = QRL_DYNAMIC_FEE_TX_TYPE
+export class DynamicFeeTransaction {
+  public readonly type = DYNAMIC_FEE_TX_TYPE
 
   public readonly chainId: bigint
   public readonly nonce: bigint
   public readonly gasTipCap: bigint
   public readonly gasFeeCap: bigint
   public readonly gasLimit: bigint
-  public readonly to?: qrl.QRLAddress
+  public readonly to?: qrl.Address
   public readonly value: bigint
   public readonly data: Uint8Array
-  public readonly accessList: QRLAccessList
+  public readonly accessList: AccessList
   public readonly descriptor: Uint8Array
   public readonly extraParams: Uint8Array
   public readonly signature: Uint8Array
@@ -90,7 +86,7 @@ export class QRLDynamicFeeTransaction {
    * public key are of the lengths of ML-DSA-87, and of zeros where there is
    * none, so a transaction that is not signed has the hash go-qrl has for it.
    */
-  public constructor(data: QRLDynamicFeeTxData, options: QRLDynamicFeeTxOptions = {}) {
+  public constructor(data: DynamicFeeTxData, options: DynamicFeeTxOptions = {}) {
     const normalized = normalizeTxData(data, options.decoded === true)
 
     this.chainId = normalized.chainId
@@ -122,7 +118,7 @@ export class QRLDynamicFeeTransaction {
     return this.gasPrice() * this.gasLimit + this.value
   }
 
-  public raw(): QRLDynamicFeeTxRaw {
+  public raw(): DynamicFeeTxRaw {
     return [
       bigIntToUnpaddedBytes(this.chainId),
       bigIntToUnpaddedBytes(this.nonce),
@@ -140,7 +136,7 @@ export class QRLDynamicFeeTransaction {
     ]
   }
 
-  public signingRaw(): QRLDynamicFeeTxSigningRaw {
+  public signingRaw(): DynamicFeeTxSigningRaw {
     return [
       bigIntToUnpaddedBytes(this.chainId),
       bigIntToUnpaddedBytes(this.nonce),
@@ -183,21 +179,18 @@ export class QRLDynamicFeeTransaction {
    * signatures of one transaction differ, as those of go-qrl do, unless a
    * deterministic one is asked for.
    */
-  public sign(
-    seed: Uint8Array | QRLWallet,
-    options: QRLSignOptions = {},
-  ): QRLDynamicFeeTransaction {
+  public sign(seed: Uint8Array | Wallet, options: SignOptions = {}): DynamicFeeTransaction {
     // A wallet that is made here of a seed is done away with here.
     const made = seed instanceof Uint8Array ? walletOfSeed(seed) : undefined
-    const wallet = made ?? (seed as QRLWallet)
+    const wallet = made ?? (seed as Wallet)
     if (typeof wallet?.sign !== 'function') {
-      throw qrlSigningError(
+      throw signingError(
         'INVALID_SEED',
         'QRL transaction is signed with a seed, as bytes, or with a wallet',
       )
     }
     try {
-      return signQRLTx(this, new QRLTxSigner(this.chainId), wallet, options)
+      return signTx(this, new TxSigner(this.chainId), wallet, options)
     } finally {
       made?.zeroize()
     }
@@ -213,20 +206,17 @@ export class QRLDynamicFeeTransaction {
    * over the transaction is not looked at here: the signer says it, of the
    * sender.
    */
-  public withAuthValues(
-    signer: Pick<QRLSigner, 'chainId'>,
-    auth: QRLAuthValues,
-  ): QRLDynamicFeeTransaction {
+  public withAuthValues(signer: Pick<Signer, 'chainId'>, auth: AuthValues): DynamicFeeTransaction {
     if (this.chainId !== 0n && this.chainId !== signer.chainId) {
-      throw qrlSigningError(
+      throw signingError(
         'INVALID_CHAIN_ID',
         `QRL transaction is of chain ${this.chainId}, the signer of chain ${signer.chainId}`,
       )
     }
-    ofLength('INVALID_SIGNATURE', 'signature', auth.signature, QRL_MLDSA87_SIGNATURE_BYTES)
-    ofLength('INVALID_PUBLIC_KEY_SIZE', 'public key', auth.publicKey, QRL_MLDSA87_PUBLIC_KEY_BYTES)
-    ofLength('INVALID_DESCRIPTOR', 'descriptor', auth.descriptor, QRL_DESCRIPTOR_BYTES)
-    return new QRLDynamicFeeTransaction({
+    ofLength('INVALID_SIGNATURE', 'signature', auth.signature, MLDSA87_SIGNATURE_BYTES)
+    ofLength('INVALID_PUBLIC_KEY_SIZE', 'public key', auth.publicKey, MLDSA87_PUBLIC_KEY_BYTES)
+    ofLength('INVALID_DESCRIPTOR', 'descriptor', auth.descriptor, DESCRIPTOR_BYTES)
+    return new DynamicFeeTransaction({
       chainId: signer.chainId,
       nonce: this.nonce,
       gasTipCap: this.gasTipCap,
@@ -267,8 +257,8 @@ export class QRLDynamicFeeTransaction {
     }
   }
 
-  public static fromSerialized(serialized: Uint8Array): QRLDynamicFeeTransaction {
-    if (serialized[0] !== QRL_DYNAMIC_FEE_TX_TYPE) {
+  public static fromSerialized(serialized: Uint8Array): DynamicFeeTransaction {
+    if (serialized[0] !== DYNAMIC_FEE_TX_TYPE) {
       throw QRLJSErrorWithoutCode(`Invalid QRL transaction type=${serialized[0] ?? 'undefined'}`)
     }
     const decoded = RLP.decode(serialized.subarray(1))
@@ -317,14 +307,14 @@ export class QRLDynamicFeeTransaction {
     const toBytes = asBytes(to)
     // A transaction that is decoded keeps the signature and the public key it
     // came with, of whatever length: go-qrl refuses it later, for its sender.
-    return new QRLDynamicFeeTransaction(
+    return new DynamicFeeTransaction(
       {
         chainId: asInteger('chainId', chainId),
         nonce: asInteger('nonce', nonce),
         gasTipCap: asInteger('gasTipCap', gasTipCap),
         gasFeeCap: asInteger('gasFeeCap', gasFeeCap),
         gasLimit: asInteger('gasLimit', gasLimit),
-        to: toBytes.length === 0 ? undefined : qrl.QRLAddress.fromBytes(toBytes),
+        to: toBytes.length === 0 ? undefined : qrl.Address.fromBytes(toBytes),
         value: asInteger('value', value),
         data: asBytes(data),
         accessList: accessListFromBytes(accessList),
@@ -338,10 +328,7 @@ export class QRLDynamicFeeTransaction {
   }
 }
 
-function normalizeTxData(
-  data: QRLDynamicFeeTxData,
-  decoded: boolean,
-): NormalizedQRLDynamicFeeTxData {
+function normalizeTxData(data: DynamicFeeTxData, decoded: boolean): NormalizedDynamicFeeTxData {
   const chainId = validateNonNegativeBigint('chainId', data.chainId)
   const nonce = validateUint64('nonce', data.nonce)
   const gasTipCap = validateNonNegativeBigint('gasTipCap', data.gasTipCap)
@@ -349,8 +336,8 @@ function normalizeTxData(
   const gasLimit = validateUint64('gasLimit', data.gasLimit)
   const value = validateNonNegativeBigint('value', data.value ?? 0n)
 
-  const descriptor = copyBytes(data.descriptor ?? new Uint8Array(QRL_DESCRIPTOR_BYTES))
-  if (descriptor.length !== QRL_DESCRIPTOR_BYTES) {
+  const descriptor = copyBytes(data.descriptor ?? new Uint8Array(DESCRIPTOR_BYTES))
+  if (descriptor.length !== DESCRIPTOR_BYTES) {
     throw QRLJSErrorWithoutCode(`Invalid QRL descriptor length=${descriptor.length}`)
   }
 
@@ -363,11 +350,11 @@ function normalizeTxData(
     to: normalizeTo(data.to),
     value,
     data: copyBytes(data.data ?? new Uint8Array(0)),
-    accessList: copyQRLAccessList(data.accessList ?? []),
+    accessList: copyAccessList(data.accessList ?? []),
     descriptor,
     extraParams: copyBytes(data.extraParams ?? new Uint8Array(0)),
-    signature: authBytes(data.signature, QRL_MLDSA87_SIGNATURE_BYTES, decoded),
-    publicKey: authBytes(data.publicKey, QRL_MLDSA87_PUBLIC_KEY_BYTES, decoded),
+    signature: authBytes(data.signature, MLDSA87_SIGNATURE_BYTES, decoded),
+    publicKey: authBytes(data.publicKey, MLDSA87_PUBLIC_KEY_BYTES, decoded),
   }
 }
 
@@ -386,40 +373,40 @@ function authBytes(bytes: Uint8Array | undefined, length: number, decoded: boole
 // The wallet of a seed, or of the seed go-qrl keeps for an account: a
 // descriptor, and the seed after it.
 function walletOfSeed(seed: Uint8Array): MLDSA87Wallet {
-  if (seed.length === QRL_SEED_BYTES) {
+  if (seed.length === SEED_BYTES) {
     return MLDSA87Wallet.fromSeed(seed)
   }
-  if (seed.length === QRL_EXTENDED_SEED_BYTES) {
+  if (seed.length === EXTENDED_SEED_BYTES) {
     return MLDSA87Wallet.fromExtendedSeed(seed)
   }
-  throw qrlSigningError(
+  throw signingError(
     'INVALID_SEED',
-    `QRL seed has ${seed.length} bytes, not ${QRL_SEED_BYTES}, or ${QRL_EXTENDED_SEED_BYTES} with its descriptor`,
+    `QRL seed has ${seed.length} bytes, not ${SEED_BYTES}, or ${EXTENDED_SEED_BYTES} with its descriptor`,
   )
 }
 
 function ofLength(code: string, name: string, bytes: Uint8Array, length: number): void {
   if (!(bytes instanceof Uint8Array) || bytes.length !== length) {
     const has = bytes instanceof Uint8Array ? bytes.length : 'no'
-    throw qrlSigningError(code, `QRL ${name} has ${has} bytes, not ${length}`)
+    throw signingError(code, `QRL ${name} has ${has} bytes, not ${length}`)
   }
 }
 
-function normalizeTo(to?: qrl.QRLAddress | Uint8Array | string): qrl.QRLAddress | undefined {
+function normalizeTo(to?: qrl.Address | Uint8Array | string): qrl.Address | undefined {
   if (to === undefined) {
     return undefined
   }
-  if (to instanceof qrl.QRLAddress) {
-    return qrl.QRLAddress.fromBytes(to.toBytes())
+  if (to instanceof qrl.Address) {
+    return qrl.Address.fromBytes(to.toBytes())
   }
   if (to instanceof Uint8Array) {
     if (to.length === 0) {
       return undefined
     }
-    return qrl.QRLAddress.fromBytes(to)
+    return qrl.Address.fromBytes(to)
   }
   if (typeof to === 'string') {
-    return qrl.QRLAddress.fromString(to)
+    return qrl.Address.fromString(to)
   }
   throw QRLJSErrorWithoutCode('Invalid QRL transaction to field')
 }

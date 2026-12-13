@@ -1,20 +1,20 @@
 import type { qrl } from '@theqrl/util'
 
-import type { QRLVMError } from './errors.ts'
-import type { QRLStack } from './stack.ts'
+import type { VMError } from './errors.ts'
+import type { Stack } from './stack.ts'
 
-export interface QRLExecutionLog {
-  address: qrl.QRLAddress
+export interface ExecutionLog {
+  address: qrl.Address
   topics: Uint8Array[]
   data: Uint8Array
 }
 
-export interface QRLExecutionResult {
+export interface ExecutionResult {
   returnValue: Uint8Array
   gasUsed: bigint
   gasRemaining: bigint
   gasRefund: bigint
-  exceptionError?: QRLVMError
-  stack?: QRLStack
-  logs?: QRLExecutionLog[]
+  exceptionError?: VMError
+  stack?: Stack
+  logs?: ExecutionLog[]
 }

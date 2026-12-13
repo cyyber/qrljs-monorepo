@@ -10,10 +10,10 @@ import {
   validateLogTopic,
 } from './utils.ts'
 
-import type { QRLJSONHex } from './utils.ts'
+import type { JSONHex } from './utils.ts'
 
-export interface QRLLogData {
-  address: qrl.QRLAddress
+export interface LogData {
+  address: qrl.Address
   topics?: Uint8Array[]
   data?: Uint8Array
   blockNumber?: bigint
@@ -24,20 +24,20 @@ export interface QRLLogData {
   removed?: boolean
 }
 
-export interface QRLLogJSON {
+export interface LogJSON {
   address: string
-  topics: QRLJSONHex[]
-  data: QRLJSONHex
-  blockNumber?: QRLJSONHex
-  transactionHash?: QRLJSONHex
-  transactionIndex?: QRLJSONHex
-  blockHash?: QRLJSONHex
-  logIndex?: QRLJSONHex
+  topics: JSONHex[]
+  data: JSONHex
+  blockNumber?: JSONHex
+  transactionHash?: JSONHex
+  transactionIndex?: JSONHex
+  blockHash?: JSONHex
+  logIndex?: JSONHex
   removed: boolean
 }
 
-export class QRLLog {
-  public readonly address: qrl.QRLAddress
+export class Log {
+  public readonly address: qrl.Address
   public readonly blockNumber?: bigint
   public readonly txIndex?: number
   public readonly index?: number
@@ -48,7 +48,7 @@ export class QRLLog {
   private readonly _txHash?: Uint8Array
   private readonly _blockHash?: Uint8Array
 
-  public constructor(data: QRLLogData) {
+  public constructor(data: LogData) {
     this.address = data.address
     this._topics = Object.freeze(
       (data.topics ?? []).map((topic, index) => validateLogTopic(`QRL log topic ${index}`, topic)),
@@ -88,8 +88,8 @@ export class QRLLog {
     txIndex: number
     blockHash: Uint8Array
     index: number
-  }): QRLLog {
-    return new QRLLog({
+  }): Log {
+    return new Log({
       address: this.address,
       topics: this._topics.map(copyBytes),
       data: this._data,
@@ -102,7 +102,7 @@ export class QRLLog {
     })
   }
 
-  public toJSON(): QRLLogJSON {
+  public toJSON(): LogJSON {
     return {
       address: this.address.toString(),
       topics: this._topics.map(hex),

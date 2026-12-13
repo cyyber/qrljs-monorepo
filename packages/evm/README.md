@@ -7,7 +7,7 @@ In-memory QRL execution components: interpreter, stack, memory, gas accounting, 
 ```ts
 import { qrl } from '@theqrl/evm'
 
-const evm = new qrl.QRLEVM()
+const evm = new qrl.EVM()
 ```
 
 ## Development

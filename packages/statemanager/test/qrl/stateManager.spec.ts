@@ -4,8 +4,8 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl as stateQrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
 async function assertRejects(action: () => Promise<unknown>): Promise<void> {
@@ -17,15 +17,15 @@ async function assertRejects(action: () => Promise<unknown>): Promise<void> {
   assert.fail('Expected promise to reject')
 }
 
-describe('QRLStateManager', () => {
+describe('StateManager', () => {
   it('stores, clones, and deletes accounts', async () => {
-    const state = new stateQrl.QRLStateManager()
+    const state = new stateQrl.StateManager()
     const addr = address(1)
 
     assert.isUndefined(await state.getAccount(addr))
     assert.isFalse(await state.accountExists(addr))
 
-    await state.putAccount(addr, new stateQrl.QRLAccount({ nonce: 1, balance: 2n }))
+    await state.putAccount(addr, new stateQrl.Account({ nonce: 1, balance: 2n }))
     const account = await state.getAccount(addr)
     assert.strictEqual(account?.nonce, 1n)
     assert.strictEqual(account?.balance, 2n)
@@ -37,7 +37,7 @@ describe('QRLStateManager', () => {
   })
 
   it('updates balances and nonces with validation', async () => {
-    const state = new stateQrl.QRLStateManager()
+    const state = new stateQrl.StateManager()
     const addr = address(2)
 
     await state.setBalance(addr, 10n)
@@ -49,7 +49,7 @@ describe('QRLStateManager', () => {
     await state.setNonce(addr, 1)
     await state.incrementNonce(addr)
     assert.strictEqual(await state.getNonce(addr), 2n)
-    await assertRejects(() => state.setNonce(addr, stateQrl.QRL_STATE_NONCE_MAX + 1n))
+    await assertRejects(() => state.setNonce(addr, stateQrl.STATE_NONCE_MAX + 1n))
   })
 
   it('gives and takes nothing as go-qrl does', async () => {
@@ -63,8 +63,8 @@ describe('QRLStateManager', () => {
     slot[63] = 1
     const value = new Uint8Array(64)
     value[63] = 0x2a
-    const state = new stateQrl.QRLStateManager()
-    await state.putAccount(empty, new stateQrl.QRLAccount())
+    const state = new stateQrl.StateManager()
+    await state.putAccount(empty, new stateQrl.Account())
     await state.putStorage(empty, slot, value)
     await state.setBalance(funded, 5n)
     const withEmpty = `0x${'8506e95b641fc65328bad2190a167dbcc35ca770adfa740d508a93ae09df163c'}${'37ebc110938b6f0f6a14df47ede483b602ec25dec7d9b4e4af510b16fb34474d'}`
@@ -113,8 +113,8 @@ describe('QRLStateManager', () => {
     assert.strictEqual(bytesToHex(await state.getStateRoot()), withoutEmpty)
 
     // A state root is of the state without the touched empty accounts.
-    const rooted = new stateQrl.QRLStateManager()
-    await rooted.putAccount(empty, new stateQrl.QRLAccount())
+    const rooted = new stateQrl.StateManager()
+    await rooted.putAccount(empty, new stateQrl.Account())
     await rooted.setBalance(funded, 5n)
     await rooted.addBalance(empty, 0n)
     assert.strictEqual(bytesToHex(await rooted.getStateRoot()), withoutEmpty)
@@ -124,7 +124,7 @@ describe('QRLStateManager', () => {
   it('goes back to the state of a root', async () => {
     const slot = new Uint8Array(64).fill(1)
     const value = new Uint8Array(64).fill(2)
-    const state = new stateQrl.QRLStateManager()
+    const state = new stateQrl.StateManager()
     await state.setBalance(address(1), 5n)
     await state.putStorage(address(1), slot, value)
     const first = await state.getStateRoot()
@@ -180,8 +180,8 @@ describe('QRLStateManager', () => {
   })
 
   it('keeps the states a root was taken of last', async () => {
-    assert.strictEqual(stateQrl.QRL_STATE_ROOTS_KEPT, 128)
-    const roots = async (state: stateQrl.QRLStateManager, count: number) => {
+    assert.strictEqual(stateQrl.STATE_ROOTS_KEPT, 128)
+    const roots = async (state: stateQrl.StateManager, count: number) => {
       const taken: Uint8Array[] = []
       for (let balance = 1n; balance <= BigInt(count); balance++) {
         await state.setBalance(address(1), balance)
@@ -189,7 +189,7 @@ describe('QRLStateManager', () => {
       }
       return taken
     }
-    const kept = async (state: stateQrl.QRLStateManager, taken: Uint8Array[]) => {
+    const kept = async (state: stateQrl.StateManager, taken: Uint8Array[]) => {
       const numbers: number[] = []
       for (const [index, root] of taken.entries()) {
         if (await state.hasStateRoot(root)) {
@@ -199,7 +199,7 @@ describe('QRLStateManager', () => {
       return numbers
     }
 
-    const two = new stateQrl.QRLStateManager({ stateRootsKept: 2 })
+    const two = new stateQrl.StateManager({ stateRootsKept: 2 })
     const taken = await roots(two, 4)
     assert.deepEqual(await kept(two, taken), [3, 4])
     // Taking the root of a state again keeps it longer.
@@ -209,18 +209,18 @@ describe('QRLStateManager', () => {
     await two.getStateRoot()
     assert.deepEqual(await kept(two, taken), [3])
 
-    const none = new stateQrl.QRLStateManager({ stateRootsKept: 0 })
+    const none = new stateQrl.StateManager({ stateRootsKept: 0 })
     assert.deepEqual(await kept(none, await roots(none, 3)), [])
 
-    const usual = new stateQrl.QRLStateManager()
+    const usual = new stateQrl.StateManager()
     assert.deepEqual((await kept(usual, await roots(usual, 130)))[0], 3)
 
-    const all = new stateQrl.QRLStateManager({ stateRootsKept: Number.POSITIVE_INFINITY })
+    const all = new stateQrl.StateManager({ stateRootsKept: Number.POSITIVE_INFINITY })
     assert.strictEqual((await kept(all, await roots(all, 130))).length, 130)
   })
 
   it('stores code defensively and updates the account code hash', async () => {
-    const state = new stateQrl.QRLStateManager()
+    const state = new stateQrl.StateManager()
     const addr = address(3)
     const code = new Uint8Array([1, 2, 3])
 
@@ -241,14 +241,14 @@ describe('QRLStateManager', () => {
   })
 
   it('stores 64-byte storage values behind 64-byte keys', async () => {
-    const state = new stateQrl.QRLStateManager()
+    const state = new stateQrl.StateManager()
     const addr = address(4)
     const key = new Uint8Array(64)
     key[63] = 1
     const value = new Uint8Array(64)
     value[63] = 42
 
-    assert.isTrue(stateQrl.isEmptyQRLStorageValue(await state.getStorage(addr, key)))
+    assert.isTrue(stateQrl.isEmptyStorageValue(await state.getStorage(addr, key)))
 
     await state.putStorage(addr, key, value)
     value[63] = 1
@@ -264,7 +264,7 @@ describe('QRLStateManager', () => {
   })
 
   it('clears storage only for the selected account', async () => {
-    const state = new stateQrl.QRLStateManager()
+    const state = new stateQrl.StateManager()
     const key = new Uint8Array(64)
     const value = new Uint8Array(64)
     value[0] = 1
@@ -273,12 +273,12 @@ describe('QRLStateManager', () => {
     await state.putStorage(address(6), key, value)
     await state.clearStorage(address(5))
 
-    assert.isTrue(stateQrl.isEmptyQRLStorageValue(await state.getStorage(address(5), key)))
+    assert.isTrue(stateQrl.isEmptyStorageValue(await state.getStorage(address(5), key)))
     assert.strictEqual((await state.getStorage(address(6), key))[0], 1)
   })
 
   it('derives deterministic state and storage roots', async () => {
-    const state = new stateQrl.QRLStateManager()
+    const state = new stateQrl.StateManager()
     const addr = address(9)
     const key = new Uint8Array(64)
     const value = new Uint8Array(64)
@@ -291,7 +291,7 @@ describe('QRLStateManager', () => {
     await state.putStorage(addr, key, value)
     const storageRoot = bytesToHex(await state.getStateRoot())
 
-    assert.strictEqual(emptyRoot, bytesToHex(stateQrl.QRL_EMPTY_ROOT_HASH))
+    assert.strictEqual(emptyRoot, bytesToHex(stateQrl.EMPTY_ROOT_HASH))
     assert.notStrictEqual(balanceRoot, emptyRoot)
     assert.notStrictEqual(storageRoot, balanceRoot)
     assert.strictEqual(storageRoot, bytesToHex(await state.getStateRoot()))
@@ -301,7 +301,7 @@ describe('QRLStateManager', () => {
   })
 
   it('supports checkpoint commit and revert', async () => {
-    const state = new stateQrl.QRLStateManager()
+    const state = new stateQrl.StateManager()
     const addr = address(7)
 
     await state.setBalance(addr, 1n)
@@ -320,7 +320,7 @@ describe('QRLStateManager', () => {
   })
 
   it('supports nested checkpoints and isolated shallow copies', async () => {
-    const state = new stateQrl.QRLStateManager()
+    const state = new stateQrl.StateManager()
     const addr = address(8)
 
     await state.setBalance(addr, 1n)
@@ -340,7 +340,7 @@ describe('QRLStateManager', () => {
   })
 
   it('reverts account deletion together with code and storage', async () => {
-    const state = new stateQrl.QRLStateManager()
+    const state = new stateQrl.StateManager()
     const addr = address(10)
     const key = new Uint8Array(64)
     const value = new Uint8Array(64)
@@ -355,7 +355,7 @@ describe('QRLStateManager', () => {
     await state.deleteAccount(addr)
     assert.isFalse(await state.accountExists(addr))
     assert.strictEqual((await state.getCode(addr)).length, 0)
-    assert.isTrue(stateQrl.isEmptyQRLStorageValue(await state.getStorage(addr, key)))
+    assert.isTrue(stateQrl.isEmptyStorageValue(await state.getStorage(addr, key)))
 
     await state.revert()
     assert.isTrue(await state.accountExists(addr))
@@ -365,7 +365,7 @@ describe('QRLStateManager', () => {
   })
 
   it('commits code and storage changes over previous values', async () => {
-    const state = new stateQrl.QRLStateManager()
+    const state = new stateQrl.StateManager()
     const addr = address(11)
     const key = new Uint8Array(64)
     const first = new Uint8Array(64)
@@ -387,7 +387,7 @@ describe('QRLStateManager', () => {
   })
 
   it('keeps shallow copies isolated while a checkpoint is active', async () => {
-    const state = new stateQrl.QRLStateManager()
+    const state = new stateQrl.StateManager()
     const addr = address(12)
     const key = new Uint8Array(64)
     const base = new Uint8Array(64)

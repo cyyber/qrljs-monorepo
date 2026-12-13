@@ -1,4 +1,4 @@
 import { qrl } from '@theqrl/util'
 
-export const createQRLContractAddress = qrl.createQRLContractAddress
-export const createQRLContractAddress2 = qrl.createQRLContractAddress2
+export const createContractAddress = qrl.createContractAddress
+export const createContractAddress2 = qrl.createContractAddress2

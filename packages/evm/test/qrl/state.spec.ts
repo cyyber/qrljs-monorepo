@@ -5,15 +5,15 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
-describe('QRLEVM state opcodes', () => {
+describe('EVM state opcodes', () => {
   it('round-trips 64-byte storage values through SSTORE and SLOAD', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const addr = address(1)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const store = await evm.runCode({
       to: addr,
@@ -36,9 +36,9 @@ describe('QRLEVM state opcodes', () => {
   })
 
   it('keys storage slots by all 512 bits', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const addr = address(1)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
     // Slot 2^256 + 1 and slot 1 differ only above the low 32 bytes.
     const highKey = new Uint8Array(64)
     highKey[31] = 1
@@ -80,16 +80,16 @@ describe('QRLEVM state opcodes', () => {
     assert.strictEqual(result.returnValue[63], 0)
     assert.strictEqual(result.returnValue[127], 0x2a)
     assert.strictEqual((await stateManager.getStorage(addr, highKey))[63], 0x2a)
-    assert.isTrue(stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(addr, lowKey)))
+    assert.isTrue(stateQrl.isEmptyStorageValue(await stateManager.getStorage(addr, lowKey)))
   })
 
   it('reads balances through BALANCE and SELFBALANCE', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const contract = address(3)
     const account = address(4)
     await stateManager.setBalance(contract, 123n)
     await stateManager.setBalance(account, 456n)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const balance = await evm.runCode({
       to: contract,
@@ -107,12 +107,12 @@ describe('QRLEVM state opcodes', () => {
   })
 
   it('reads external contract code metadata and bytes', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const contract = address(5)
     const target = address(6)
     const code = new Uint8Array([0x60, 0x2a, 0x5f, 0x52, 0x00])
     await stateManager.putCode(target, code)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const codeSize = await evm.runCode({
       to: contract,
@@ -161,9 +161,9 @@ describe('QRLEVM state opcodes', () => {
     // and a funded one without code to the Keccak-512 hash of no bytes.
     const emptyAccount = address(8)
     const fundedAccount = address(9)
-    await stateManager.putAccount(emptyAccount, stateQrl.QRLAccount.empty())
+    await stateManager.putAccount(emptyAccount, stateQrl.Account.empty())
     await stateManager.setBalance(fundedAccount, 1n)
-    const hashOf = async (account: utilQrl.QRLAddress) => {
+    const hashOf = async (account: utilQrl.Address) => {
       const result = await evm.runCode({
         to: contract,
         code: new Uint8Array([0x9f, ...account.toBytes(), 0x3f, 0x00]),
@@ -172,41 +172,41 @@ describe('QRLEVM state opcodes', () => {
       return result.stack?.pop()
     }
     assert.strictEqual((await hashOf(emptyAccount))?.toBigInt(), 0n)
-    assert.deepEqual((await hashOf(fundedAccount))?.toBytes64(), stateQrl.QRL_EMPTY_CODE_HASH)
+    assert.deepEqual((await hashOf(fundedAccount))?.toBytes64(), stateQrl.EMPTY_CODE_HASH)
   })
 
   it('rejects static SSTORE and reverts state changes on failure', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const addr = address(2)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const staticResult = await evm.runCode({
       to: addr,
       isStatic: true,
       code: new Uint8Array([0x60, 0x2a, 0x60, 0x01, 0x55, 0x00]),
     })
-    assert.instanceOf(staticResult.exceptionError, qrl.QRLVMError)
+    assert.instanceOf(staticResult.exceptionError, qrl.VMError)
 
     const revertResult = await evm.runCode({
       to: addr,
       code: new Uint8Array([0x60, 0x2a, 0x60, 0x01, 0x55, 0x60, 0x00, 0x60, 0x00, 0xfd]),
     })
-    assert.instanceOf(revertResult.exceptionError, qrl.QRLVMRevert)
+    assert.instanceOf(revertResult.exceptionError, qrl.VMRevert)
 
     const key = new Uint8Array(64)
     key[63] = 1
-    assert.isTrue(stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(addr, key)))
+    assert.isTrue(stateQrl.isEmptyStorageValue(await stateManager.getStorage(addr, key)))
   })
 
   it('charges cold and warm QRL SLOAD gas', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const addr = address(8)
     const key = new Uint8Array(64)
     key[63] = 1
     const value = new Uint8Array(64)
     value[63] = 0x2a
     await stateManager.putStorage(addr, key, value)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const cold = await evm.runCode({
       to: addr,
@@ -228,14 +228,14 @@ describe('QRLEVM state opcodes', () => {
   })
 
   it('charges QRL SSTORE create/noop/clear gas and refunds', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const addr = address(9)
     const key = new Uint8Array(64)
     key[63] = 1
     const value = new Uint8Array(64)
     value[63] = 0x2a
     await stateManager.putStorage(addr, key, value)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const create = await evm.runCode({
       to: addr,
@@ -265,9 +265,9 @@ describe('QRLEVM state opcodes', () => {
   })
 
   it('tracks QRL SSTORE dirty slot reset refunds within one execution', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const addr = address(10)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: addr,
@@ -280,18 +280,18 @@ describe('QRLEVM state opcodes', () => {
     assert.strictEqual(result.gasRefund, 19900n)
     const key = new Uint8Array(64)
     key[63] = 1
-    assert.isTrue(stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(addr, key)))
+    assert.isTrue(stateQrl.isEmptyStorageValue(await stateManager.getStorage(addr, key)))
   })
 
   it('rolls SSTORE clear refunds back when execution reverts', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const addr = address(21)
     const key = new Uint8Array(64)
     key[63] = 1
     const value = new Uint8Array(64)
     value[63] = 0x2a
     await stateManager.putStorage(addr, key, value)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: addr,
@@ -299,13 +299,13 @@ describe('QRLEVM state opcodes', () => {
       code: new Uint8Array([0x5f, 0x60, 0x01, 0x55, 0x5f, 0x5f, 0xfd]),
     })
 
-    assert.instanceOf(result.exceptionError, qrl.QRLVMRevert)
+    assert.instanceOf(result.exceptionError, qrl.VMRevert)
     assert.strictEqual(result.gasRefund, 0n)
     assert.strictEqual((await stateManager.getStorage(addr, key))[63], 0x2a)
   })
 
   it('rolls SSTORE clear refunds back when a nested call reverts', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const parent = address(22)
     const child = address(23)
     const key = new Uint8Array(64)
@@ -314,7 +314,7 @@ describe('QRLEVM state opcodes', () => {
     value[63] = 0x2a
     await stateManager.putStorage(child, key, value)
     await stateManager.putCode(child, new Uint8Array([0x5f, 0x60, 0x01, 0x55, 0x5f, 0x5f, 0xfd]))
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: parent,
@@ -342,9 +342,9 @@ describe('QRLEVM state opcodes', () => {
   })
 
   it('rejects QRL SSTORE when sentry gas is not available', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const addr = address(11)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: addr,
@@ -352,14 +352,14 @@ describe('QRLEVM state opcodes', () => {
       code: new Uint8Array([0x60, 0x2a, 0x60, 0x01, 0x55, 0x00]),
     })
 
-    assert.instanceOf(result.exceptionError, qrl.QRLVMError)
+    assert.instanceOf(result.exceptionError, qrl.VMError)
     assert.strictEqual(result.exceptionError?.message, 'QRL SSTORE sentry gas not met')
     assert.strictEqual(result.gasUsed, 2306n)
     assert.strictEqual(result.gasRemaining, 0n)
     assert.strictEqual(result.gasRefund, 0n)
     const key = new Uint8Array(64)
     key[63] = 1
-    assert.isTrue(stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(addr, key)))
+    assert.isTrue(stateQrl.isEmptyStorageValue(await stateManager.getStorage(addr, key)))
   })
 
   it('makes what a failed sub-call touched cold again as go-qrl does', async () => {
@@ -377,11 +377,11 @@ describe('QRLEVM state opcodes', () => {
       ['36601d5760006000600160003061fffffa5060993160005260406000f35b60993100', 2871n],
       ['36601d5760006000600160003061fffffa5060055460005260406000f35b60055400', 2371n],
     ] as const) {
-      const stateManager = new stateQrl.QRLStateManager()
+      const stateManager = new stateQrl.StateManager()
       const contract = address(14)
       await stateManager.putCode(contract, hexToBytes(`0x${code}`))
 
-      const result = await new qrl.QRLEVM({ stateManager }).runCall({
+      const result = await new qrl.EVM({ stateManager }).runCall({
         to: contract,
         gasLimit: 10_000_000n,
         warmedAccounts: [contract],
@@ -393,13 +393,13 @@ describe('QRLEVM state opcodes', () => {
   })
 
   it('charges cold and warm account access for BALANCE and EXTCODE opcodes', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const contract = address(12)
     const target = address(13)
     const code = new Uint8Array([0x60, 0x2a, 0x5f, 0x52, 0x00])
     await stateManager.setBalance(target, 456n)
     await stateManager.putCode(target, code)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const balance = await evm.runCode({
       to: contract,

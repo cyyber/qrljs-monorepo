@@ -6,12 +6,12 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
-function tx(data: Partial<txQrl.QRLDynamicFeeTxData> = {}): txQrl.QRLDynamicFeeTransaction {
-  return new txQrl.QRLDynamicFeeTransaction({
+function tx(data: Partial<txQrl.DynamicFeeTxData> = {}): txQrl.DynamicFeeTransaction {
+  return new txQrl.DynamicFeeTransaction({
     chainId: 1n,
     nonce: 0n,
     gasTipCap: 0n,
@@ -28,42 +28,42 @@ async function assertRejects(action: () => Promise<unknown>, code?: string): Pro
     await action()
   } catch (error) {
     if (code !== undefined) {
-      assert.strictEqual((error as qrl.QRLRunTxError).code, code)
+      assert.strictEqual((error as qrl.RunTxError).code, code)
     }
     return
   }
   assert.fail('Expected promise to reject')
 }
 
-describe('runQRLTx', () => {
+describe('runTx', () => {
   it('rejects an unsigned transaction, wrong chain id, bad nonce, and insufficient funds', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
 
     // A transaction that is not signed has no sender, unless it is given one.
     await assertRejects(
-      () => qrl.runQRLTx({ tx: tx(), stateManager, context: { chainId: 1n } }),
+      () => qrl.runTx({ tx: tx(), stateManager, context: { chainId: 1n } }),
       'INVALID_SENDER',
     )
     await assertRejects(
-      () => qrl.runQRLTx({ tx: tx(), stateManager, sender, context: { chainId: 2n } }),
+      () => qrl.runTx({ tx: tx(), stateManager, sender, context: { chainId: 2n } }),
       'WRONG_CHAIN_ID',
     )
     await assertRejects(
-      () => qrl.runQRLTx({ tx: tx({ nonce: 1n }), stateManager, sender, context: { chainId: 1n } }),
+      () => qrl.runTx({ tx: tx({ nonce: 1n }), stateManager, sender, context: { chainId: 1n } }),
       'NONCE_TOO_HIGH',
     )
 
     await stateManager.setNonce(sender, 1n)
     await assertRejects(
-      () => qrl.runQRLTx({ tx: tx({ nonce: 0n }), stateManager, sender, context: { chainId: 1n } }),
+      () => qrl.runTx({ tx: tx({ nonce: 0n }), stateManager, sender, context: { chainId: 1n } }),
       'NONCE_TOO_LOW',
     )
 
     await stateManager.setNonce(sender, 0n)
     await assertRejects(
       () =>
-        qrl.runQRLTx({
+        qrl.runTx({
           tx: tx({ gasFeeCap: 2n, value: 10n }),
           stateManager,
           sender,
@@ -75,28 +75,28 @@ describe('runQRLTx', () => {
 
   it('derives the sender of a transaction from its signature as go-qrl does', async () => {
     const wallet = txQrl.MLDSA87Wallet.fromSeed(Uint8Array.from({ length: 48 }, (_, i) => i + 1))
-    const signer = txQrl.createQRLTxSigner(1n)
+    const signer = txQrl.createTxSigner(1n)
     const from = wallet.getAddress()
-    const funded = async (): Promise<stateQrl.QRLStateManager> => {
-      const stateManager = new stateQrl.QRLStateManager()
+    const funded = async (): Promise<stateQrl.StateManager> => {
+      const stateManager = new stateQrl.StateManager()
       await stateManager.setBalance(from, 1_000_000n)
       return stateManager
     }
-    const refusal = async (action: () => Promise<unknown>): Promise<qrl.QRLRunTxError> => {
+    const refusal = async (action: () => Promise<unknown>): Promise<qrl.RunTxError> => {
       try {
         await action()
       } catch (error) {
-        assert.instanceOf(error, qrl.QRLRunTxError)
-        return error as qrl.QRLRunTxError
+        assert.instanceOf(error, qrl.RunTxError)
+        return error as qrl.RunTxError
       }
       return assert.fail('Expected the transaction to be refused')
     }
     const context = { chainId: 1n }
-    const signed = txQrl.signQRLTx(tx({ gasFeeCap: 1n, value: 5n }), signer, wallet)
+    const signed = txQrl.signTx(tx({ gasFeeCap: 1n, value: 5n }), signer, wallet)
 
     // Neither a sender nor a signer is given: the sender is the wallet.
     const stateManager = await funded()
-    const result = await qrl.runQRLTx({ tx: signed, stateManager, context })
+    const result = await qrl.runTx({ tx: signed, stateManager, context })
     assert.strictEqual(result.gasUsed, 21000n)
     assert.strictEqual(await stateManager.getNonce(from), 1n)
     // No base fee and no tip: the gas costs nothing.
@@ -105,60 +105,60 @@ describe('runQRLTx', () => {
 
     // A transaction that was changed after it was signed has no sender, and
     // one of another wallet has not the funds of this one.
-    const changed = new txQrl.QRLDynamicFeeTransaction({ ...signed, value: 6n })
+    const changed = new txQrl.DynamicFeeTransaction({ ...signed, value: 6n })
     const unsigned = await refusal(async () =>
-      qrl.runQRLTx({ tx: changed, stateManager: await funded(), context }),
+      qrl.runTx({ tx: changed, stateManager: await funded(), context }),
     )
     assert.strictEqual(unsigned.code, 'INVALID_SENDER')
-    assert.strictEqual((unsigned.cause as txQrl.QRLSigningError).code, 'INVALID_SIGNATURE')
-    const other = txQrl.signQRLTx(
+    assert.strictEqual((unsigned.cause as txQrl.SigningError).code, 'INVALID_SIGNATURE')
+    const other = txQrl.signTx(
       tx({ gasFeeCap: 1n }),
       signer,
       txQrl.MLDSA87Wallet.fromSeed(new Uint8Array(48)),
     )
     const poor = await refusal(async () =>
-      qrl.runQRLTx({ tx: other, stateManager: await funded(), context }),
+      qrl.runTx({ tx: other, stateManager: await funded(), context }),
     )
     assert.strictEqual(poor.code, 'INSUFFICIENT_FUNDS')
 
     // The chain of a transaction is checked before its signature, as in go-qrl.
-    const ofTwo = txQrl.signQRLTx(tx({ chainId: 2n }), txQrl.createQRLTxSigner(2n), wallet)
+    const ofTwo = txQrl.signTx(tx({ chainId: 2n }), txQrl.createTxSigner(2n), wallet)
     const otherChain = await refusal(async () =>
-      qrl.runQRLTx({ tx: ofTwo, stateManager: await funded(), context }),
+      qrl.runTx({ tx: ofTwo, stateManager: await funded(), context }),
     )
     assert.strictEqual(otherChain.code, 'WRONG_CHAIN_ID')
     const unsignedOfTwo = await refusal(async () =>
-      qrl.runQRLTx({ tx: tx({ chainId: 2n }), stateManager: await funded(), context }),
+      qrl.runTx({ tx: tx({ chainId: 2n }), stateManager: await funded(), context }),
     )
     assert.strictEqual(unsignedOfTwo.code, 'WRONG_CHAIN_ID')
 
     // A sender that is given is the sender: the signature is not looked at.
     const given = await funded()
     await given.setBalance(address(7), 1_000_000n)
-    await qrl.runQRLTx({ tx: changed, stateManager: given, context, sender: address(7) })
+    await qrl.runTx({ tx: changed, stateManager: given, context, sender: address(7) })
     assert.strictEqual(await given.getNonce(address(7)), 1n)
     assert.strictEqual(await given.getNonce(from), 0n)
 
     // A signer that is given derives the sender in place of that of go-qrl.
     const own = await funded()
     await own.setBalance(address(8), 1_000_000n)
-    const toEight: txQrl.QRLSigner = {
+    const toEight: txQrl.Signer = {
       chainId: 1n,
       hash: (transaction, descriptor, extraParams) =>
         signer.hash(transaction, descriptor, extraParams),
       verify: () => true,
       sender: () => address(8),
     }
-    await qrl.runQRLTx({ tx: signed, stateManager: own, context, signer: toEight })
+    await qrl.runTx({ tx: signed, stateManager: own, context, signer: toEight })
     assert.strictEqual(await own.getNonce(address(8)), 1n)
-    const failing: txQrl.QRLSigner = {
+    const failing: txQrl.Signer = {
       ...toEight,
       sender: () => {
         throw new Error('no')
       },
     }
     const refused = await refusal(() =>
-      qrl.runQRLTx({ tx: signed, stateManager: own, context, signer: failing }),
+      qrl.runTx({ tx: signed, stateManager: own, context, signer: failing }),
     )
     assert.strictEqual(refused.code, 'INVALID_SENDER')
     assert.strictEqual((refused.cause as Error).message, 'no')
@@ -169,7 +169,7 @@ describe('runQRLTx', () => {
     // nonce, then for the code of its sender, then for its fees, then for the
     // funds of its sender, then for its intrinsic gas, and last for the size
     // of its init code.
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const contract = address(1)
     const poor = address(3)
     const rich = address(4)
@@ -180,8 +180,8 @@ describe('runQRLTx', () => {
     await stateManager.putCode(contract, new Uint8Array([0]))
 
     const refusal = async (
-      sender: utilQrl.QRLAddress,
-      data: Partial<txQrl.QRLDynamicFeeTxData>,
+      sender: utilQrl.Address,
+      data: Partial<txQrl.DynamicFeeTxData>,
     ): Promise<string> => {
       // A creation with too much init code and too little gas, a fee cap
       // below the tip and the base fee, and a nonce that is behind.
@@ -192,17 +192,17 @@ describe('runQRLTx', () => {
         gasLimit: 20000n,
         to: undefined,
         value: 2000n,
-        data: new Uint8Array(evmQrl.QRL_MAX_INIT_CODE_SIZE + 1),
+        data: new Uint8Array(evmQrl.MAX_INIT_CODE_SIZE + 1),
       }
       try {
-        await qrl.runQRLTx({
+        await qrl.runTx({
           tx: tx({ ...everything, ...data }),
           stateManager,
           sender,
           context: { chainId: 1n, baseFee: 7n, noBaseFee: false },
         })
       } catch (error) {
-        return (error as qrl.QRLRunTxError).code
+        return (error as qrl.RunTxError).code
       }
       return 'ran'
     }
@@ -257,10 +257,10 @@ describe('runQRLTx', () => {
     const context = { chainId: 1n, baseFee: 7n, noBaseFee: false }
     const fees = { nonce: lastNonce, gasTipCap: 2n, gasFeeCap: 100n, gasLimit: 1000000n }
 
-    const called = new stateQrl.QRLStateManager()
+    const called = new stateQrl.StateManager()
     await called.setNonce(sender, lastNonce)
     await called.setBalance(sender, 10n ** 18n)
-    const call = await qrl.runQRLTx({
+    const call = await qrl.runTx({
       tx: tx({ ...fees, value: 2000n }),
       stateManager: called,
       sender,
@@ -272,10 +272,10 @@ describe('runQRLTx', () => {
     assert.strictEqual(await called.getNonce(sender), 0n)
     assert.strictEqual(await called.getBalance(sender), 10n ** 18n - 21000n * 9n - 2000n)
 
-    const created = new stateQrl.QRLStateManager()
+    const created = new stateQrl.StateManager()
     await created.setNonce(sender, lastNonce)
     await created.setBalance(sender, 10n ** 18n)
-    const creation = await qrl.runQRLTx({
+    const creation = await qrl.runTx({
       tx: tx({ ...fees, to: undefined, value: 2000n, data: new Uint8Array(4) }),
       stateManager: created,
       sender,
@@ -297,14 +297,14 @@ describe('runQRLTx', () => {
     const empty = address(2)
     const failing = address(3)
     const emptyIsLeftBy = async (
-      data: Partial<txQrl.QRLDynamicFeeTxData>,
+      data: Partial<txQrl.DynamicFeeTxData>,
       coinbase = address(9),
     ): Promise<boolean> => {
-      const stateManager = new stateQrl.QRLStateManager()
+      const stateManager = new stateQrl.StateManager()
       await stateManager.setBalance(sender, 10n ** 18n)
-      await stateManager.putAccount(empty, new stateQrl.QRLAccount())
+      await stateManager.putAccount(empty, new stateQrl.Account())
       await stateManager.putCode(failing, new Uint8Array([0xfe]))
-      await qrl.runQRLTx({
+      await qrl.runTx({
         tx: tx({ gasFeeCap: 100n, ...data }),
         stateManager,
         sender,
@@ -330,18 +330,18 @@ describe('runQRLTx', () => {
     // From go-qrl: the gas limit of a transaction is taken out of the gas of
     // its block, after the funds of the sender are checked and before the
     // intrinsic gas is, and what the transaction does not use goes back.
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     await stateManager.setBalance(sender, 10n ** 18n)
     const context = { chainId: 1n, baseFee: 7n, noBaseFee: false, gasLimit: 100000n }
     const fees = { gasTipCap: 2n, gasFeeCap: 100n }
     const refusal = async (
-      data: Partial<txQrl.QRLDynamicFeeTxData>,
+      data: Partial<txQrl.DynamicFeeTxData>,
       blockGasUsed?: bigint,
       from = sender,
     ): Promise<string> => {
       try {
-        await qrl.runQRLTx({
+        await qrl.runTx({
           tx: tx({ ...fees, nonce: await stateManager.getNonce(from), ...data }),
           stateManager,
           sender: from,
@@ -349,7 +349,7 @@ describe('runQRLTx', () => {
           blockGasUsed,
         })
       } catch (error) {
-        return (error as qrl.QRLRunTxError).code
+        return (error as qrl.RunTxError).code
       }
       return 'ran'
     }
@@ -373,13 +373,13 @@ describe('runQRLTx', () => {
   })
 
   it('rejects fee cap below base fee or priority tip', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     await stateManager.setBalance(sender, 1000n)
 
     await assertRejects(
       () =>
-        qrl.runQRLTx({
+        qrl.runTx({
           tx: tx({ gasFeeCap: 1n }),
           stateManager,
           sender,
@@ -391,7 +391,7 @@ describe('runQRLTx', () => {
     // transaction when it is run.
     await assertRejects(
       () =>
-        qrl.runQRLTx({
+        qrl.runTx({
           tx: tx({ gasFeeCap: 1n, gasTipCap: 2n }),
           stateManager,
           sender,
@@ -404,12 +404,12 @@ describe('runQRLTx', () => {
   })
 
   it('allows explicit nonce validation bypass for local tooling', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     await stateManager.setBalance(sender, 1000n)
     await stateManager.setNonce(sender, 5n)
 
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: tx({ nonce: 0n }),
       stateManager,
       sender,
@@ -422,13 +422,13 @@ describe('runQRLTx', () => {
   })
 
   it('rejects a sender that has code as go-qrl does', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     await stateManager.setBalance(sender, 1000n)
     await stateManager.putCode(sender, new Uint8Array([0x00]))
 
     await assertRejects(
-      () => qrl.runQRLTx({ tx: tx(), stateManager, sender, context: { chainId: 1n } }),
+      () => qrl.runTx({ tx: tx(), stateManager, sender, context: { chainId: 1n } }),
       'SENDER_NOT_EOA',
     )
     assert.strictEqual(await stateManager.getNonce(sender), 0n)
@@ -436,7 +436,7 @@ describe('runQRLTx', () => {
 
     // go-qrl leaves the check out, with that of the nonce, for a call that is
     // only simulated.
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: tx(),
       stateManager,
       sender,
@@ -448,7 +448,7 @@ describe('runQRLTx', () => {
   })
 
   it('executes a call, increments nonce, transfers value, and returns data', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     const receiver = address(2)
     await stateManager.setBalance(sender, 1000n)
@@ -457,7 +457,7 @@ describe('runQRLTx', () => {
       new Uint8Array([0x60, 0x2a, 0x60, 0x00, 0x52, 0x60, 0x40, 0x60, 0x00, 0xf3]),
     )
 
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: tx({ to: receiver, value: 7n }),
       stateManager,
       sender,
@@ -473,18 +473,18 @@ describe('runQRLTx', () => {
   })
 
   it('uses signer sender path with a fake signer', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     await stateManager.setBalance(sender, 1000n)
 
-    const fakeSigner: txQrl.QRLSigner = {
+    const fakeSigner: txQrl.Signer = {
       chainId: 1n,
       hash: (transaction) => transaction.getMessageToSign(),
       verify: () => true,
       sender: () => sender,
     }
 
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: tx(),
       stateManager,
       signer: fakeSigner,
@@ -496,13 +496,13 @@ describe('runQRLTx', () => {
   })
 
   it('returns status 0 and rolls state back when execution reverts', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     const receiver = address(2)
     await stateManager.setBalance(sender, 1000n)
     await stateManager.putCode(receiver, new Uint8Array([0x60, 0x00, 0x60, 0x00, 0xfd]))
 
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: tx({ to: receiver, value: 7n }),
       stateManager,
       sender,
@@ -510,20 +510,20 @@ describe('runQRLTx', () => {
     })
 
     assert.strictEqual(result.status, 0)
-    assert.instanceOf(result.executionError, evmQrl.QRLVMRevert)
+    assert.instanceOf(result.executionError, evmQrl.VMRevert)
     assert.strictEqual(await stateManager.getNonce(sender), 1n)
     assert.strictEqual(await stateManager.getBalance(sender), 1000n)
     assert.strictEqual(await stateManager.getBalance(receiver), 0n)
   })
 
   it('charges all gas for non-revert execution errors', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     const receiver = address(2)
     await stateManager.setBalance(sender, 100000n)
     await stateManager.putCode(receiver, new Uint8Array([0xfe]))
 
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: tx({ to: receiver, gasLimit: 50000n, gasTipCap: 1n, gasFeeCap: 1n }),
       stateManager,
       sender,
@@ -531,7 +531,7 @@ describe('runQRLTx', () => {
     })
 
     assert.strictEqual(result.status, 0)
-    assert.instanceOf(result.executionError, evmQrl.QRLVMError)
+    assert.instanceOf(result.executionError, evmQrl.VMError)
     assert.strictEqual(result.gasUsed, 50000n)
     assert.strictEqual(result.gasRemaining, 0n)
     assert.strictEqual(result.gasRefund, 0n)
@@ -539,8 +539,8 @@ describe('runQRLTx', () => {
     assert.strictEqual(await stateManager.getBalance(sender), 50000n)
   })
 
-  it('executes through QRLVM wrapper', async () => {
-    const vm = new qrl.QRLVM({ context: { chainId: 1n } })
+  it('executes through VM wrapper', async () => {
+    const vm = new qrl.VM({ context: { chainId: 1n } })
     const sender = address(1)
     await vm.stateManager.setBalance(sender, 1000n)
 
@@ -553,7 +553,7 @@ describe('runQRLTx', () => {
   })
 
   it('applies capped QRL gas refunds to runTx results and sender balance', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     const receiver = address(2)
     const key = new Uint8Array(64)
@@ -564,7 +564,7 @@ describe('runQRLTx', () => {
     await stateManager.putStorage(receiver, key, value)
     await stateManager.putCode(receiver, new Uint8Array([0x5f, 0x60, 0x01, 0x55, 0x00]))
 
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: tx({ to: receiver, gasLimit: 50000n, gasTipCap: 1n, gasFeeCap: 1n }),
       stateManager,
       sender,
@@ -587,13 +587,13 @@ describe('runQRLTx', () => {
     const slot = new Uint8Array(64)
     slot[63] = 5
     const run = async (fees: { gasFeeCap: bigint; gasTipCap: bigint }, code?: number[]) => {
-      const stateManager = new stateQrl.QRLStateManager()
+      const stateManager = new stateQrl.StateManager()
       await stateManager.setBalance(sender, funds)
       if (code !== undefined) {
         await stateManager.putCode(receiver, new Uint8Array(code))
         await stateManager.putStorage(receiver, slot, new Uint8Array(64).fill(0x2a))
       }
-      const result = await qrl.runQRLTx({
+      const result = await qrl.runTx({
         tx: tx({ to: receiver, ...fees }),
         stateManager,
         sender,
@@ -641,13 +641,13 @@ describe('runQRLTx', () => {
   })
 
   it('rejects transactions below intrinsic gas before charging sender', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     await stateManager.setBalance(sender, 100000n)
 
     await assertRejects(
       () =>
-        qrl.runQRLTx({
+        qrl.runTx({
           tx: tx({ gasLimit: 20999n, gasTipCap: 1n, gasFeeCap: 1n }),
           stateManager,
           sender,
@@ -665,17 +665,17 @@ describe('runQRLTx', () => {
       accessList: [{ address: address(3), storageKeys: [new Uint8Array(64), new Uint8Array(64)] }],
     })
 
-    assert.strictEqual(qrl.qrlIntrinsicGas(transaction), 27220n)
+    assert.strictEqual(qrl.intrinsicGas(transaction), 27220n)
   })
 
   it('pre-warms QRL transaction recipient account', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     const receiver = address(2)
     await stateManager.setBalance(sender, 100000n)
     await stateManager.putCode(receiver, new Uint8Array([0x30, 0x31, 0x00]))
 
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: tx({ to: receiver }),
       stateManager,
       sender,
@@ -696,11 +696,11 @@ describe('runQRLTx', () => {
       ...[0x44, 0x60, 0x00, 0x52, 0x61, 0x03, 0xe7, 0x40, 0x60, 0x40, 0x52],
       ...[0x60, 0x80, 0x60, 0x00, 0xf3],
     ])
-    const run = async (context: qrl.QRLRunTxContext, evmContext?: { prevRandao: bigint }) => {
-      const stateManager = new stateQrl.QRLStateManager()
+    const run = async (context: qrl.RunTxContext, evmContext?: { prevRandao: bigint }) => {
+      const stateManager = new stateQrl.StateManager()
       await stateManager.setBalance(sender, 100000n)
       await stateManager.putCode(receiver, code)
-      const result = await qrl.runQRLTx({
+      const result = await qrl.runTx({
         tx: tx({ to: receiver }),
         stateManager,
         sender,
@@ -708,7 +708,7 @@ describe('runQRLTx', () => {
         evm:
           evmContext === undefined
             ? undefined
-            : new evmQrl.QRLEVM({ stateManager, context: evmContext }),
+            : new evmQrl.EVM({ stateManager, context: evmContext }),
       })
       assert.strictEqual(result.status, 1)
       return result.returnValue
@@ -725,20 +725,20 @@ describe('runQRLTx', () => {
 
     // What the context leaves out stays as the EVM that was passed in has it.
     const kept = await run({ chainId: 1n, blockNumber: 1000n }, { prevRandao: 7n })
-    assert.strictEqual(evmQrl.QRLUint512.fromBytes(kept.slice(0, 64)).toBigInt(), 7n)
+    assert.strictEqual(evmQrl.Uint512.fromBytes(kept.slice(0, 64)).toBigInt(), 7n)
     assert.deepEqual(kept.slice(64), new Uint8Array(64))
   })
 
   it('runs a precompile that is the destination of a transaction as go-qrl does', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     const identity = new Uint8Array(64)
     identity[63] = 0x04
     await stateManager.setBalance(sender, 100000n)
 
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: tx({
-        to: utilQrl.QRLAddress.fromBytes(identity),
+        to: utilQrl.Address.fromBytes(identity),
         data: new Uint8Array([0x2a, 0x2b]),
         gasLimit: 30000n,
       }),
@@ -754,7 +754,7 @@ describe('runQRLTx', () => {
   })
 
   it('pre-warms the precompiles, the coinbase and the sender as go-qrl does', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     const receiver = address(2)
     await stateManager.setBalance(sender, 100000n)
@@ -769,7 +769,7 @@ describe('runQRLTx', () => {
       ]),
     )
 
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: tx({ to: receiver }),
       stateManager,
       sender,
@@ -786,15 +786,15 @@ describe('runQRLTx', () => {
     const receiver = address(2)
     const listed = new Uint8Array(64)
     listed[63] = 0x99
-    const run = async (accessList: txQrl.QRLAccessList) => {
-      const stateManager = new stateQrl.QRLStateManager()
+    const run = async (accessList: txQrl.AccessList) => {
+      const stateManager = new stateQrl.StateManager()
       await stateManager.setBalance(sender, 100000n)
       // PUSH1 0x99 BALANCE, then return the word.
       await stateManager.putCode(
         receiver,
         new Uint8Array([0x60, 0x99, 0x31, 0x60, 0x00, 0x52, 0x60, 0x40, 0x60, 0x00, 0xf3]),
       )
-      return qrl.runQRLTx({
+      return qrl.runTx({
         tx: tx({ to: receiver, accessList }),
         stateManager,
         sender,
@@ -804,14 +804,14 @@ describe('runQRLTx', () => {
 
     // The gas go-qrl uses: listing the address costs 2400 and saves 2500.
     const cold = await run([])
-    const warm = await run([{ address: utilQrl.QRLAddress.fromBytes(listed), storageKeys: [] }])
+    const warm = await run([{ address: utilQrl.Address.fromBytes(listed), storageKeys: [] }])
 
     assert.strictEqual(cold.gasUsed, 23618n)
     assert.strictEqual(warm.gasUsed, 23518n)
   })
 
   it('pre-warms QRL access-list storage entries', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     const receiver = address(2)
     const key = new Uint8Array(64)
@@ -820,7 +820,7 @@ describe('runQRLTx', () => {
     await stateManager.putStorage(receiver, key, new Uint8Array(64).fill(0x2a))
     await stateManager.putCode(receiver, new Uint8Array([0x60, 0x01, 0x54, 0x00]))
 
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: tx({
         to: receiver,
         accessList: [{ address: receiver, storageKeys: [key] }],

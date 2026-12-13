@@ -7,7 +7,7 @@ In-memory QRL account, storage, and genesis state management for local execution
 ```ts
 import { qrl } from '@theqrl/statemanager'
 
-const state = new qrl.QRLStateManager()
+const state = new qrl.StateManager()
 ```
 
 ## Development

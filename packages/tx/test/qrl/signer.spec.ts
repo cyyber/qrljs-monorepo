@@ -16,14 +16,14 @@ const SIGNED_HASH_5 = `0x${'696ea359ec860fe96ac6013514ed5c4435ade944c299469973fc
 
 const wallet = qrl.MLDSA87Wallet.fromSeed(SEED)
 // go-qrl was asked for deterministic signatures, to have them made again here.
-const deterministic: qrl.QRLWallet = {
+const deterministic: qrl.Wallet = {
   descriptor: wallet.descriptor,
   publicKey: wallet.publicKey,
   getAddress: () => wallet.getAddress(),
   sign: (digest) => wallet.sign(digest, { deterministic: true }),
 }
 
-function unsignedData(chainId = 1n): qrl.QRLDynamicFeeTxData {
+function unsignedData(chainId = 1n): qrl.DynamicFeeTxData {
   return {
     chainId,
     nonce: 7n,
@@ -35,7 +35,7 @@ function unsignedData(chainId = 1n): qrl.QRLDynamicFeeTxData {
     data: new TextEncoder().encode('qrl'),
     accessList: [
       {
-        address: qrlUtil.QRLAddress.fromBytes(new Uint8Array(64).fill(0x0a)),
+        address: qrlUtil.Address.fromBytes(new Uint8Array(64).fill(0x0a)),
         storageKeys: [new Uint8Array(64).fill(0x01)],
       },
     ],
@@ -46,25 +46,25 @@ function code(action: () => unknown): string {
   try {
     action()
   } catch (error) {
-    assert.instanceOf(error, qrl.QRLSigningError)
-    return (error as qrl.QRLSigningError).code
+    assert.instanceOf(error, qrl.SigningError)
+    return (error as qrl.SigningError).code
   }
   return assert.fail('Expected to be refused')
 }
 
-describe('QRLTxSigner', () => {
+describe('TxSigner', () => {
   it('gives the hash go-qrl signs', () => {
-    const tx = new qrl.QRLDynamicFeeTransaction(unsignedData())
-    const signer = qrl.createQRLTxSigner(1n)
+    const tx = new qrl.DynamicFeeTransaction(unsignedData())
+    const signer = qrl.createTxSigner(1n)
     const none = new Uint8Array(0)
 
     assert.strictEqual(signer.chainId, 1n)
     assert.strictEqual(bytesToHex(signer.hash(tx, wallet.descriptor, none)), SIGNING_HASH)
     // The hash is of the chain of the signer, not of the one the transaction names.
-    const unnamed = new qrl.QRLDynamicFeeTransaction(unsignedData(0n))
+    const unnamed = new qrl.DynamicFeeTransaction(unsignedData(0n))
     assert.strictEqual(bytesToHex(signer.hash(unnamed, wallet.descriptor, none)), SIGNING_HASH)
     assert.strictEqual(
-      bytesToHex(qrl.createQRLTxSigner(5n).hash(unnamed, wallet.descriptor, none)),
+      bytesToHex(qrl.createTxSigner(5n).hash(unnamed, wallet.descriptor, none)),
       SIGNING_HASH_5,
     )
     // It is of the descriptor and the extra parameters it is given, not of
@@ -74,67 +74,67 @@ describe('QRLTxSigner', () => {
       bytesToHex(signer.hash(tx, wallet.descriptor, new Uint8Array(1))),
       SIGNING_HASH,
     )
-    const described = new qrl.QRLDynamicFeeTransaction({
+    const described = new qrl.DynamicFeeTransaction({
       ...unsignedData(),
       descriptor: wallet.descriptor,
     })
     assert.strictEqual(bytesToHex(described.getMessageToSign()), SIGNING_HASH)
 
     assert.strictEqual(
-      code(() => qrl.createQRLTxSigner(-1n)),
+      code(() => qrl.createTxSigner(-1n)),
       'INVALID_CHAIN_ID',
     )
   })
 
   it('signs a transaction as go-qrl does', () => {
-    const tx = new qrl.QRLDynamicFeeTransaction(unsignedData())
-    const signer = qrl.createQRLTxSigner(1n)
+    const tx = new qrl.DynamicFeeTransaction(unsignedData())
+    const signer = qrl.createTxSigner(1n)
 
-    const signed = qrl.signQRLTx(tx, signer, deterministic)
+    const signed = qrl.signTx(tx, signer, deterministic)
     assert.strictEqual(bytesToHex(signed.hash()), SIGNED_HASH)
     assert.deepEqual(signed.descriptor, wallet.descriptor)
     assert.deepEqual(signed.publicKey, wallet.publicKey)
-    assert.strictEqual(signed.signature.length, qrl.QRL_MLDSA87_SIGNATURE_BYTES)
+    assert.strictEqual(signed.signature.length, qrl.MLDSA87_SIGNATURE_BYTES)
     assert.strictEqual(signed.extraParams.length, 0)
     // The transaction that was signed is as it was: with a signature of zeros.
-    assert.deepEqual(tx.signature, new Uint8Array(qrl.QRL_MLDSA87_SIGNATURE_BYTES))
+    assert.deepEqual(tx.signature, new Uint8Array(qrl.MLDSA87_SIGNATURE_BYTES))
 
     // A transaction that names no chain is signed for the chain of the signer.
-    const unnamed = new qrl.QRLDynamicFeeTransaction(unsignedData(0n))
-    const forFive = qrl.signQRLTx(unnamed, qrl.createQRLTxSigner(5n), deterministic)
+    const unnamed = new qrl.DynamicFeeTransaction(unsignedData(0n))
+    const forFive = qrl.signTx(unnamed, qrl.createTxSigner(5n), deterministic)
     assert.strictEqual(forFive.chainId, 5n)
     assert.strictEqual(bytesToHex(forFive.hash()), SIGNED_HASH_5)
     // One of another chain is refused.
-    const ofTwo = new qrl.QRLDynamicFeeTransaction(unsignedData(2n))
+    const ofTwo = new qrl.DynamicFeeTransaction(unsignedData(2n))
     assert.strictEqual(
-      code(() => qrl.signQRLTx(ofTwo, signer, wallet)),
+      code(() => qrl.signTx(ofTwo, signer, wallet)),
       'INVALID_CHAIN_ID',
     )
 
     // As go-qrl signs, a transaction is not signed twice with one signature.
-    const first = qrl.signQRLTx(tx, signer, wallet)
-    const second = qrl.signQRLTx(tx, signer, wallet)
+    const first = qrl.signTx(tx, signer, wallet)
+    const second = qrl.signTx(tx, signer, wallet)
     assert.notDeepEqual(first.signature, second.signature)
     assert.notStrictEqual(bytesToHex(first.hash()), SIGNED_HASH)
     assert.strictEqual(bytesToHex(signer.sender(first).toBytes()), ADDRESS)
     assert.strictEqual(bytesToHex(signer.sender(second).toBytes()), ADDRESS)
 
     // What a wallet hands over is checked.
-    const short: qrl.QRLWallet = { ...deterministic, sign: () => new Uint8Array(4626) }
+    const short: qrl.Wallet = { ...deterministic, sign: () => new Uint8Array(4626) }
     assert.strictEqual(
-      code(() => qrl.signQRLTx(tx, signer, short)),
+      code(() => qrl.signTx(tx, signer, short)),
       'INVALID_SIGNATURE',
     )
-    const keyless: qrl.QRLWallet = { ...deterministic, publicKey: new Uint8Array(0) }
+    const keyless: qrl.Wallet = { ...deterministic, publicKey: new Uint8Array(0) }
     assert.strictEqual(
-      code(() => qrl.signQRLTx(tx, signer, keyless)),
+      code(() => qrl.signTx(tx, signer, keyless)),
       'INVALID_PUBLIC_KEY_SIZE',
     )
   })
 
   it('signs a transaction with a seed, as go-qrl signs it', () => {
-    const tx = new qrl.QRLDynamicFeeTransaction(unsignedData())
-    const signer = qrl.createQRLTxSigner(1n)
+    const tx = new qrl.DynamicFeeTransaction(unsignedData())
+    const signer = qrl.createTxSigner(1n)
     const hashBefore = bytesToHex(tx.hash())
     const asked = { deterministic: true }
 
@@ -169,23 +169,23 @@ describe('QRLTxSigner', () => {
     assert.strictEqual(bytesToHex(signer.sender(second).toBytes()), ADDRESS)
 
     // It is signed for the chain it names, that of no chain too.
-    const ofFive = new qrl.QRLDynamicFeeTransaction(unsignedData(5n)).sign(SEED)
+    const ofFive = new qrl.DynamicFeeTransaction(unsignedData(5n)).sign(SEED)
     assert.strictEqual(ofFive.chainId, 5n)
-    assert.strictEqual(bytesToHex(qrl.createQRLTxSigner(5n).sender(ofFive).toBytes()), ADDRESS)
+    assert.strictEqual(bytesToHex(qrl.createTxSigner(5n).sender(ofFive).toBytes()), ADDRESS)
     assert.strictEqual(
       code(() => signer.sender(ofFive)),
       'INVALID_CHAIN_ID',
     )
-    const unnamed = new qrl.QRLDynamicFeeTransaction(unsignedData(0n)).sign(SEED)
+    const unnamed = new qrl.DynamicFeeTransaction(unsignedData(0n)).sign(SEED)
     assert.strictEqual(unnamed.chainId, 0n)
-    assert.strictEqual(bytesToHex(qrl.createQRLTxSigner(0n).sender(unnamed).toBytes()), ADDRESS)
+    assert.strictEqual(bytesToHex(qrl.createTxSigner(0n).sender(unnamed).toBytes()), ADDRESS)
 
     // The transaction of go-qrl is signed the same way.
-    const wrapped = qrl.QRLTransaction.fromDynamicFee(unsignedData())
+    const wrapped = qrl.Transaction.fromDynamicFee(unsignedData())
     assert.strictEqual(bytesToHex(wrapped.sign(SEED, asked).hash()), SIGNED_HASH)
     assert.strictEqual(bytesToHex(wrapped.hash()), hashBefore)
-    // And so does signQRLTx, with the signer named.
-    assert.strictEqual(bytesToHex(qrl.signQRLTx(tx, signer, wallet, asked).hash()), SIGNED_HASH)
+    // And so does signTx, with the signer named.
+    assert.strictEqual(bytesToHex(qrl.signTx(tx, signer, wallet, asked).hash()), SIGNED_HASH)
 
     // What is not a seed is refused.
     assert.strictEqual(
@@ -221,19 +221,19 @@ describe('QRLTxSigner', () => {
   it('gives a transaction its signature as go-qrl does', () => {
     // From go-qrl: tx.WithAuthValues(signer, ...) of the signer of chain
     // 1337, on a transaction of these fields.
-    const made = (chainId: bigint): qrl.QRLDynamicFeeTransaction =>
-      new qrl.QRLDynamicFeeTransaction({
+    const made = (chainId: bigint): qrl.DynamicFeeTransaction =>
+      new qrl.DynamicFeeTransaction({
         chainId,
         nonce: 2n,
         gasTipCap: 3n,
         gasFeeCap: 7n,
         gasLimit: 21000n,
-        to: qrlUtil.QRLAddress.fromBytes(new Uint8Array(64).fill(0xaa)),
+        to: qrlUtil.Address.fromBytes(new Uint8Array(64).fill(0xaa)),
         value: 11n,
         data: new Uint8Array([1, 2, 3]),
         accessList: [
           {
-            address: qrlUtil.QRLAddress.fromBytes(new Uint8Array(64).fill(0xbb)),
+            address: qrlUtil.Address.fromBytes(new Uint8Array(64).fill(0xbb)),
             storageKeys: [Uint8Array.from({ length: 64 }, (_, index) => (index === 63 ? 0x7b : 0))],
           },
         ],
@@ -244,8 +244,8 @@ describe('QRLTxSigner', () => {
       })
     const counting = (length: number): Uint8Array =>
       Uint8Array.from({ length }, (_, index) => (index % 251) + 1)
-    const signer = qrl.createQRLTxSigner(1337n)
-    const auth = (changes: Partial<qrl.QRLAuthValues> = {}): qrl.QRLAuthValues => ({
+    const signer = qrl.createTxSigner(1337n)
+    const auth = (changes: Partial<qrl.AuthValues> = {}): qrl.AuthValues => ({
       signature: counting(4627),
       publicKey: counting(2592),
       descriptor: new Uint8Array([1, 0, 0]),
@@ -289,7 +289,7 @@ describe('QRLTxSigner', () => {
 
     // What go-qrl refuses, in its order: the chain, the signature, the
     // public key, the descriptor.
-    const refusal = (chainId: bigint, changes: Partial<qrl.QRLAuthValues>): string =>
+    const refusal = (chainId: bigint, changes: Partial<qrl.AuthValues>): string =>
       code(() => made(chainId).withAuthValues(signer, auth(changes)))
     const wrong = {
       signature: counting(1),
@@ -316,36 +316,28 @@ describe('QRLTxSigner', () => {
   })
 
   it('derives the sender go-qrl derives', () => {
-    const signer = qrl.createQRLTxSigner(1n)
-    const signed = qrl.signQRLTx(
-      new qrl.QRLDynamicFeeTransaction(unsignedData()),
-      signer,
-      deterministic,
-    )
+    const signer = qrl.createTxSigner(1n)
+    const signed = qrl.signTx(new qrl.DynamicFeeTransaction(unsignedData()), signer, deterministic)
 
     assert.strictEqual(bytesToHex(signer.sender(signed).toBytes()), ADDRESS)
     assert.isTrue(signer.verify(signed))
     // As it comes off the wire.
-    const decoded = qrl.QRLDynamicFeeTransaction.fromSerialized(signed.serialize())
+    const decoded = qrl.DynamicFeeTransaction.fromSerialized(signed.serialize())
     assert.strictEqual(bytesToHex(signer.sender(decoded).toBytes()), ADDRESS)
 
-    const forFive = qrl.signQRLTx(
-      new qrl.QRLDynamicFeeTransaction(unsignedData(0n)),
-      qrl.createQRLTxSigner(5n),
+    const forFive = qrl.signTx(
+      new qrl.DynamicFeeTransaction(unsignedData(0n)),
+      qrl.createTxSigner(5n),
       deterministic,
     )
-    assert.strictEqual(bytesToHex(qrl.createQRLTxSigner(5n).sender(forFive).toBytes()), ADDRESS)
+    assert.strictEqual(bytesToHex(qrl.createTxSigner(5n).sender(forFive).toBytes()), ADDRESS)
     assert.isFalse(signer.verify(forFive))
   })
 
   it('refuses what go-qrl refuses, in its order', () => {
-    const signer = qrl.createQRLTxSigner(1n)
-    const signed = qrl.signQRLTx(
-      new qrl.QRLDynamicFeeTransaction(unsignedData()),
-      signer,
-      deterministic,
-    )
-    const fields = (): qrl.QRLDynamicFeeTxData => ({
+    const signer = qrl.createTxSigner(1n)
+    const signed = qrl.signTx(new qrl.DynamicFeeTransaction(unsignedData()), signer, deterministic)
+    const fields = (): qrl.DynamicFeeTxData => ({
       ...unsignedData(),
       descriptor: signed.descriptor,
       extraParams: signed.extraParams,
@@ -354,11 +346,8 @@ describe('QRLTxSigner', () => {
     })
     // The transactions are as they come off the wire, where a signature and
     // a public key can be of any length.
-    const refusal = (
-      changes: Partial<qrl.QRLDynamicFeeTxData>,
-      by: qrl.QRLTxSigner = signer,
-    ): string => {
-      const tx = new qrl.QRLDynamicFeeTransaction({ ...fields(), ...changes }, { decoded: true })
+    const refusal = (changes: Partial<qrl.DynamicFeeTxData>, by: qrl.TxSigner = signer): string => {
+      const tx = new qrl.DynamicFeeTransaction({ ...fields(), ...changes }, { decoded: true })
       assert.isFalse(by.verify(tx))
       return code(() => by.sender(tx))
     }
@@ -371,7 +360,7 @@ describe('QRLTxSigner', () => {
     const other = qrl.MLDSA87Wallet.fromSeed(new Uint8Array(48))
 
     // Each of the checks, in the order go-qrl makes them.
-    assert.strictEqual(refusal({}, qrl.createQRLTxSigner(2n)), 'INVALID_CHAIN_ID')
+    assert.strictEqual(refusal({}, qrl.createTxSigner(2n)), 'INVALID_CHAIN_ID')
     assert.strictEqual(refusal({ chainId: 2n }), 'INVALID_CHAIN_ID')
     assert.strictEqual(refusal({ extraParams: new Uint8Array(1) }), 'EXTRA_PARAMS_NOT_SUPPORTED')
     for (const type of [0, 2, 255]) {
@@ -403,7 +392,7 @@ describe('QRLTxSigner', () => {
 
     // A transaction that fails more than one check is refused by the first.
     assert.strictEqual(
-      refusal({ extraParams: new Uint8Array(1) }, qrl.createQRLTxSigner(2n)),
+      refusal({ extraParams: new Uint8Array(1) }, qrl.createTxSigner(2n)),
       'INVALID_CHAIN_ID',
     )
     assert.strictEqual(
@@ -428,7 +417,7 @@ describe('QRLTxSigner', () => {
     )
     // A transaction that is not signed has no sender.
     assert.strictEqual(
-      code(() => signer.sender(new qrl.QRLDynamicFeeTransaction(unsignedData()))),
+      code(() => signer.sender(new qrl.DynamicFeeTransaction(unsignedData()))),
       'UNSUPPORTED_WALLET_TYPE',
     )
   })

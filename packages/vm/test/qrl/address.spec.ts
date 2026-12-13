@@ -16,41 +16,35 @@ const CREATE_2 =
 
 describe('QRL contract address derivation', () => {
   it('matches go-qrl CreateAddress fixtures', () => {
-    const sender = utilQrl.QRLAddress.fromString(SENDER)
+    const sender = utilQrl.Address.fromString(SENDER)
 
     assert.isTrue(
-      qrl.createQRLContractAddress(sender, 0n).equals(utilQrl.QRLAddress.fromString(CREATE_0)),
+      qrl.createContractAddress(sender, 0n).equals(utilQrl.Address.fromString(CREATE_0)),
     )
     assert.isTrue(
-      qrl.createQRLContractAddress(sender, 7n).equals(utilQrl.QRLAddress.fromString(CREATE_7)),
+      qrl.createContractAddress(sender, 7n).equals(utilQrl.Address.fromString(CREATE_7)),
     )
   })
 
   it('matches go-qrl CreateAddress2 fixture', () => {
-    const sender = utilQrl.QRLAddress.fromString(SENDER)
+    const sender = utilQrl.Address.fromString(SENDER)
     const salt = hexToBytes(`0x${'22'.repeat(64)}` as PrefixedHexString)
     const initHash = hexToBytes(`0x${'33'.repeat(64)}` as PrefixedHexString)
 
     assert.isTrue(
       qrl
-        .createQRLContractAddress2(sender, salt, initHash)
-        .equals(utilQrl.QRLAddress.fromString(CREATE_2)),
+        .createContractAddress2(sender, salt, initHash)
+        .equals(utilQrl.Address.fromString(CREATE_2)),
     )
   })
 
   it('rejects invalid address derivation inputs', () => {
-    const sender = utilQrl.QRLAddress.fromString(SENDER)
+    const sender = utilQrl.Address.fromString(SENDER)
 
-    assert.throws(() => qrl.createQRLContractAddress(sender, -1n))
-    assert.throws(() => qrl.createQRLContractAddress(sender, 2n ** 64n))
-    assert.throws(() =>
-      qrl.createQRLContractAddress2(sender, new Uint8Array(63), new Uint8Array(64)),
-    )
-    assert.throws(() =>
-      qrl.createQRLContractAddress2(sender, new Uint8Array(64), new Uint8Array(63)),
-    )
-    assert.throws(() =>
-      qrl.createQRLContractAddress2(sender, new Uint8Array(64), new Uint8Array(32)),
-    )
+    assert.throws(() => qrl.createContractAddress(sender, -1n))
+    assert.throws(() => qrl.createContractAddress(sender, 2n ** 64n))
+    assert.throws(() => qrl.createContractAddress2(sender, new Uint8Array(63), new Uint8Array(64)))
+    assert.throws(() => qrl.createContractAddress2(sender, new Uint8Array(64), new Uint8Array(63)))
+    assert.throws(() => qrl.createContractAddress2(sender, new Uint8Array(64), new Uint8Array(32)))
   })
 })

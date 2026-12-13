@@ -82,7 +82,7 @@ const NAMED: Record<number, string> = {
   0xfe: 'INVALID',
 }
 
-export function qrlOpcodeName(opcode: number): string {
+export function opcodeName(opcode: number): string {
   const named = NAMED[opcode]
   if (named !== undefined) {
     return named

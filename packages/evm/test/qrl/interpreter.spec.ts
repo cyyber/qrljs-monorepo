@@ -4,9 +4,9 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-describe('QRLEVM interpreter', () => {
+describe('EVM interpreter', () => {
   it('runs arithmetic and exposes final stack', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       code: new Uint8Array([0x60, 0x02, 0x60, 0x03, 0x01, 0x00]),
     })
@@ -16,7 +16,7 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('returns 64-byte MSTORE data', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       code: new Uint8Array([0x60, 0x2a, 0x60, 0x00, 0x52, 0x60, 0x40, 0x60, 0x00, 0xf3]),
     })
@@ -27,7 +27,7 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('loads 64-byte calldata words', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const data = new Uint8Array(64)
     data[63] = 0x7b
     const result = await evm.runCode({
@@ -40,17 +40,17 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('returns revert data and reports an exception', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       code: new Uint8Array([0x60, 0x2a, 0x60, 0x00, 0x53, 0x60, 0x01, 0x60, 0x00, 0xfd]),
     })
 
-    assert.instanceOf(result.exceptionError, qrl.QRLVMRevert)
+    assert.instanceOf(result.exceptionError, qrl.VMRevert)
     assert.deepEqual([...result.returnValue], [0x2a])
   })
 
   it('handles valid and invalid jumps', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const valid = await evm.runCode({
       code: new Uint8Array([0x60, 0x03, 0x56, 0x5b, 0x60, 0x01, 0x00]),
     })
@@ -60,11 +60,11 @@ describe('QRLEVM interpreter', () => {
 
     assert.isUndefined(valid.exceptionError)
     assert.strictEqual(valid.stack?.pop().toBigInt(), 1n)
-    assert.instanceOf(invalid.exceptionError, qrl.QRLVMError)
+    assert.instanceOf(invalid.exceptionError, qrl.VMError)
   })
 
   it('supports QRL PUSH33 through PUSH64 opcodes', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const immediate = Uint8Array.from(Array.from({ length: 33 }, (_, index) => index + 1))
     const result = await evm.runCode({
       code: Uint8Array.from([0x80, ...immediate, 0x60, 0x00, 0x52, 0x60, 0x40, 0x60, 0x00, 0xf3]),
@@ -77,7 +77,7 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('right-pads truncated QRL PUSH immediate bytes', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       code: new Uint8Array([0x61, 0x01]),
     })
@@ -87,7 +87,7 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('uses QRL opcode ranges for DUP and SWAP', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const dup = await evm.runCode({
       code: new Uint8Array([0x60, 0x2a, 0xa0, 0x00]),
     })
@@ -104,7 +104,7 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('supports QRVM arithmetic opcodes needed by Hyperion output', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const exp = await evm.runCode({
       code: new Uint8Array([0x60, 0x0a, 0x60, 0x02, 0x0a, 0x00]),
     })
@@ -131,7 +131,7 @@ describe('QRLEVM interpreter', () => {
   it('supports QRVM hash and local environment opcodes', async () => {
     const blockHash = new Uint8Array(64).fill(0xcd)
     blockHash[63] = 0xab
-    const evm = new qrl.QRLEVM({
+    const evm = new qrl.EVM({
       context: {
         gasPrice: 7n,
         blockNumber: 8n,
@@ -211,7 +211,7 @@ describe('QRLEVM interpreter', () => {
       [257n, 1n, true],
       [0n, 0n, false],
     ] as const) {
-      const result = await new qrl.QRLEVM({
+      const result = await new qrl.EVM({
         context: { blockNumber: current, blockHashes },
       }).runCode({
         code: new Uint8Array([0x61, Number(asked >> 8n), Number(asked & 0xffn), 0x40, 0x00]),
@@ -227,22 +227,22 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('reports INVALID opcode as an execution error', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({ code: new Uint8Array([0xfe]) })
 
-    assert.instanceOf(result.exceptionError, qrl.QRLVMError)
+    assert.instanceOf(result.exceptionError, qrl.VMError)
   })
 
   it('keeps opcodes absent from go-qrl unsupported', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     for (const opcode of [0xf2, 0xff]) {
       const result = await evm.runCode({ code: new Uint8Array([opcode]) })
-      assert.instanceOf(result.exceptionError, qrl.QRLVMError)
+      assert.instanceOf(result.exceptionError, qrl.VMError)
     }
   })
 
   it('copies previous return data into memory', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const returnData = new Uint8Array([0xaa, 0xbb, 0xcc, 0xdd])
     const result = await evm.runCode({
       returnData,
@@ -258,30 +258,30 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('rejects return data copies beyond the available buffer', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       returnData: new Uint8Array([0xaa, 0xbb]),
       code: new Uint8Array([0x60, 0x03, 0x5f, 0x5f, 0x3e, 0x00]),
     })
 
-    assert.instanceOf(result.exceptionError, qrl.QRLVMError)
+    assert.instanceOf(result.exceptionError, qrl.VMError)
   })
 
   it('emits LOG records without reverting prior state writes', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       code: new Uint8Array([
         0x60, 0x2a, 0x5f, 0x55, 0x60, 0x2a, 0x5f, 0x52, 0x60, 0x7b, 0x60, 0x40, 0x5f, 0xc1, 0x00,
       ]),
     })
-    const stored = await evm.stateManager.getStorage(utilQrl.QRLAddress.zero(), new Uint8Array(64))
+    const stored = await evm.stateManager.getStorage(utilQrl.Address.zero(), new Uint8Array(64))
 
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(stored[63], 0x2a)
     assert.strictEqual(result.logs?.length, 1)
     const [log] = result.logs ?? []
     assert.exists(log)
-    assert.strictEqual(log.address.toString(), utilQrl.QRLAddress.zero().toString())
+    assert.strictEqual(log.address.toString(), utilQrl.Address.zero().toString())
     assert.strictEqual(log.topics.length, 1)
     assert.strictEqual(log.topics[0].length, 64)
     assert.strictEqual(log.topics[0][63], 0x7b)
@@ -290,18 +290,18 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('rejects LOG opcodes in static execution', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       code: new Uint8Array([0x5f, 0x5f, 0xc0]),
       isStatic: true,
     })
 
-    assert.instanceOf(result.exceptionError, qrl.QRLVMError)
+    assert.instanceOf(result.exceptionError, qrl.VMError)
     assert.strictEqual(result.logs, undefined)
   })
 
   it('reports base gas used and remaining gas', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       gasLimit: 20n,
       code: new Uint8Array([0x60, 0x02, 0x60, 0x03, 0x01, 0x00]),
@@ -313,7 +313,7 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('charges QRL PUSH0 and GAS before executing them', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       gasLimit: 10n,
       code: new Uint8Array([0x5f, 0x5a, 0x00]),
@@ -327,13 +327,13 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('returns an out-of-gas execution error when base gas exceeds the limit', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       gasLimit: 5n,
       code: new Uint8Array([0x60, 0x02, 0x60, 0x03, 0x01, 0x00]),
     })
 
-    assert.instanceOf(result.exceptionError, qrl.QRLVMError)
+    assert.instanceOf(result.exceptionError, qrl.VMError)
     assert.strictEqual(result.exceptionError?.message, 'QRL out of gas')
     assert.strictEqual(result.gasUsed, 5n)
     assert.strictEqual(result.gasRemaining, 0n)
@@ -341,7 +341,7 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('charges dynamic memory expansion and hash gas', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       gasLimit: 100n,
       code: new Uint8Array([0x60, 0x2a, 0x5f, 0x52, 0x60, 0x40, 0x5f, 0x20, 0x00]),
@@ -353,7 +353,7 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('charges dynamic copy gas with 64-byte memory words', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       gasLimit: 100n,
       data: new Uint8Array(65),
@@ -369,7 +369,7 @@ describe('QRLEVM interpreter', () => {
     // CALLDATACOPY and CODECOPY of no bytes to memory offset 0x10000, then
     // MSIZE is returned: go-qrl reports an empty memory and 29 gas.
     for (const copy of ['37', '39']) {
-      const result = await new qrl.QRLEVM().runCode({
+      const result = await new qrl.EVM().runCode({
         code: hexToBytes(`0x6000600062010000${copy}5960005260406000f3`),
       })
 
@@ -385,8 +385,8 @@ describe('QRLEVM interpreter', () => {
     // MSTORE the top of the stack at 0 and return that word.
     const returnTop = '60005260406000f3'
     const run = (code: string) =>
-      new qrl.QRLEVM().runCode({ gasLimit: 10_000_000n, code: hexToBytes(`0x${code}`) })
-    const emptyHash = qrl.QRLUint512.fromBytes(keccak_256(new Uint8Array(0))).toBigInt()
+      new qrl.EVM().runCode({ gasLimit: 10_000_000n, code: hexToBytes(`0x${code}`) })
+    const emptyHash = qrl.Uint512.fromBytes(keccak_256(new Uint8Array(0))).toBigInt()
 
     // The gas and the returned word of each case are go-qrl's.
     for (const [code, gasUsed, word] of [
@@ -405,7 +405,7 @@ describe('QRLEVM interpreter', () => {
 
       assert.isUndefined(result.exceptionError, code)
       assert.strictEqual(result.gasUsed, gasUsed, code)
-      assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), word, code)
+      assert.strictEqual(qrl.Uint512.fromBytes(result.returnValue).toBigInt(), word, code)
     }
 
     const returned = await run(`6000${far}f3`)
@@ -414,19 +414,19 @@ describe('QRLEVM interpreter', () => {
     assert.strictEqual(returned.returnValue.length, 0)
 
     const reverted = await run(`6000${far}fd`)
-    assert.instanceOf(reverted.exceptionError, qrl.QRLVMRevert)
+    assert.instanceOf(reverted.exceptionError, qrl.VMRevert)
     assert.strictEqual(reverted.gasUsed, 6n)
 
     // A range that is not empty still fails there, as does a taken jump.
     for (const code of [`6001${far}52`, `${far}51`, `${far}56`, `6000${far}60003e`]) {
       const failed = await run(code)
-      assert.instanceOf(failed.exceptionError, qrl.QRLVMError, code)
+      assert.instanceOf(failed.exceptionError, qrl.VMError, code)
       assert.strictEqual(failed.gasUsed, 10_000_000n, code)
     }
   })
 
   it('charges return and log memory/data gas', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const returned = await evm.runCode({
       gasLimit: 100n,
       code: new Uint8Array([0x60, 0x40, 0x5f, 0xf3]),
@@ -445,7 +445,7 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('charges EXP exponent-byte gas', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       gasLimit: 100n,
       code: new Uint8Array([0x60, 0x0a, 0x60, 0x02, 0x0a, 0x00]),
@@ -457,7 +457,7 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('hashes memory with KECCAK512 into a full 64-byte word', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     // PUSH1 0x2a PUSH0 MSTORE PUSH1 0x40 PUSH0 KECCAK512 PUSH0 MSTORE
     // PUSH1 0x40 PUSH0 RETURN
     const word = await evm.runCode({
@@ -483,7 +483,7 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('charges KECCAK512 gas per 64-byte word', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     // PUSH1 size PUSH0 KECCAK512: 3 + 2 + 60 gas, 12 a word hashed and 3 a
     // word of new memory.
     const gasFor = async (size: number) =>
@@ -496,7 +496,7 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('counts leading zero bits with CLZ at fast-step gas', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const one = await evm.runCode({
       gasLimit: 100n,
       code: new Uint8Array([0x60, 0x01, 0x1e, 0x00]),
@@ -513,13 +513,13 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('returns out-of-gas when dynamic memory gas exceeds the limit', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       gasLimit: 10n,
       code: new Uint8Array([0x60, 0x2a, 0x5f, 0x52, 0x00]),
     })
 
-    assert.instanceOf(result.exceptionError, qrl.QRLVMError)
+    assert.instanceOf(result.exceptionError, qrl.VMError)
     assert.strictEqual(result.exceptionError?.message, 'QRL out of gas')
     assert.strictEqual(result.gasUsed, 10n)
     assert.strictEqual(result.gasRemaining, 0n)
@@ -527,18 +527,18 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('returns nested call failure instead of executing beyond QRL depth limit', async () => {
-    const evm = new qrl.QRLEVM()
-    const interpreter = new qrl.QRLInterpreter({
+    const evm = new qrl.EVM()
+    const interpreter = new qrl.Interpreter({
       stateManager: evm.stateManager,
-      context: qrl.defaultQRLExecutionContext(),
+      context: qrl.defaultExecutionContext(),
     })
 
     const result = await interpreter.run(
-      new qrl.QRLMessage({
-        caller: utilQrl.QRLAddress.zero(),
-        to: utilQrl.QRLAddress.zero(),
+      new qrl.Message({
+        caller: utilQrl.Address.zero(),
+        to: utilQrl.Address.zero(),
         gasLimit: 10000n,
-        depth: qrl.QRL_CALL_CREATE_DEPTH,
+        depth: qrl.CALL_CREATE_DEPTH,
         code: new Uint8Array([0x5f, 0x5f, 0x5f, 0x5f, 0x5f, 0x5f, 0x60, 0xff, 0xf1, 0x00]),
       }),
     )
@@ -548,9 +548,9 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('adds the QRL value-transfer stipend to CALL child gas', async () => {
-    const evm = new qrl.QRLEVM()
-    const caller = utilQrl.QRLAddress.zero()
-    const target = utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(2))
+    const evm = new qrl.EVM()
+    const caller = utilQrl.Address.zero()
+    const target = utilQrl.Address.fromBytes(new Uint8Array(64).fill(2))
     await evm.stateManager.setBalance(caller, 1n)
     await evm.stateManager.putCode(target, new Uint8Array([0x60, 0x01, 0x00]))
 
@@ -574,8 +574,8 @@ describe('QRLEVM interpreter', () => {
   })
 
   it('rejects CREATE runtime code starting with 0xef', async () => {
-    const evm = new qrl.QRLEVM()
-    const creator = utilQrl.QRLAddress.zero()
+    const evm = new qrl.EVM()
+    const creator = utilQrl.Address.zero()
     const initCode = new Uint8Array([0x60, 0xef, 0x5f, 0x53, 0x60, 0x01, 0x5f, 0xf3])
     const parentCode = new Uint8Array([
       0x60,
@@ -594,15 +594,15 @@ describe('QRLEVM interpreter', () => {
     ])
 
     const result = await evm.runCode({ code: parentCode, gasLimit: 100000n, to: creator })
-    const createdAddress = utilQrl.createQRLContractAddress(creator, 0n)
+    const createdAddress = utilQrl.createContractAddress(creator, 0n)
 
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(result.stack?.pop().toBigInt(), 0n)
     assert.strictEqual(await evm.stateManager.getCodeSize(createdAddress), 0)
   })
   it('charges new-account gas for existing empty QRL accounts', async () => {
-    const evm = new qrl.QRLEVM()
-    const target = utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(3))
+    const evm = new qrl.EVM()
+    const target = utilQrl.Address.fromBytes(new Uint8Array(64).fill(3))
     await evm.stateManager.setBalance(target, 0n)
 
     const code = new Uint8Array([
@@ -620,7 +620,7 @@ describe('QRLEVM interpreter', () => {
     ])
     const result = await evm.runCode({ code, gasLimit: 36615n })
 
-    assert.instanceOf(result.exceptionError, qrl.QRLVMError)
+    assert.instanceOf(result.exceptionError, qrl.VMError)
     assert.strictEqual(result.exceptionError?.message, 'QRL out of gas')
   })
 })

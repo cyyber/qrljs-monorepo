@@ -3,42 +3,42 @@ import { RLP } from '@theqrl/rlp'
 import { bytesToBigInt, equalsBytes, qrl } from '@theqrl/util'
 
 import {
-  QRL_BASE_FEE_CHANGE_DENOMINATOR,
-  QRL_ELASTICITY_MULTIPLIER,
-  QRL_MAX_EXTRA_DATA_BYTES,
-  QRL_MAX_GAS_LIMIT,
-  QRL_MIN_GAS_LIMIT,
+  BASE_FEE_CHANGE_DENOMINATOR,
+  ELASTICITY_MULTIPLIER,
+  MAX_EXTRA_DATA_BYTES,
+  MAX_GAS_LIMIT,
+  MIN_GAS_LIMIT,
 } from './constants.ts'
-import { qrlBlockError, qrlBlockValidationError } from './errors.ts'
+import { blockError, blockValidationError } from './errors.ts'
 import {
   bigintToRLP,
   copyBytes,
+  emptyRootHash,
   hex,
   optionalQuantity,
-  qrlEmptyRootHash,
-  qrlZeroBloom,
-  qrlZeroHash,
-  qrlZeroRoot,
   quantity,
   validateBloom,
   validateHash,
   validateRoot,
+  zeroBloom,
+  zeroHash,
+  zeroRoot,
 } from './utils.ts'
 
 import type { Input } from '@theqrl/rlp'
-import type { QRLJSONHex } from './utils.ts'
+import type { JSONHex } from './utils.ts'
 
 const MAX_UINT64 = (1n << 64n) - 1n
 const HEADER_FIELDS = 14
 
-export interface QRLBlockHeaderData {
+export interface BlockHeaderData {
   parentHash?: Uint8Array
   number?: bigint
   timestamp?: bigint
   gasLimit?: bigint
   gasUsed?: bigint
   baseFee?: bigint
-  coinbase?: qrl.QRLAddress
+  coinbase?: qrl.Address
   transactionsRoot?: Uint8Array
   receiptsRoot?: Uint8Array
   stateRoot?: Uint8Array
@@ -48,32 +48,32 @@ export interface QRLBlockHeaderData {
   withdrawalsRoot?: Uint8Array
 }
 
-export interface QRLBlockHeaderJSON {
-  parentHash: QRLJSONHex
+export interface BlockHeaderJSON {
+  parentHash: JSONHex
   miner: string
-  stateRoot: QRLJSONHex
-  transactionsRoot: QRLJSONHex
-  receiptsRoot: QRLJSONHex
-  logsBloom: QRLJSONHex
-  number: QRLJSONHex
-  gasLimit: QRLJSONHex
-  gasUsed: QRLJSONHex
-  timestamp: QRLJSONHex
-  extraData: QRLJSONHex
-  prevRandao: QRLJSONHex
-  baseFeePerGas?: QRLJSONHex
-  withdrawalsRoot: QRLJSONHex
-  hash: QRLJSONHex
+  stateRoot: JSONHex
+  transactionsRoot: JSONHex
+  receiptsRoot: JSONHex
+  logsBloom: JSONHex
+  number: JSONHex
+  gasLimit: JSONHex
+  gasUsed: JSONHex
+  timestamp: JSONHex
+  extraData: JSONHex
+  prevRandao: JSONHex
+  baseFeePerGas?: JSONHex
+  withdrawalsRoot: JSONHex
+  hash: JSONHex
 }
 
-export class QRLBlockHeader {
+export class BlockHeader {
   public readonly parentHash: Uint8Array
   public readonly number: bigint
   public readonly timestamp: bigint
   public readonly gasLimit: bigint
   public readonly gasUsed: bigint
   public readonly baseFee: bigint
-  public readonly coinbase: qrl.QRLAddress
+  public readonly coinbase: qrl.Address
   public readonly transactionsRoot: Uint8Array
   public readonly receiptsRoot: Uint8Array
   public readonly stateRoot: Uint8Array
@@ -84,32 +84,32 @@ export class QRLBlockHeader {
 
   private readonly cachedHash: Uint8Array
 
-  public constructor(data: QRLBlockHeaderData = {}) {
-    this.parentHash = validateHash('QRL header parentHash', data.parentHash ?? qrlZeroHash())
+  public constructor(data: BlockHeaderData = {}) {
+    this.parentHash = validateHash('QRL header parentHash', data.parentHash ?? zeroHash())
     this.number = data.number ?? 0n
     this.timestamp = data.timestamp ?? 0n
     this.gasLimit = data.gasLimit ?? 0n
     this.gasUsed = data.gasUsed ?? 0n
     this.baseFee = data.baseFee ?? 0n
-    this.coinbase = data.coinbase ?? qrl.QRLAddress.zero()
+    this.coinbase = data.coinbase ?? qrl.Address.zero()
     this.transactionsRoot = validateRoot(
       'QRL header transactionsRoot',
-      data.transactionsRoot ?? qrlEmptyRootHash(),
+      data.transactionsRoot ?? emptyRootHash(),
     )
     this.receiptsRoot = validateRoot(
       'QRL header receiptsRoot',
-      data.receiptsRoot ?? qrlEmptyRootHash(),
+      data.receiptsRoot ?? emptyRootHash(),
     )
-    this.stateRoot = validateRoot('QRL header stateRoot', data.stateRoot ?? qrlZeroRoot())
+    this.stateRoot = validateRoot('QRL header stateRoot', data.stateRoot ?? zeroRoot())
     this.logsBloom =
       data.logsBloom === undefined
-        ? qrlZeroBloom()
+        ? zeroBloom()
         : validateBloom('QRL header logsBloom', data.logsBloom)
-    this.random = validateHash('QRL header random', data.random ?? qrlZeroHash())
+    this.random = validateHash('QRL header random', data.random ?? zeroHash())
     this.extraData = copyBytes(data.extraData ?? new Uint8Array(0))
     this.withdrawalsRoot = validateRoot(
       'QRL header withdrawalsRoot',
-      data.withdrawalsRoot ?? qrlEmptyRootHash(),
+      data.withdrawalsRoot ?? emptyRootHash(),
     )
 
     for (const [name, value] of [
@@ -120,7 +120,7 @@ export class QRLBlockHeader {
       ['baseFee', this.baseFee],
     ] as const) {
       if (value < 0n) {
-        throw qrlBlockError(`QRL header ${name} must be non-negative`)
+        throw blockError(`QRL header ${name} must be non-negative`)
       }
     }
     // go-qrl holds the gas and the time of a header in 64 bits each.
@@ -130,7 +130,7 @@ export class QRLBlockHeader {
       ['gasUsed', this.gasUsed],
     ] as const) {
       if (value > MAX_UINT64) {
-        throw qrlBlockError(`QRL header ${name} must fit in 64 bits`)
+        throw blockError(`QRL header ${name} must fit in 64 bits`)
       }
     }
 
@@ -164,17 +164,17 @@ export class QRLBlockHeader {
   }
 
   /** Reads a header from its decoded RLP, taking what go-qrl takes. */
-  public static fromRaw(values: unknown): QRLBlockHeader {
+  public static fromRaw(values: unknown): BlockHeader {
     if (!Array.isArray(values)) {
-      throw qrlBlockError('Invalid QRL header: expected a list')
+      throw blockError('Invalid QRL header: expected a list')
     }
     if (values.length !== HEADER_FIELDS) {
-      throw qrlBlockError(`Invalid QRL header: expected ${HEADER_FIELDS} fields`)
+      throw blockError(`Invalid QRL header: expected ${HEADER_FIELDS} fields`)
     }
     const fields = values as unknown[]
     for (const field of fields) {
       if (!(field instanceof Uint8Array)) {
-        throw qrlBlockError('Invalid QRL header field')
+        throw blockError('Invalid QRL header field')
       }
     }
     const [
@@ -193,13 +193,13 @@ export class QRLBlockHeader {
       baseFee,
       withdrawalsRoot,
     ] = fields as Uint8Array[]
-    if (coinbase.length !== qrl.QRL_ADDRESS_BYTES) {
-      throw qrlBlockError(`Invalid QRL header coinbase length=${coinbase.length}`)
+    if (coinbase.length !== qrl.ADDRESS_BYTES) {
+      throw blockError(`Invalid QRL header coinbase length=${coinbase.length}`)
     }
 
-    return new QRLBlockHeader({
+    return new BlockHeader({
       parentHash,
-      coinbase: qrl.QRLAddress.fromBytes(coinbase),
+      coinbase: qrl.Address.fromBytes(coinbase),
       stateRoot,
       transactionsRoot,
       receiptsRoot,
@@ -215,8 +215,8 @@ export class QRLBlockHeader {
     })
   }
 
-  public static fromSerialized(serialized: Uint8Array): QRLBlockHeader {
-    return QRLBlockHeader.fromRaw(RLP.decode(serialized))
+  public static fromSerialized(serialized: Uint8Array): BlockHeader {
+    return BlockHeader.fromRaw(RLP.decode(serialized))
   }
 
   /**
@@ -225,75 +225,75 @@ export class QRLBlockHeader {
    * below that, by at most an eighth.
    */
   public calcNextBaseFee(): bigint {
-    const gasTarget = this.gasLimit / QRL_ELASTICITY_MULTIPLIER
+    const gasTarget = this.gasLimit / ELASTICITY_MULTIPLIER
     if (this.gasUsed === gasTarget) {
       return this.baseFee
     }
     if (gasTarget === 0n) {
-      throw qrlBlockError('QRL header gas limit leaves no gas for the base fee to aim at')
+      throw blockError('QRL header gas limit leaves no gas for the base fee to aim at')
     }
     if (this.gasUsed > gasTarget) {
       const delta =
-        ((this.gasUsed - gasTarget) * this.baseFee) / gasTarget / QRL_BASE_FEE_CHANGE_DENOMINATOR
+        ((this.gasUsed - gasTarget) * this.baseFee) / gasTarget / BASE_FEE_CHANGE_DENOMINATOR
       // It goes up by 1 at least.
       return this.baseFee + (delta < 1n ? 1n : delta)
     }
     const delta =
-      ((gasTarget - this.gasUsed) * this.baseFee) / gasTarget / QRL_BASE_FEE_CHANGE_DENOMINATOR
+      ((gasTarget - this.gasUsed) * this.baseFee) / gasTarget / BASE_FEE_CHANGE_DENOMINATOR
     return this.baseFee - delta
   }
 
   /**
    * Checks the header against the header of its parent, as go-qrl does and in
    * its order: a header that breaks more than one rule is refused for the
-   * first. Throws a QRLBlockValidationError whose code names the rule.
+   * first. Throws a BlockValidationError whose code names the rule.
    */
-  public validate(parent: QRLBlockHeader): void {
+  public validate(parent: BlockHeader): void {
     // go-qrl looks the parent up by the hash the header has for it.
     if (!equalsBytes(this.parentHash, parent.cachedHash)) {
-      throw qrlBlockValidationError(
+      throw blockValidationError(
         'UNKNOWN_ANCESTOR',
         'QRL header is not of the parent it is checked against',
       )
     }
-    if (this.extraData.length > QRL_MAX_EXTRA_DATA_BYTES) {
-      throw qrlBlockValidationError(
+    if (this.extraData.length > MAX_EXTRA_DATA_BYTES) {
+      throw blockValidationError(
         'EXTRA_DATA_TOO_LONG',
-        `QRL header extra data is longer than ${QRL_MAX_EXTRA_DATA_BYTES} bytes`,
+        `QRL header extra data is longer than ${MAX_EXTRA_DATA_BYTES} bytes`,
       )
     }
     if (this.timestamp <= parent.timestamp) {
-      throw qrlBlockValidationError(
+      throw blockValidationError(
         'INVALID_TIMESTAMP',
         'QRL header time is not after the time of its parent',
       )
     }
-    if (this.gasLimit > QRL_MAX_GAS_LIMIT) {
-      throw qrlBlockValidationError(
+    if (this.gasLimit > MAX_GAS_LIMIT) {
+      throw blockValidationError(
         'GAS_LIMIT_TOO_HIGH',
-        `QRL header gas limit is above ${QRL_MAX_GAS_LIMIT}`,
+        `QRL header gas limit is above ${MAX_GAS_LIMIT}`,
       )
     }
     if (this.gasUsed > this.gasLimit) {
-      throw qrlBlockValidationError(
+      throw blockValidationError(
         'GAS_USED_ABOVE_GAS_LIMIT',
         'QRL header gas used is above its gas limit',
       )
     }
     if (this.number - parent.number !== 1n) {
-      throw qrlBlockValidationError(
+      throw blockValidationError(
         'INVALID_NUMBER',
         'QRL header number is not the one after the number of its parent',
       )
     }
-    if (this.gasLimit < QRL_MIN_GAS_LIMIT) {
-      throw qrlBlockValidationError(
+    if (this.gasLimit < MIN_GAS_LIMIT) {
+      throw blockValidationError(
         'GAS_LIMIT_TOO_LOW',
-        `QRL header gas limit is below ${QRL_MIN_GAS_LIMIT}`,
+        `QRL header gas limit is below ${MIN_GAS_LIMIT}`,
       )
     }
     if (this.baseFee !== parent.calcNextBaseFee()) {
-      throw qrlBlockValidationError(
+      throw blockValidationError(
         'INVALID_BASE_FEE',
         'QRL header base fee is not the one its parent gives it',
       )
@@ -304,7 +304,7 @@ export class QRLBlockHeader {
     return copyBytes(this.cachedHash)
   }
 
-  public toJSON(): QRLBlockHeaderJSON {
+  public toJSON(): BlockHeaderJSON {
     return {
       parentHash: hex(this.parentHash),
       miner: this.coinbase.toString(),
@@ -328,7 +328,7 @@ export class QRLBlockHeader {
 // go-qrl takes an integer in its shortest form only: without leading zero bytes.
 function integer(name: string, value: Uint8Array): bigint {
   if (value[0] === 0) {
-    throw qrlBlockError(`QRL header ${name} has leading zero bytes`)
+    throw blockError(`QRL header ${name} has leading zero bytes`)
   }
   return bytesToBigInt(value)
 }

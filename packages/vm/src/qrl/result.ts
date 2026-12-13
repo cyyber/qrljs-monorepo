@@ -1,11 +1,11 @@
 import type { qrl as evmQrl } from '@theqrl/evm'
 import type { qrl } from '@theqrl/util'
 
-export interface QRLRunTxResult {
+export interface RunTxResult {
   txHash: Uint8Array
-  sender: qrl.QRLAddress
-  to?: qrl.QRLAddress
-  createdAddress?: qrl.QRLAddress
+  sender: qrl.Address
+  to?: qrl.Address
+  createdAddress?: qrl.Address
   returnValue: Uint8Array
   gasUsed: bigint
   gasRemaining: bigint
@@ -14,5 +14,5 @@ export interface QRLRunTxResult {
   effectiveGasPrice: bigint
   executionError?: Error
   status: 0 | 1
-  logs?: evmQrl.QRLExecutionLog[]
+  logs?: evmQrl.ExecutionLog[]
 }

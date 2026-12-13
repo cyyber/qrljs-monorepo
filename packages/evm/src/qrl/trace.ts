@@ -1,6 +1,6 @@
 import type { qrl } from '@theqrl/util'
-import type { QRLVMError } from './errors.ts'
-import type { QRLUint512 } from './uint512.ts'
+import type { VMError } from './errors.ts'
+import type { Uint512 } from './uint512.ts'
 
 /**
  * A nested call/create frame entering execution. Emitted by the interpreter
@@ -8,28 +8,28 @@ import type { QRLUint512 } from './uint512.ts'
  * expected to synthesize the root frame itself (it knows the transaction or
  * call request it is executing).
  */
-export interface QRLTraceFrameEnter {
+export interface TraceFrameEnter {
   kind: 'call' | 'staticcall' | 'delegatecall' | 'create' | 'create2'
   /** Depth of the new frame (root frame is 0). */
   depth: number
   /** The contract that initiated the frame. */
-  from: qrl.QRLAddress
+  from: qrl.Address
   /** Call target; for delegatecall this is the code source. */
-  target?: qrl.QRLAddress
+  target?: qrl.Address
   /** Calldata for calls, init code for creates. */
   input: Uint8Array
   value: bigint
   gasLimit: bigint
 }
 
-export interface QRLTraceFrameExit {
+export interface TraceFrameExit {
   returnValue: Uint8Array
   gasUsed: bigint
-  exceptionError?: QRLVMError
-  createdAddress?: qrl.QRLAddress
+  exceptionError?: VMError
+  createdAddress?: qrl.Address
 }
 
-export interface QRLTraceStep {
+export interface TraceStep {
   pc: number
   opcode: number
   /** Depth of the executing frame (root frame is 0). */
@@ -39,15 +39,15 @@ export interface QRLTraceStep {
   /** Gas remaining before this opcode executes (base cost not yet charged). */
   gasLeft: bigint
   /** Lazy stack snapshot — copies only when called. */
-  stack: () => QRLUint512[]
+  stack: () => Uint512[]
   /** Lazy memory snapshot — copies only when called. */
   memory: () => Uint8Array
 }
 
-export interface QRLTracePrecompile {
+export interface TracePrecompile {
   /** Depth of the precompile frame (root frame is 0). */
   depth: number
-  address: qrl.QRLAddress
+  address: qrl.Address
 }
 
 /**
@@ -56,9 +56,9 @@ export interface QRLTracePrecompile {
  * listener-dependent behavior, and keeps gas accounting identical whether a
  * listener is present or not.
  */
-export interface QRLTraceListener {
-  enterFrame?(frame: QRLTraceFrameEnter): void
-  exitFrame?(frame: QRLTraceFrameExit): void
-  step?(step: QRLTraceStep): void
-  precompile?(frame: QRLTracePrecompile): void
+export interface TraceListener {
+  enterFrame?(frame: TraceFrameEnter): void
+  exitFrame?(frame: TraceFrameExit): void
+  step?(step: TraceStep): void
+  precompile?(frame: TracePrecompile): void
 }

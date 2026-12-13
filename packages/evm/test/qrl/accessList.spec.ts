@@ -3,17 +3,17 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
 function key(byte: number): Uint8Array {
   return new Uint8Array(64).fill(byte)
 }
 
-describe('QRLAccessList', () => {
+describe('AccessList', () => {
   it('holds the accounts and the storage slots added to it', () => {
-    const accessList = new qrl.QRLAccessList()
+    const accessList = new qrl.AccessList()
 
     accessList.addAccount(address(1))
     accessList.addSlot(address(1), key(2))
@@ -26,7 +26,7 @@ describe('QRLAccessList', () => {
   })
 
   it('undoes the additions made since a snapshot', () => {
-    const accessList = new qrl.QRLAccessList()
+    const accessList = new qrl.AccessList()
     accessList.addAccount(address(1))
     accessList.addSlot(address(1), key(2))
     const snapshot = accessList.snapshot()

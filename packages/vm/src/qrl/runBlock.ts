@@ -4,26 +4,26 @@ import type { qrl as stateQrl } from '@theqrl/statemanager'
 import type { qrl as txQrl } from '@theqrl/tx'
 import { bytesToBigInt, bytesToHex, equalsBytes, type qrl } from '@theqrl/util'
 
-import { type QRLRunTxContext } from './context.ts'
-import { qrlRunBlockError } from './errors.ts'
-import { createQRLReceiptFromRunTxResult } from './receipt.ts'
-import { runQRLTx } from './runTx.ts'
+import { type RunTxContext } from './context.ts'
+import { runBlockError } from './errors.ts'
+import { createReceiptFromRunTxResult } from './receipt.ts'
+import { runTx } from './runTx.ts'
 
-import type { QRLRunTxResult } from './result.ts'
+import type { RunTxResult } from './result.ts'
 
 /** What running a block asks of the blockchain the block is taken into. */
-export interface QRLRunBlockBlockchain {
+export interface RunBlockBlockchain {
   /** Checks a header against its parent, which the blockchain finds. */
-  validateHeader(header: blockQrl.QRLBlockHeader): Promise<void>
+  validateHeader(header: blockQrl.BlockHeader): Promise<void>
   /** The hashes of the blocks before a block with this header, by block number: for BLOCKHASH. */
-  getAncestorHashes?(header: blockQrl.QRLBlockHeader): Promise<ReadonlyMap<bigint, Uint8Array>>
+  getAncestorHashes?(header: blockQrl.BlockHeader): Promise<ReadonlyMap<bigint, Uint8Array>>
 }
 
-export interface QRLRunBlockOptions {
-  block: blockQrl.QRLBlock
+export interface RunBlockOptions {
+  block: blockQrl.Block
   /** The state the block is run on: that of its parent. */
-  stateManager: stateQrl.QRLStateManager
-  evm?: evmQrl.QRLEVM
+  stateManager: stateQrl.StateManager
+  evm?: evmQrl.EVM
   /** The chain the block is of. */
   chainId: bigint
   /**
@@ -31,21 +31,21 @@ export interface QRLRunBlockOptions {
    * checked through it before anything else, as go-qrl does, and BLOCKHASH
    * answers with the hashes of the blocks it has before the block.
    */
-  blockchain?: QRLRunBlockBlockchain
+  blockchain?: RunBlockBlockchain
   /**
    * The header of the parent of the block, where there is no blockchain to
    * find it: the header of the block is checked against it.
    */
-  parent?: blockQrl.QRLBlockHeader
+  parent?: blockQrl.BlockHeader
   /**
    * The senders of the transactions of the block, in their order. Given,
    * the signatures of the transactions are not looked at. Without them the
    * sender of each transaction is derived from its signature as go-qrl
    * does, and a block with a transaction that has none of its own is refused.
    */
-  senders?: readonly qrl.QRLAddress[]
+  senders?: readonly qrl.Address[]
   /** Derives the senders in place of the signer of go-qrl for the chain. */
-  signer?: txQrl.QRLSigner
+  signer?: txQrl.Signer
   /**
    * The hashes BLOCKHASH can answer with, by block number, beside those of
    * the blockchain. That of the parent is taken from the header of the block.
@@ -66,10 +66,10 @@ export interface QRLRunBlockOptions {
   generate?: boolean
 }
 
-export interface QRLRunBlockResult {
+export interface RunBlockResult {
   /** The results of the transactions, in their order. */
-  results: QRLRunTxResult[]
-  receipts: blockQrl.QRLReceipt[]
+  results: RunTxResult[]
+  receipts: blockQrl.Receipt[]
   gasUsed: bigint
   logsBloom: Uint8Array
   receiptsRoot: Uint8Array
@@ -89,7 +89,7 @@ export interface QRLRunBlockResult {
  *
  * A block that is refused leaves the state as it was.
  */
-export async function runQRLBlock(options: QRLRunBlockOptions): Promise<QRLRunBlockResult> {
+export async function runBlock(options: RunBlockOptions): Promise<RunBlockResult> {
   const { block, stateManager } = options
   const { header } = block
 
@@ -100,7 +100,7 @@ export async function runQRLBlock(options: QRLRunBlockOptions): Promise<QRLRunBl
       } else if (options.parent !== undefined) {
         header.validate(options.parent)
       } else {
-        throw qrlRunBlockError(
+        throw runBlockError(
           'CANNOT_VALIDATE_HEADER',
           'QRL block header cannot be checked: there is neither a blockchain nor the header of its parent',
         )
@@ -109,13 +109,13 @@ export async function runQRLBlock(options: QRLRunBlockOptions): Promise<QRLRunBl
     await block.validateData()
   }
   if (options.senders !== undefined && options.senders.length !== block.transactions.length) {
-    throw qrlRunBlockError(
+    throw runBlockError(
       'SENDERS_MISMATCH',
       'QRL block is not given one sender for each of its transactions',
     )
   }
 
-  const context: QRLRunTxContext = {
+  const context: RunTxContext = {
     chainId: options.chainId,
     baseFee: header.baseFee,
     coinbase: header.coinbase,
@@ -130,15 +130,15 @@ export async function runQRLBlock(options: QRLRunBlockOptions): Promise<QRLRunBl
 
   await stateManager.checkpoint()
   try {
-    const results: QRLRunTxResult[] = []
-    const receipts: blockQrl.QRLReceipt[] = []
+    const results: RunTxResult[] = []
+    const receipts: blockQrl.Receipt[] = []
     let gasUsed = 0n
     let logIndex = 0
 
     for (const [index, tx] of block.transactions.entries()) {
-      let result: QRLRunTxResult
+      let result: RunTxResult
       try {
-        result = await runQRLTx({
+        result = await runTx({
           tx,
           stateManager,
           evm: options.evm,
@@ -148,7 +148,7 @@ export async function runQRLBlock(options: QRLRunBlockOptions): Promise<QRLRunBl
           blockGasUsed: gasUsed,
         })
       } catch (error) {
-        throw qrlRunBlockError(
+        throw runBlockError(
           'INVALID_TRANSACTION',
           `QRL block transaction ${index} [${bytesToHex(tx.hash())}] could not be applied: ${
             error instanceof Error ? error.message : String(error)
@@ -158,7 +158,7 @@ export async function runQRLBlock(options: QRLRunBlockOptions): Promise<QRLRunBl
       }
       gasUsed += result.gasUsed
 
-      const receipt = createQRLReceiptFromRunTxResult({
+      const receipt = createReceiptFromRunTxResult({
         result,
         cumulativeGasUsed: gasUsed,
       }).withInclusion({
@@ -179,23 +179,20 @@ export async function runQRLBlock(options: QRLRunBlockOptions): Promise<QRLRunBl
     }
     await stateManager.cleanupTouchedAccounts()
 
-    const logsBloom = blockQrl.createQRLReceiptsBloom(receipts)
-    const receiptsRoot = await blockQrl.genQRLReceiptsRoot(receipts)
+    const logsBloom = blockQrl.createReceiptsBloom(receipts)
+    const receiptsRoot = await blockQrl.genReceiptsRoot(receipts)
     if (options.generate !== true) {
       if (gasUsed !== header.gasUsed) {
-        throw qrlRunBlockError(
+        throw runBlockError(
           'INVALID_GAS_USED',
           `QRL block used ${gasUsed} gas, its header has ${header.gasUsed}`,
         )
       }
       if (!equalsBytes(logsBloom, header.logsBloom)) {
-        throw qrlRunBlockError(
-          'INVALID_BLOOM',
-          'QRL block logs do not have the bloom in its header',
-        )
+        throw runBlockError('INVALID_BLOOM', 'QRL block logs do not have the bloom in its header')
       }
       if (!equalsBytes(receiptsRoot, header.receiptsRoot)) {
-        throw qrlRunBlockError(
+        throw runBlockError(
           'INVALID_RECEIPTS_ROOT',
           'QRL block receipts do not have the root in its header',
         )
@@ -203,7 +200,7 @@ export async function runQRLBlock(options: QRLRunBlockOptions): Promise<QRLRunBl
     }
     const stateRoot = await stateManager.getStateRoot()
     if (options.generate !== true && !equalsBytes(stateRoot, header.stateRoot)) {
-      throw qrlRunBlockError(
+      throw runBlockError(
         'INVALID_STATE_ROOT',
         'QRL block does not leave the state with the root in its header',
       )
@@ -221,8 +218,8 @@ export async function runQRLBlock(options: QRLRunBlockOptions): Promise<QRLRunBl
 // for its parent from the header of the block, and for the ones before from
 // its chain.
 async function blockHashesOf(
-  header: blockQrl.QRLBlockHeader,
-  options: QRLRunBlockOptions,
+  header: blockQrl.BlockHeader,
+  options: RunBlockOptions,
 ): Promise<ReadonlyMap<bigint, Uint8Array>> {
   const hashes = new Map(await options.blockchain?.getAncestorHashes?.(header))
   for (const [number, hash] of options.blockHashes ?? []) {

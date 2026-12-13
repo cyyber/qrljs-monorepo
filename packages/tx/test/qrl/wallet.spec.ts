@@ -20,8 +20,8 @@ function code(action: () => unknown): string {
   try {
     action()
   } catch (error) {
-    assert.instanceOf(error, qrl.QRLSigningError)
-    return (error as qrl.QRLSigningError).code
+    assert.instanceOf(error, qrl.SigningError)
+    return (error as qrl.SigningError).code
   }
   return assert.fail('Expected to be refused')
 }
@@ -31,7 +31,7 @@ describe('MLDSA87Wallet', () => {
     const wallet = qrl.MLDSA87Wallet.fromSeed(SEED)
 
     assert.deepEqual(wallet.descriptor, new Uint8Array([1, 0, 0]))
-    assert.strictEqual(wallet.publicKey.length, qrl.QRL_MLDSA87_PUBLIC_KEY_BYTES)
+    assert.strictEqual(wallet.publicKey.length, qrl.MLDSA87_PUBLIC_KEY_BYTES)
     assert.strictEqual(bytesToHex(keccak_512(wallet.publicKey)), PUBLIC_KEY_HASH)
     assert.strictEqual(bytesToHex(wallet.getAddress().toBytes()), ADDRESS)
     assert.strictEqual(bytesToHex(wallet.getExtendedSeed()), EXTENDED_SEED)
@@ -41,7 +41,7 @@ describe('MLDSA87Wallet', () => {
     assert.deepEqual(again.publicKey, wallet.publicKey)
     // The address is that of the public key and the descriptor.
     assert.strictEqual(
-      bytesToHex(qrl.qrlAddressFromPublicKey(wallet.publicKey, wallet.descriptor).toBytes()),
+      bytesToHex(qrl.addressFromPublicKey(wallet.publicKey, wallet.descriptor).toBytes()),
       ADDRESS,
     )
 
@@ -57,13 +57,13 @@ describe('MLDSA87Wallet', () => {
 
   it('signs a digest as go-qrl does', () => {
     const wallet = qrl.MLDSA87Wallet.fromSeed(SEED)
-    const context = qrl.qrlSigningContext(wallet.descriptor)
+    const context = qrl.signingContext(wallet.descriptor)
     // "ZOND", the version 1, and the descriptor.
     assert.strictEqual(bytesToHex(context), '0x5a4f4e4401010000')
 
     // The deterministic signature is the one go-qrl makes, byte for byte.
     const deterministic = wallet.sign(DIGEST, { deterministic: true })
-    assert.strictEqual(deterministic.length, qrl.QRL_MLDSA87_SIGNATURE_BYTES)
+    assert.strictEqual(deterministic.length, qrl.MLDSA87_SIGNATURE_BYTES)
     assert.strictEqual(bytesToHex(keccak_512(deterministic)), SIGNATURE_HASH)
     assert.deepEqual(wallet.sign(DIGEST, { deterministic: true }), deterministic)
 
@@ -107,9 +107,9 @@ describe('MLDSA87Wallet', () => {
         code(() => qrl.MLDSA87Wallet.fromExtendedSeed(changed)),
         'INVALID_DESCRIPTOR',
       )
-      assert.isFalse(qrl.isValidQRLDescriptor(new Uint8Array(descriptor)))
+      assert.isFalse(qrl.isValidDescriptor(new Uint8Array(descriptor)))
     }
-    assert.isFalse(qrl.isValidQRLDescriptor(new Uint8Array([1, 0])))
+    assert.isFalse(qrl.isValidDescriptor(new Uint8Array([1, 0])))
 
     const wallet = qrl.MLDSA87Wallet.fromSeed(SEED)
     assert.strictEqual(
@@ -126,27 +126,27 @@ describe('MLDSA87Wallet', () => {
     // can make a signature that verifies.
     const { publicKey, descriptor } = wallet
     assert.strictEqual(
-      code(() => qrl.qrlAddressFromPublicKey(publicKey, new Uint8Array(3))),
+      code(() => qrl.addressFromPublicKey(publicKey, new Uint8Array(3))),
       'INVALID_DESCRIPTOR',
     )
     assert.strictEqual(
-      code(() => qrl.qrlAddressFromPublicKey(publicKey, new Uint8Array([1, 0, 1]))),
+      code(() => qrl.addressFromPublicKey(publicKey, new Uint8Array([1, 0, 1]))),
       'INVALID_DESCRIPTOR',
     )
     assert.strictEqual(
-      code(() => qrl.qrlAddressFromPublicKey(publicKey.subarray(1), descriptor)),
+      code(() => qrl.addressFromPublicKey(publicKey.subarray(1), descriptor)),
       'INVALID_PUBLIC_KEY_SIZE',
     )
     assert.strictEqual(
-      code(() => qrl.qrlAddressFromPublicKey(new Uint8Array(2592), descriptor)),
+      code(() => qrl.addressFromPublicKey(new Uint8Array(2592), descriptor)),
       'WEAK_PUBLIC_KEY',
     )
     assert.strictEqual(
-      code(() => qrl.qrlAddressFromPublicKey(new Uint8Array(2592).fill(0xff, 32), descriptor)),
+      code(() => qrl.addressFromPublicKey(new Uint8Array(2592).fill(0xff, 32), descriptor)),
       'WEAK_PUBLIC_KEY',
     )
     assert.strictEqual(
-      code(() => qrl.qrlAddressFromPublicKey(new Uint8Array(2592), new Uint8Array(3))),
+      code(() => qrl.addressFromPublicKey(new Uint8Array(2592), new Uint8Array(3))),
       'INVALID_DESCRIPTOR',
     )
   })
@@ -154,11 +154,11 @@ describe('MLDSA87Wallet', () => {
   it('generates a wallet of a random seed, as go-qrl does', () => {
     const wallet = qrl.MLDSA87Wallet.generate()
     assert.deepEqual(wallet.descriptor, new Uint8Array([1, 0, 0]))
-    assert.strictEqual(wallet.publicKey.length, qrl.QRL_MLDSA87_PUBLIC_KEY_BYTES)
+    assert.strictEqual(wallet.publicKey.length, qrl.MLDSA87_PUBLIC_KEY_BYTES)
 
     // Its seed is one of a wallet of ML-DSA-87, and gives the wallet again.
     const extended = wallet.getExtendedSeed()
-    assert.strictEqual(extended.length, qrl.QRL_EXTENDED_SEED_BYTES)
+    assert.strictEqual(extended.length, qrl.EXTENDED_SEED_BYTES)
     assert.deepEqual(extended.subarray(0, 3), wallet.descriptor)
     assert.isTrue(extended.subarray(3).some((byte) => byte !== 0))
     const again = qrl.MLDSA87Wallet.fromExtendedSeed(extended)
@@ -170,16 +170,16 @@ describe('MLDSA87Wallet', () => {
 
     // It signs as any wallet does.
     const signature = wallet.sign(DIGEST)
-    const context = qrl.qrlSigningContext(wallet.descriptor)
+    const context = qrl.signingContext(wallet.descriptor)
     assert.isTrue(cryptoSignVerify(signature, DIGEST, wallet.publicKey, context))
-    const tx = new qrl.QRLDynamicFeeTransaction({
+    const tx = new qrl.DynamicFeeTransaction({
       chainId: 1n,
       nonce: 0n,
       gasTipCap: 1n,
       gasFeeCap: 2n,
       gasLimit: 21000n,
     })
-    const signer = qrl.createQRLTxSigner(1n)
+    const signer = qrl.createTxSigner(1n)
     assert.isTrue(signer.sender(tx.sign(wallet)).equals(wallet.getAddress()))
     assert.isTrue(signer.sender(tx.sign(extended)).equals(wallet.getAddress()))
 
@@ -208,7 +208,7 @@ describe('MLDSA87Wallet', () => {
     }
     // 48 bytes were asked for, once, and are not left behind.
     assert.strictEqual(asked.length, 1)
-    assert.deepEqual(asked[0], new Uint8Array(qrl.QRL_SEED_BYTES))
+    assert.deepEqual(asked[0], new Uint8Array(qrl.SEED_BYTES))
   })
 
   it('has no keys after they are overwritten', () => {

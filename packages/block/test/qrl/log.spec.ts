@@ -3,15 +3,15 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
-describe('QRLLog', () => {
+describe('Log', () => {
   it('defensively copies topics and data', () => {
     const topic = new Uint8Array(64).fill(1)
     const data = new Uint8Array([2, 3])
-    const log = new qrl.QRLLog({ address: address(4), topics: [topic], data })
+    const log = new qrl.Log({ address: address(4), topics: [topic], data })
 
     topic.fill(9)
     data.fill(9)
@@ -20,11 +20,11 @@ describe('QRLLog', () => {
 
     assert.strictEqual(log.topics[0][0], 1)
     assert.strictEqual(log.data[0], 2)
-    assert.throws(() => new qrl.QRLLog({ address: address(1), topics: [new Uint8Array(32)] }))
+    assert.throws(() => new qrl.Log({ address: address(1), topics: [new Uint8Array(32)] }))
   })
 
   it('serializes QRL log JSON with inclusion metadata', () => {
-    const log = new qrl.QRLLog({
+    const log = new qrl.Log({
       address: address(1),
       topics: [new Uint8Array(64).fill(2)],
       data: new Uint8Array([3]),
@@ -47,10 +47,10 @@ describe('QRLLog', () => {
   })
 
   it('validates inclusion hash widths and preserves removed flag', () => {
-    assert.throws(() => new qrl.QRLLog({ address: address(1), txHash: new Uint8Array(31) }))
-    assert.throws(() => new qrl.QRLLog({ address: address(1), blockHash: new Uint8Array(31) }))
+    assert.throws(() => new qrl.Log({ address: address(1), txHash: new Uint8Array(31) }))
+    assert.throws(() => new qrl.Log({ address: address(1), blockHash: new Uint8Array(31) }))
 
-    const included = new qrl.QRLLog({ address: address(1), removed: true }).withInclusion({
+    const included = new qrl.Log({ address: address(1), removed: true }).withInclusion({
       blockNumber: 7n,
       blockHash: new Uint8Array(64).fill(4),
       txHash: new Uint8Array(64).fill(5),

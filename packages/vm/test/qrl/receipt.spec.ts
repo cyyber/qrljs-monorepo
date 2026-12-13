@@ -4,14 +4,14 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
 describe('QRL VM receipts', () => {
   it('builds a QRL receipt from a successful runTx result', () => {
     const createdAddress = address(3)
-    const receipt = qrl.createQRLReceiptFromRunTxResult({
+    const receipt = qrl.createReceiptFromRunTxResult({
       result: {
         txHash: new Uint8Array(64).fill(1),
         sender: address(2),
@@ -28,7 +28,7 @@ describe('QRL VM receipts', () => {
       blockNumber: 7n,
       transactionIndex: 8,
       cumulativeGasUsed: 9n,
-      logs: [new blockQrl.QRLLog({ address: createdAddress })],
+      logs: [new blockQrl.Log({ address: createdAddress })],
     })
 
     const json = receipt.toJSON()
@@ -43,7 +43,7 @@ describe('QRL VM receipts', () => {
 
   it('converts runTx execution logs into receipt logs', () => {
     const logAddress = address(4)
-    const receipt = qrl.createQRLReceiptFromRunTxResult({
+    const receipt = qrl.createReceiptFromRunTxResult({
       result: {
         txHash: new Uint8Array(64).fill(1),
         sender: address(2),
@@ -74,7 +74,7 @@ describe('QRL VM receipts', () => {
   it('keeps the created address of a failed creation as go-qrl does', () => {
     // go-qrl gives the receipt of every creation the address of its contract,
     // whether the creation went through or not.
-    const receipt = qrl.createQRLReceiptFromRunTxResult({
+    const receipt = qrl.createReceiptFromRunTxResult({
       result: {
         txHash: new Uint8Array(64).fill(1),
         sender: address(2),

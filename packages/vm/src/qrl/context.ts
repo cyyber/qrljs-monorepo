@@ -1,9 +1,9 @@
 import type { qrl } from '@theqrl/util'
 
-export interface QRLRunTxContext {
+export interface RunTxContext {
   chainId: bigint
   baseFee?: bigint
-  coinbase?: qrl.QRLAddress
+  coinbase?: qrl.Address
   blockNumber?: bigint
   timestamp?: bigint
   gasLimit?: bigint
@@ -14,10 +14,10 @@ export interface QRLRunTxContext {
   blockHashes?: ReadonlyMap<bigint, Uint8Array>
 }
 
-export interface NormalizedQRLRunTxContext {
+export interface NormalizedRunTxContext {
   chainId: bigint
   baseFee: bigint
-  coinbase: qrl.QRLAddress
+  coinbase: qrl.Address
   blockNumber: bigint
   timestamp: bigint
   gasLimit: bigint

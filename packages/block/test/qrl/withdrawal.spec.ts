@@ -4,8 +4,8 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
 const MAX_UINT64 = (1n << 64n) - 1n
@@ -13,16 +13,16 @@ const MAX_UINT64 = (1n << 64n) - 1n
 // Three withdrawals, with what go-qrl makes of them: the RLP of each
 // (rlp.EncodeToBytes) and the root of the first, and of all three
 // (types.DeriveSha).
-function withdrawals(): qrl.QRLWithdrawal[] {
+function withdrawals(): qrl.Withdrawal[] {
   return [
-    new qrl.QRLWithdrawal({ index: 0n, validatorIndex: 0n, address: address(0x11), amount: 0n }),
-    new qrl.QRLWithdrawal({
+    new qrl.Withdrawal({ index: 0n, validatorIndex: 0n, address: address(0x11), amount: 0n }),
+    new qrl.Withdrawal({
       index: 1n,
       validatorIndex: 7n,
       address: address(0x22),
       amount: 1000000000n,
     }),
-    new qrl.QRLWithdrawal({
+    new qrl.Withdrawal({
       index: MAX_UINT64,
       validatorIndex: MAX_UINT64,
       address: address(0xff),
@@ -40,12 +40,12 @@ const ROOT_OF_ALL = `0x${'199cd5714fe124275f6aee33862bf82388190ce9b4735c40f50368
 // go-qrl's types.EmptyWithdrawalsHash.
 const EMPTY_ROOT = `0x${'a088c353acbb4ba1d73c451acd04ce0c09dc20b5991305555c66d143aa763dc6'}${'29084179101f69d2fef68731dd99c81a8357595303d53eace341a141df4cb52e'}`
 
-describe('QRLWithdrawal', () => {
+describe('Withdrawal', () => {
   it('serializes a withdrawal as go-qrl does', () => {
     for (const [index, withdrawal] of withdrawals().entries()) {
       assert.strictEqual(bytesToHex(withdrawal.serialize()), SERIALIZED[index])
 
-      const read = qrl.QRLWithdrawal.fromSerialized(hexToBytes(SERIALIZED[index]))
+      const read = qrl.Withdrawal.fromSerialized(hexToBytes(SERIALIZED[index]))
       assert.strictEqual(read.index, withdrawal.index)
       assert.strictEqual(read.validatorIndex, withdrawal.validatorIndex)
       assert.isTrue(read.address.equals(withdrawal.address))
@@ -56,9 +56,9 @@ describe('QRLWithdrawal', () => {
   it('derives the withdrawals root as go-qrl does', async () => {
     const all = withdrawals()
 
-    assert.strictEqual(bytesToHex(await qrl.genQRLWithdrawalsRoot([])), EMPTY_ROOT)
-    assert.strictEqual(bytesToHex(await qrl.genQRLWithdrawalsRoot(all.slice(0, 1))), ROOT_OF_FIRST)
-    assert.strictEqual(bytesToHex(await qrl.genQRLWithdrawalsRoot(all)), ROOT_OF_ALL)
+    assert.strictEqual(bytesToHex(await qrl.genWithdrawalsRoot([])), EMPTY_ROOT)
+    assert.strictEqual(bytesToHex(await qrl.genWithdrawalsRoot(all.slice(0, 1))), ROOT_OF_FIRST)
+    assert.strictEqual(bytesToHex(await qrl.genWithdrawalsRoot(all)), ROOT_OF_ALL)
   })
 
   it('counts the amount of a withdrawal in Shor', () => {
@@ -83,9 +83,9 @@ describe('QRLWithdrawal', () => {
     const data = { index: 1n, validatorIndex: 2n, address: address(3), amount: 4n }
 
     for (const field of ['index', 'validatorIndex', 'amount'] as const) {
-      assert.throws(() => new qrl.QRLWithdrawal({ ...data, [field]: MAX_UINT64 + 1n }), field)
-      assert.throws(() => new qrl.QRLWithdrawal({ ...data, [field]: -1n }), field)
-      assert.strictEqual(new qrl.QRLWithdrawal({ ...data, [field]: MAX_UINT64 })[field], MAX_UINT64)
+      assert.throws(() => new qrl.Withdrawal({ ...data, [field]: MAX_UINT64 + 1n }), field)
+      assert.throws(() => new qrl.Withdrawal({ ...data, [field]: -1n }), field)
+      assert.strictEqual(new qrl.Withdrawal({ ...data, [field]: MAX_UINT64 })[field], MAX_UINT64)
     }
   })
 
@@ -109,11 +109,11 @@ describe('QRLWithdrawal', () => {
       [one, one, [account], one],
     ]
     for (const values of refused) {
-      assert.throws(() => qrl.QRLWithdrawal.fromRaw(values))
-      assert.throws(() => qrl.QRLWithdrawal.fromSerialized(RLP.encode(values as never)))
+      assert.throws(() => qrl.Withdrawal.fromRaw(values))
+      assert.throws(() => qrl.Withdrawal.fromSerialized(RLP.encode(values as never)))
     }
 
-    const read = qrl.QRLWithdrawal.fromRaw([
+    const read = qrl.Withdrawal.fromRaw([
       new Uint8Array(0),
       new Uint8Array(8).fill(0xff),
       account,

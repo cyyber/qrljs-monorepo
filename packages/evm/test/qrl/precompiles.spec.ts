@@ -18,10 +18,10 @@ interface PrecompileFixture {
 
 const FIXTURES_DIR = join(dirname(fileURLToPath(import.meta.url)), 'fixtures')
 
-function precompileAddress(id: number): utilQrl.QRLAddress {
+function precompileAddress(id: number): utilQrl.Address {
   const bytes = new Uint8Array(64)
   bytes[63] = id
-  return utilQrl.QRLAddress.fromBytes(bytes)
+  return utilQrl.Address.fromBytes(bytes)
 }
 
 function fromHex(value: string): Uint8Array {
@@ -48,12 +48,12 @@ function pushValue(value: number): number[] {
   return value === 0 ? [0x5f] : [0x60, value]
 }
 
-function pushAddress(address: utilQrl.QRLAddress): number[] {
+function pushAddress(address: utilQrl.Address): number[] {
   return [0x9f, ...address.toBytes()]
 }
 
 function callPrecompileCode(
-  target: utilQrl.QRLAddress,
+  target: utilQrl.Address,
   input: Uint8Array,
   outputSize: number,
   gasLimit = 0xffff,
@@ -80,7 +80,7 @@ function callPrecompileCode(
 
 describe('QRL precompiles', () => {
   it('routes SHA256 through address 0x02', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       code: callPrecompileCode(precompileAddress(2), new TextEncoder().encode('abc'), 32),
     })
@@ -93,7 +93,7 @@ describe('QRL precompiles', () => {
   })
 
   it('routes identity/dataCopy through address 0x04', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const input = fromHex('00112233445566778899aabbccddeeff')
     const result = await evm.runCode({
       code: callPrecompileCode(precompileAddress(4), input, input.length),
@@ -105,7 +105,7 @@ describe('QRL precompiles', () => {
 
   it('matches go-qrl depositroot vectors at address 0x01', () => {
     for (const test of fixture('depositroot')) {
-      const result = qrl.runQRLPrecompile(
+      const result = qrl.runPrecompile(
         precompileAddress(1),
         fromHex(test.Input),
         BigInt(test.Gas),
@@ -122,7 +122,7 @@ describe('QRL precompiles', () => {
     assert.isTrue(vectors.some((test) => test.Expected !== ''))
     assert.isTrue(vectors.some((test) => test.Expected === ''))
     for (const test of vectors) {
-      const result = qrl.runQRLPrecompile(
+      const result = qrl.runPrecompile(
         precompileAddress(3),
         fromHex(test.Input),
         BigInt(test.Gas),
@@ -153,7 +153,7 @@ describe('QRL precompiles', () => {
       Uint8Array.from([...valid, 0]),
       wrongContextLength,
     ]) {
-      const result = qrl.runQRLPrecompile(precompileAddress(3), input, 125000n, 0n)
+      const result = qrl.runPrecompile(precompileAddress(3), input, 125000n, 0n)
       assert.isUndefined(result.exceptionError)
       assert.strictEqual(result.gasUsed, 125000n)
       assert.strictEqual(result.returnValue.length, 0)
@@ -162,7 +162,7 @@ describe('QRL precompiles', () => {
 
   it('matches go-qrl modexp vectors at address 0x05', () => {
     for (const test of fixture('modexp')) {
-      const result = qrl.runQRLPrecompile(
+      const result = qrl.runPrecompile(
         precompileAddress(5),
         fromHex(test.Input),
         BigInt(test.Gas),
@@ -175,15 +175,15 @@ describe('QRL precompiles', () => {
   })
 
   it('lists the addresses of the precompiles', () => {
-    const addresses = qrl.qrlPrecompileAddresses()
+    const addresses = qrl.precompileAddresses()
 
     assert.deepEqual(
       addresses.map((address) => bytesToHex(address.toBytes())),
       [1, 2, 3, 4, 5, 6, 7].map((id) => bytesToHex(precompileAddress(id).toBytes())),
     )
-    assert.isTrue(addresses.every((address) => qrl.isQRLPrecompile(address)))
-    assert.isFalse(qrl.isQRLPrecompile(precompileAddress(0)))
-    assert.isFalse(qrl.isQRLPrecompile(precompileAddress(8)))
+    assert.isTrue(addresses.every((address) => qrl.isPrecompile(address)))
+    assert.isFalse(qrl.isPrecompile(precompileAddress(0)))
+    assert.isFalse(qrl.isPrecompile(precompileAddress(8)))
   })
 
   it('reduces a zero exponent modulo one to zero as go-qrl does', () => {
@@ -193,7 +193,7 @@ describe('QRL precompiles', () => {
       bytes[31] = value
       return bytes
     }
-    const result = qrl.runQRLPrecompile(
+    const result = qrl.runPrecompile(
       precompileAddress(5),
       Uint8Array.from([...word(1), ...word(1), ...word(1), 2, 0, 1]),
       500n,
@@ -232,15 +232,15 @@ describe('QRL precompiles', () => {
     ]
 
     for (const { input, gas, output } of cases) {
-      const result = qrl.runQRLPrecompile(precompileAddress(6), input, gas, 0n)
+      const result = qrl.runPrecompile(precompileAddress(6), input, gas, 0n)
       assert.isUndefined(result.exceptionError)
       assert.strictEqual(result.gasUsed, gas)
       assert.strictEqual(bytesToHex(result.returnValue), output)
 
-      const outOfGas = qrl.runQRLPrecompile(precompileAddress(6), input, gas - 1n, 0n)
+      const outOfGas = qrl.runPrecompile(precompileAddress(6), input, gas - 1n, 0n)
       assert.isDefined(outOfGas.exceptionError)
     }
-    assert.isTrue(qrl.isQRLPrecompile(precompileAddress(6)))
+    assert.isTrue(qrl.isPrecompile(precompileAddress(6)))
   })
 
   it('matches go-qrl XMSS verify vectors at address 0x07', () => {
@@ -248,7 +248,7 @@ describe('QRL precompiles', () => {
     assert.isTrue(vectors.filter((test) => test.Expected !== '').length >= 20)
     assert.isTrue(vectors.filter((test) => test.Expected === '').length >= 10)
     for (const test of vectors) {
-      const result = qrl.runQRLPrecompile(
+      const result = qrl.runPrecompile(
         precompileAddress(7),
         fromHex(test.Input),
         BigInt(test.Gas),
@@ -266,7 +266,7 @@ describe('QRL precompiles', () => {
     )
     assert.isDefined(valid)
     const input = fromHex(valid!.Input)
-    const accepted = qrl.runQRLPrecompile(precompileAddress(7), input, BigInt(valid!.Gas), 0n)
+    const accepted = qrl.runPrecompile(precompileAddress(7), input, BigInt(valid!.Gas), 0n)
     assert.strictEqual(accepted.returnValue.length, 64)
     assert.strictEqual(accepted.returnValue[63], 1)
 
@@ -283,7 +283,7 @@ describe('QRL precompiles', () => {
     ]) {
       const altered = Uint8Array.from(input)
       altered[offset] ^= 0x01
-      const result = qrl.runQRLPrecompile(precompileAddress(7), altered, BigInt(valid!.Gas), 0n)
+      const result = qrl.runPrecompile(precompileAddress(7), altered, BigInt(valid!.Gas), 0n)
       assert.isUndefined(result.exceptionError)
       assert.strictEqual(result.returnValue.length, 0, `offset ${offset}`)
     }
@@ -300,7 +300,7 @@ describe('QRL precompiles', () => {
     const overflow = new Uint8Array(32)
     overflow[23] = 1
     const run = (baseLen: Uint8Array, expLen: Uint8Array, modLen: Uint8Array) =>
-      qrl.runQRLPrecompile(
+      qrl.runPrecompile(
         precompileAddress(5),
         Uint8Array.from([...baseLen, ...expLen, ...modLen]),
         2n ** 64n - 1n,
@@ -319,14 +319,14 @@ describe('QRL precompiles', () => {
       ['exponent overflows uint64', run(word(0n), overflow, word(0n))],
       ['modulus overflows uint64', run(word(0n), word(0n), overflow)],
     ] as const) {
-      assert.instanceOf(result.exceptionError, qrl.QRLVMError, name)
+      assert.instanceOf(result.exceptionError, qrl.VMError, name)
       assert.strictEqual(result.gasRemaining, 0n, name)
       assert.strictEqual(result.returnValue.length, 0, name)
     }
   })
 
   it('fails precompile execution when supplied gas is too low', () => {
-    const result = qrl.runQRLPrecompile(precompileAddress(2), new Uint8Array(65), 71n, 0n)
+    const result = qrl.runPrecompile(precompileAddress(2), new Uint8Array(65), 71n, 0n)
 
     assert.isDefined(result.exceptionError)
     assert.strictEqual(result.gasRemaining, 0n)

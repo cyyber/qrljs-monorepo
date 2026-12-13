@@ -1,26 +1,26 @@
-export class QRLRunTxError extends Error {
+export class RunTxError extends Error {
   public readonly code: string
   /** The error the signature of the transaction was refused with, where it was. */
   public readonly cause?: unknown
 
   public constructor(code: string, message: string, options: { cause?: unknown } = {}) {
     super(message)
-    this.name = 'QRLRunTxError'
+    this.name = 'RunTxError'
     this.code = code
     this.cause = options.cause
   }
 }
 
-export function qrlRunTxError(
+export function runTxError(
   code: string,
   message: string,
   options: { cause?: unknown } = {},
-): QRLRunTxError {
-  return new QRLRunTxError(code, message, options)
+): RunTxError {
+  return new RunTxError(code, message, options)
 }
 
 /** A block that go-qrl refuses, with the reason as its code. */
-export class QRLRunBlockError extends Error {
+export class RunBlockError extends Error {
   public readonly code: string
   /** The transaction that could not be applied, where one could not. */
   public readonly txIndex?: number
@@ -33,17 +33,17 @@ export class QRLRunBlockError extends Error {
     options: { txIndex?: number; cause?: unknown } = {},
   ) {
     super(message)
-    this.name = 'QRLRunBlockError'
+    this.name = 'RunBlockError'
     this.code = code
     this.txIndex = options.txIndex
     this.cause = options.cause
   }
 }
 
-export function qrlRunBlockError(
+export function runBlockError(
   code: string,
   message: string,
   options: { txIndex?: number; cause?: unknown } = {},
-): QRLRunBlockError {
-  return new QRLRunBlockError(code, message, options)
+): RunBlockError {
+  return new RunBlockError(code, message, options)
 }

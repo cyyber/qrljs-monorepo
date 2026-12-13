@@ -13,13 +13,13 @@ const VALUE = hexToBytes(
   }`,
 )
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
 // PUSH1 0x40 PUSH0 PUSH0 PUSH0 [PUSH0] PUSH64 target PUSH3 0x010000 <opcode>:
 // a call that passes no input and writes the output word to memory offset 0.
-function callCode(opcode: 0xf1 | 0xf4 | 0xfa, target: utilQrl.QRLAddress): number[] {
+function callCode(opcode: 0xf1 | 0xf4 | 0xfa, target: utilQrl.Address): number[] {
   return [
     0x60,
     0x40,
@@ -46,7 +46,7 @@ const REVERT = [0x5f, 0x5f, 0xfd]
 
 describe('QRL transient storage', () => {
   it('reads back a full 64-byte word at warm-read gas', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     // PUSH64 value PUSH0 TSTORE, then return slot 0.
     const code = Uint8Array.from([0x9f, ...VALUE, 0x5f, 0x5d, ...RETURN_SLOT_ZERO])
     const result = await evm.runCode({ code })
@@ -59,7 +59,7 @@ describe('QRL transient storage', () => {
   })
 
   it('reads zero from a slot that was never written', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({ code: Uint8Array.from(RETURN_SLOT_ZERO) })
 
     assert.isUndefined(result.exceptionError)
@@ -67,7 +67,7 @@ describe('QRL transient storage', () => {
   })
 
   it('keys slots by all 512 bits', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     // Slot 2^256 + 1 and slot 1 differ only above the low 32 bytes.
     const highKey = new Uint8Array(33)
     highKey[0] = 1
@@ -107,7 +107,7 @@ describe('QRL transient storage', () => {
   })
 
   it('rejects TSTORE in a static call and leaves the value untouched', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const contract = address(1)
     // With call data: PUSH1 2 PUSH0 TSTORE. Without: PUSH1 1 PUSH0 TSTORE, a
     // static call to itself with one byte of call data, then return the
@@ -148,7 +148,7 @@ describe('QRL transient storage', () => {
     const dest = 4 + main.length
     const code = Uint8Array.from([0x36, 0x60, dest, 0x57, ...main, 0x5b, ...writeTwo])
     await stateManager.putCode(contract, code)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCall({ to: contract })
 
@@ -158,11 +158,11 @@ describe('QRL transient storage', () => {
   })
 
   it('keeps a slot per contract, shared with delegate calls', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(1)
     const reader = address(2)
     await stateManager.putCode(reader, Uint8Array.from(RETURN_SLOT_ZERO))
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
     const slotZeroSeenBy = async (opcode: 0xf1 | 0xf4) => {
       const result = await evm.runCode({
         to: caller,
@@ -185,7 +185,7 @@ describe('QRL transient storage', () => {
   })
 
   it('undoes the writes of a reverted call and keeps those of a successful one', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(1)
     const writer = address(2)
     const failingWriter = address(3)
@@ -197,9 +197,9 @@ describe('QRL transient storage', () => {
       nestedFailingWriter,
       Uint8Array.from([...callCode(0xf4, writer), ...REVERT]),
     )
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
     // Each target runs as a delegate call, so it writes the caller's slot 0.
-    const slotZeroAfter = async (target: utilQrl.QRLAddress) => {
+    const slotZeroAfter = async (target: utilQrl.Address) => {
       const result = await evm.runCode({
         to: caller,
         code: Uint8Array.from([
@@ -218,9 +218,9 @@ describe('QRL transient storage', () => {
   })
 
   it('starts every transaction empty', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const contract = address(1)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const write = await evm.runCode({
       to: contract,
@@ -233,7 +233,7 @@ describe('QRL transient storage', () => {
   })
 
   it('journals writes so a snapshot can be restored', () => {
-    const storage = new qrl.QRLTransientStorage()
+    const storage = new qrl.TransientStorage()
     const key = new Uint8Array(64)
     const one = new Uint8Array(64).fill(1)
     const two = new Uint8Array(64).fill(2)
@@ -246,6 +246,6 @@ describe('QRL transient storage', () => {
 
     assert.deepEqual(storage.get(address(1), key), one)
     assert.deepEqual(storage.get(address(2), key), new Uint8Array(64))
-    assert.throws(() => storage.get(address(1), new Uint8Array(32)), qrl.QRLVMError)
+    assert.throws(() => storage.get(address(1), new Uint8Array(32)), qrl.VMError)
   })
 })

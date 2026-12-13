@@ -8,16 +8,16 @@ import {
 } from '@theqrl/mldsa87'
 import { bytesToBigInt, qrl } from '@theqrl/util'
 
-import { QRLVMError } from './errors.ts'
-import { QRL_WORD_BYTES } from './uint512.ts'
+import { VMError } from './errors.ts'
+import { WORD_BYTES } from './uint512.ts'
 import {
-  QRL_XMSS_EXTENDED_PK_BYTES,
-  QRL_XMSS_MAX_HEIGHT,
-  QRL_XMSS_MIN_HEIGHT,
-  verifyQRLLegacyXMSS,
+  XMSS_EXTENDED_PK_BYTES,
+  XMSS_MAX_HEIGHT,
+  XMSS_MIN_HEIGHT,
+  verifyLegacyXMSS,
 } from './xmss.ts'
 
-import type { QRLExecutionResult } from './result.ts'
+import type { ExecutionResult } from './result.ts'
 
 const PRECOMPILE_DEPOSIT_ROOT = 0x01
 const PRECOMPILE_SHA256 = 0x02
@@ -46,7 +46,7 @@ const SHAKE256_OUTPUT_BYTES = 64
 const DEPOSIT_ROOT_GAS = 18000n
 const MLDSA87_VERIFY_GAS = 125000n
 // digest(64) || public key(2592) || signature(4627) || context length(1) || context
-const MLDSA87_VERIFY_PUBLIC_KEY_OFFSET = QRL_WORD_BYTES
+const MLDSA87_VERIFY_PUBLIC_KEY_OFFSET = WORD_BYTES
 const MLDSA87_VERIFY_SIGNATURE_OFFSET = MLDSA87_VERIFY_PUBLIC_KEY_OFFSET + MLDSA87_PUBLIC_KEY_BYTES
 const MLDSA87_VERIFY_CONTEXT_LENGTH_OFFSET =
   MLDSA87_VERIFY_SIGNATURE_OFFSET + MLDSA87_SIGNATURE_BYTES
@@ -69,39 +69,39 @@ const UINT64_MAX = 2n ** 64n - 1n
 
 const ZERO_CHUNK = new Uint8Array(32)
 
-export function isQRLPrecompile(address: qrl.QRLAddress): boolean {
+export function isPrecompile(address: qrl.Address): boolean {
   return PRECOMPILE_IDS.includes(precompileId(address))
 }
 
 /** The addresses of the precompiles, which are warm from the start of a transaction. */
-export function qrlPrecompileAddresses(): qrl.QRLAddress[] {
+export function precompileAddresses(): qrl.Address[] {
   return PRECOMPILE_IDS.map((id) => {
-    const bytes = new Uint8Array(qrl.QRL_ADDRESS_BYTES)
+    const bytes = new Uint8Array(qrl.ADDRESS_BYTES)
     bytes[bytes.length - 1] = id
-    return qrl.QRLAddress.fromBytes(bytes)
+    return qrl.Address.fromBytes(bytes)
   })
 }
 
-export function runQRLPrecompile(
-  address: qrl.QRLAddress,
+export function runPrecompile(
+  address: qrl.Address,
   input: Uint8Array,
   gasLimit: bigint,
   gasRefund: bigint,
-): QRLExecutionResult {
-  const gasUsed = qrlPrecompileGas(address, input)
+): ExecutionResult {
+  const gasUsed = precompileGas(address, input)
   if (gasUsed > gasLimit) {
     return {
       returnValue: new Uint8Array(0),
       gasUsed: gasLimit,
       gasRemaining: 0n,
       gasRefund: 0n,
-      exceptionError: new QRLVMError('QRL out of gas'),
+      exceptionError: new VMError('QRL out of gas'),
     }
   }
 
   let returnValue: Uint8Array
   try {
-    returnValue = qrlPrecompileOutput(address, input)
+    returnValue = precompileOutput(address, input)
   } catch (error) {
     // A precompile that rejects its input consumes all the gas of the call.
     return {
@@ -109,8 +109,7 @@ export function runQRLPrecompile(
       gasUsed: gasLimit,
       gasRemaining: 0n,
       gasRefund: 0n,
-      exceptionError:
-        error instanceof QRLVMError ? error : new QRLVMError((error as Error).message),
+      exceptionError: error instanceof VMError ? error : new VMError((error as Error).message),
     }
   }
 
@@ -122,7 +121,7 @@ export function runQRLPrecompile(
   }
 }
 
-export function qrlPrecompileGas(address: qrl.QRLAddress, input: Uint8Array): bigint {
+export function precompileGas(address: qrl.Address, input: Uint8Array): bigint {
   switch (precompileId(address)) {
     case PRECOMPILE_DEPOSIT_ROOT:
       return DEPOSIT_ROOT_GAS
@@ -139,11 +138,11 @@ export function qrlPrecompileGas(address: qrl.QRLAddress, input: Uint8Array): bi
     case PRECOMPILE_XMSS_VERIFY:
       return xmssVerifyGas(input)
     default:
-      throw new QRLVMError('Unsupported QRL precompile')
+      throw new VMError('Unsupported QRL precompile')
   }
 }
 
-function qrlPrecompileOutput(address: qrl.QRLAddress, input: Uint8Array): Uint8Array {
+function precompileOutput(address: qrl.Address, input: Uint8Array): Uint8Array {
   switch (precompileId(address)) {
     case PRECOMPILE_DEPOSIT_ROOT:
       return depositRoot(input)
@@ -161,11 +160,11 @@ function qrlPrecompileOutput(address: qrl.QRLAddress, input: Uint8Array): Uint8A
     case PRECOMPILE_XMSS_VERIFY:
       return xmssVerify(input)
     default:
-      throw new QRLVMError('Unsupported QRL precompile')
+      throw new VMError('Unsupported QRL precompile')
   }
 }
 
-function precompileId(address: qrl.QRLAddress): number {
+function precompileId(address: qrl.Address): number {
   const bytes = address.toBytes()
   for (let i = 0; i < bytes.length - 1; i++) {
     if (bytes[i] !== 0) {
@@ -176,9 +175,7 @@ function precompileId(address: qrl.QRLAddress): number {
 }
 
 function wordGas(sizeBytes: number): bigint {
-  return sizeBytes === 0
-    ? 0n
-    : (BigInt(sizeBytes) + BigInt(QRL_WORD_BYTES) - 1n) / BigInt(QRL_WORD_BYTES)
+  return sizeBytes === 0 ? 0n : (BigInt(sizeBytes) + BigInt(WORD_BYTES) - 1n) / BigInt(WORD_BYTES)
 }
 
 function bigModExpGas(input: Uint8Array): bigint {
@@ -219,7 +216,7 @@ function bigModExp(input: Uint8Array): Uint8Array {
     expLen > BIG_MODEXP_MAX_LENGTH ||
     modLen > BIG_MODEXP_MAX_LENGTH
   ) {
-    throw new QRLVMError('QRL modexp base, exponent or modulus length exceeds 1024 bytes')
+    throw new VMError('QRL modexp base, exponent or modulus length exceeds 1024 bytes')
   }
   const payload = input.length > 96 ? input.slice(96) : new Uint8Array(0)
 
@@ -295,10 +292,10 @@ function mldsa87Verify(input: Uint8Array): Uint8Array {
  * length from the prefix, capped by the input actually supplied.
  */
 function xmssVerifyGas(input: Uint8Array): bigint {
-  let height = QRL_XMSS_MAX_HEIGHT
-  if (input.length >= QRL_XMSS_EXTENDED_PK_BYTES) {
-    const descriptorHeight = (input[input.length - QRL_XMSS_EXTENDED_PK_BYTES + 1] & 0x0f) << 1
-    if (descriptorHeight >= QRL_XMSS_MIN_HEIGHT && descriptorHeight <= QRL_XMSS_MAX_HEIGHT) {
+  let height = XMSS_MAX_HEIGHT
+  if (input.length >= XMSS_EXTENDED_PK_BYTES) {
+    const descriptorHeight = (input[input.length - XMSS_EXTENDED_PK_BYTES + 1] & 0x0f) << 1
+    if (descriptorHeight >= XMSS_MIN_HEIGHT && descriptorHeight <= XMSS_MAX_HEIGHT) {
       height = descriptorHeight
     }
   }
@@ -325,15 +322,15 @@ function xmssVerifyGas(input: Uint8Array): bigint {
  * included.
  */
 function xmssVerify(input: Uint8Array): Uint8Array {
-  if (input.length < XMSS_VERIFY_MESSAGE_LENGTH_BYTES + QRL_XMSS_EXTENDED_PK_BYTES) {
+  if (input.length < XMSS_VERIFY_MESSAGE_LENGTH_BYTES + XMSS_EXTENDED_PK_BYTES) {
     return new Uint8Array(0)
   }
   const messageEnd = XMSS_VERIFY_MESSAGE_LENGTH_BYTES + xmssVerifyMessageLength(input)
-  const keyStart = input.length - QRL_XMSS_EXTENDED_PK_BYTES
+  const keyStart = input.length - XMSS_EXTENDED_PK_BYTES
   if (messageEnd > keyStart) {
     return new Uint8Array(0)
   }
-  return verifyQRLLegacyXMSS(
+  return verifyLegacyXMSS(
     input.subarray(XMSS_VERIFY_MESSAGE_LENGTH_BYTES, messageEnd),
     input.subarray(messageEnd, keyStart),
     input.subarray(keyStart),
@@ -347,8 +344,8 @@ function xmssVerifyMessageLength(input: Uint8Array): number {
 }
 
 function trueWord(): Uint8Array {
-  const word = new Uint8Array(QRL_WORD_BYTES)
-  word[QRL_WORD_BYTES - 1] = 1
+  const word = new Uint8Array(WORD_BYTES)
+  word[WORD_BYTES - 1] = 1
   return word
 }
 
@@ -381,7 +378,7 @@ function chunks(bytes: Uint8Array): Uint8Array[] {
 function merkleize(leavesInput: Uint8Array[]): Uint8Array {
   let leaves: Uint8Array<ArrayBufferLike>[] = leavesInput.map((leaf) => {
     if (leaf.length !== 32) {
-      throw new QRLVMError('QRL depositroot SSZ leaf must be 32 bytes')
+      throw new VMError('QRL depositroot SSZ leaf must be 32 bytes')
     }
     return new Uint8Array(leaf)
   })

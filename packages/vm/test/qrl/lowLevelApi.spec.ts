@@ -6,21 +6,21 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
 describe('QRL low-level VM API', () => {
   it('composes execution, tracing, receipts, roots, and state copies', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const tracedOpcodes: number[] = []
-    const evm = new evmQrl.QRLEVM({
+    const evm = new evmQrl.EVM({
       stateManager,
       traceListener: {
         step: (step) => tracedOpcodes.push(step.opcode),
       },
     })
-    const vm = new qrl.QRLVM({
+    const vm = new qrl.VM({
       stateManager,
       evm,
       context: { chainId: 1n },
@@ -32,7 +32,7 @@ describe('QRL low-level VM API', () => {
     await stateManager.putCode(receiver, new Uint8Array([0x00]))
 
     const result = await vm.runTx({
-      tx: new txQrl.QRLDynamicFeeTransaction({
+      tx: new txQrl.DynamicFeeTransaction({
         chainId: 1n,
         nonce: 0n,
         gasTipCap: 0n,
@@ -49,7 +49,7 @@ describe('QRL low-level VM API', () => {
     assert.strictEqual(await stateManager.getBalance(receiver), 10n)
     assert.include(tracedOpcodes, 0x00)
 
-    const receipt = qrl.createQRLReceiptFromRunTxResult({
+    const receipt = qrl.createReceiptFromRunTxResult({
       result,
       blockHash: new Uint8Array(64).fill(3),
       blockNumber: 4n,
@@ -70,10 +70,10 @@ describe('QRL low-level VM API', () => {
   })
 
   it('simulates a state-changing call by reverting an outer checkpoint', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const target = address(3)
     const storageKey = new Uint8Array(64)
-    const evm = new evmQrl.QRLEVM({ stateManager })
+    const evm = new evmQrl.EVM({ stateManager })
 
     // PUSH1 0x2a; PUSH0; SSTORE; STOP
     await stateManager.putCode(target, new Uint8Array([0x60, 0x2a, 0x5f, 0x55, 0x00]))

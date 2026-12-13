@@ -7,7 +7,7 @@ QRL dynamic-fee transaction construction, serialization, access-list handling, a
 ```ts
 import { qrl } from '@theqrl/tx'
 
-const tx = new qrl.QRLDynamicFeeTransaction({
+const tx = new qrl.DynamicFeeTransaction({
   chainId: 1n,
   nonce: 0n,
   gasTipCap: 0n,
@@ -31,7 +31,7 @@ the address of the public key it carries. Both are done as go-qrl does them.
 // a descriptor and the seed after it.
 const signed = tx.sign(seed)
 
-const signer = qrl.createQRLTxSigner(1n)
+const signer = qrl.createTxSigner(1n)
 signer.sender(signed) // the address of the wallet of the seed
 ```
 
@@ -68,7 +68,7 @@ same.getAddress().equals(wallet.getAddress()) // true
 ```
 
 The words are read as go-qrl's wallets read them: in lower case, as they are in
-`QRL_MNEMONIC_WORD_LIST`, with one space between two. They are the seed itself,
+`MNEMONIC_WORD_LIST`, with one space between two. They are the seed itself,
 not a phrase that keys are derived of: there is no passphrase and no derivation
 path, and one mnemonic is one wallet.
 
@@ -82,7 +82,7 @@ tx.sign(seed, { deterministic: true }) // the same signature each time
 tx.withAuthValues(signer, { signature, publicKey, descriptor, extraParams })
 ```
 
-`sender` throws a `QRLSigningError` for a transaction go-qrl refuses, with the
+`sender` throws a `SigningError` for a transaction go-qrl refuses, with the
 reason as its `code`: one of another chain, with extra parameters, with a
 descriptor or a public key that is not one of ML-DSA-87, with a weak public
 key, or with a signature that is not one of the key over the transaction.

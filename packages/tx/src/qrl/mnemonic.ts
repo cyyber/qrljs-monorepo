@@ -1,13 +1,13 @@
-import { qrlSigningError } from './signing.ts'
-import { QRL_MNEMONIC_WORD_LIST } from './wordlist.ts'
+import { signingError } from './signing.ts'
+import { MNEMONIC_WORD_LIST } from './wordlist.ts'
 
 let values: Map<string, number> | undefined
 
 function valueOf(word: string): number {
-  values ??= new Map(QRL_MNEMONIC_WORD_LIST.map((listed, value) => [listed, value]))
+  values ??= new Map(MNEMONIC_WORD_LIST.map((listed, value) => [listed, value]))
   const value = values.get(word)
   if (value === undefined) {
-    throw qrlSigningError('INVALID_MNEMONIC', 'QRL mnemonic has a word that is not one of its list')
+    throw signingError('INVALID_MNEMONIC', 'QRL mnemonic has a word that is not one of its list')
   }
   return value
 }
@@ -16,18 +16,15 @@ function valueOf(word: string): number {
  * The words go-qrl writes bytes as: a word for each 12 bits, and a space
  * between two words. The bytes are a multiple of 3, which two words hold.
  */
-export function qrlBytesToMnemonic(bytes: Uint8Array): string {
+export function bytesToMnemonic(bytes: Uint8Array): string {
   if (!(bytes instanceof Uint8Array) || bytes.length % 3 !== 0) {
-    throw qrlSigningError(
-      'INVALID_MNEMONIC',
-      'QRL mnemonic is made of bytes that are a multiple of 3',
-    )
+    throw signingError('INVALID_MNEMONIC', 'QRL mnemonic is made of bytes that are a multiple of 3')
   }
   const words: string[] = []
   for (let at = 0; at < bytes.length; at += 3) {
     words.push(
-      QRL_MNEMONIC_WORD_LIST[(bytes[at] << 4) | (bytes[at + 1] >> 4)],
-      QRL_MNEMONIC_WORD_LIST[((bytes[at + 1] & 0x0f) << 8) | bytes[at + 2]],
+      MNEMONIC_WORD_LIST[(bytes[at] << 4) | (bytes[at + 1] >> 4)],
+      MNEMONIC_WORD_LIST[((bytes[at + 1] & 0x0f) << 8) | bytes[at + 2]],
     )
   }
   return words.join(' ')
@@ -38,13 +35,13 @@ export function qrlBytesToMnemonic(bytes: Uint8Array): string {
  * of its list, as they are written there, with one space between two and
  * nothing before or after.
  */
-export function qrlMnemonicToBytes(mnemonic: string): Uint8Array {
+export function mnemonicToBytes(mnemonic: string): Uint8Array {
   if (typeof mnemonic !== 'string') {
-    throw qrlSigningError('INVALID_MNEMONIC', 'QRL mnemonic is a string of words')
+    throw signingError('INVALID_MNEMONIC', 'QRL mnemonic is a string of words')
   }
   const words = mnemonic.split(' ')
   if (words.length % 2 !== 0) {
-    throw qrlSigningError(
+    throw signingError(
       'INVALID_MNEMONIC',
       `QRL mnemonic has ${words.length} words, which is not an even number`,
     )

@@ -2,40 +2,40 @@ import { RLP } from '@theqrl/rlp'
 import { qrl as txQrl } from '@theqrl/tx'
 import { equalsBytes } from '@theqrl/util'
 
-import { createQRLReceiptsBloom } from './bloom.ts'
-import { QRL_MAX_BLOCK_SIZE } from './constants.ts'
-import { qrlBlockError, qrlBlockValidationError } from './errors.ts'
-import { QRLBlockHeader, type QRLBlockHeaderData, type QRLBlockHeaderJSON } from './header.ts'
-import { genQRLTransactionsRoot, genQRLWithdrawalsRoot } from './roots.ts'
+import { createReceiptsBloom } from './bloom.ts'
+import { MAX_BLOCK_SIZE } from './constants.ts'
+import { blockError, blockValidationError } from './errors.ts'
+import { BlockHeader, type BlockHeaderData, type BlockHeaderJSON } from './header.ts'
+import { genTransactionsRoot, genWithdrawalsRoot } from './roots.ts'
 import { hex } from './utils.ts'
-import { QRLWithdrawal, type QRLWithdrawalJSON } from './withdrawal.ts'
+import { Withdrawal, type WithdrawalJSON } from './withdrawal.ts'
 
 import type { Input } from '@theqrl/rlp'
-import type { QRLReceipt, QRLReceiptJSON } from './receipt.ts'
-import type { QRLJSONHex } from './utils.ts'
+import type { Receipt, ReceiptJSON } from './receipt.ts'
+import type { JSONHex } from './utils.ts'
 
-export interface QRLBlockData {
-  header?: QRLBlockHeader | QRLBlockHeaderData
-  transactions?: txQrl.QRLDynamicFeeTransaction[]
-  withdrawals?: QRLWithdrawal[]
-  receipts?: QRLReceipt[]
+export interface BlockData {
+  header?: BlockHeader | BlockHeaderData
+  transactions?: txQrl.DynamicFeeTransaction[]
+  withdrawals?: Withdrawal[]
+  receipts?: Receipt[]
 }
 
-export interface QRLBlockJSON {
-  hash: QRLJSONHex
-  header: QRLBlockHeaderJSON
-  transactions: ReturnType<txQrl.QRLDynamicFeeTransaction['toJSON']>[]
-  withdrawals: QRLWithdrawalJSON[]
-  receipts: QRLReceiptJSON[]
+export interface BlockJSON {
+  hash: JSONHex
+  header: BlockHeaderJSON
+  transactions: ReturnType<txQrl.DynamicFeeTransaction['toJSON']>[]
+  withdrawals: WithdrawalJSON[]
+  receipts: ReceiptJSON[]
 }
 
-export class QRLBlock {
-  public readonly header: QRLBlockHeader
-  public readonly transactions: readonly txQrl.QRLDynamicFeeTransaction[]
-  public readonly withdrawals: readonly QRLWithdrawal[]
-  public readonly receipts: readonly QRLReceipt[]
+export class Block {
+  public readonly header: BlockHeader
+  public readonly transactions: readonly txQrl.DynamicFeeTransaction[]
+  public readonly withdrawals: readonly Withdrawal[]
+  public readonly receipts: readonly Receipt[]
 
-  public constructor(data: QRLBlockData = {}) {
+  public constructor(data: BlockData = {}) {
     this.transactions = Object.freeze([...(data.transactions ?? [])])
     this.withdrawals = Object.freeze([...(data.withdrawals ?? [])])
     this.receipts = Object.freeze([...(data.receipts ?? [])])
@@ -75,19 +75,19 @@ export class QRLBlock {
    * of its transactions, the root of its withdrawals.
    */
   public async validateData(): Promise<void> {
-    if (this.size() > QRL_MAX_BLOCK_SIZE) {
-      throw qrlBlockValidationError('BLOCK_OVERSIZED', 'QRL block is above the largest size')
+    if (this.size() > MAX_BLOCK_SIZE) {
+      throw blockValidationError('BLOCK_OVERSIZED', 'QRL block is above the largest size')
     }
-    const transactionsRoot = await genQRLTransactionsRoot(this.transactions)
+    const transactionsRoot = await genTransactionsRoot(this.transactions)
     if (!equalsBytes(transactionsRoot, this.header.transactionsRoot)) {
-      throw qrlBlockValidationError(
+      throw blockValidationError(
         'TRANSACTIONS_ROOT_MISMATCH',
         'QRL block transactions do not have the root in its header',
       )
     }
-    const withdrawalsRoot = await genQRLWithdrawalsRoot(this.withdrawals)
+    const withdrawalsRoot = await genWithdrawalsRoot(this.withdrawals)
     if (!equalsBytes(withdrawalsRoot, this.header.withdrawalsRoot)) {
-      throw qrlBlockValidationError(
+      throw blockValidationError(
         'WITHDRAWALS_ROOT_MISMATCH',
         'QRL block withdrawals do not have the root in its header',
       )
@@ -95,40 +95,38 @@ export class QRLBlock {
   }
 
   /** Reads a block from its decoded RLP, taking what go-qrl takes. */
-  public static fromRaw(values: unknown): QRLBlock {
+  public static fromRaw(values: unknown): Block {
     if (!Array.isArray(values)) {
-      throw qrlBlockError('Invalid QRL block: expected a list')
+      throw blockError('Invalid QRL block: expected a list')
     }
     if (values.length !== 3) {
-      throw qrlBlockError('Invalid QRL block: expected a header, transactions and withdrawals')
+      throw blockError('Invalid QRL block: expected a header, transactions and withdrawals')
     }
     const [header, transactions, withdrawals] = values as unknown[]
     if (!Array.isArray(transactions)) {
-      throw qrlBlockError('Invalid QRL block transactions: expected a list')
+      throw blockError('Invalid QRL block transactions: expected a list')
     }
     if (!Array.isArray(withdrawals)) {
-      throw qrlBlockError('Invalid QRL block withdrawals: expected a list')
+      throw blockError('Invalid QRL block withdrawals: expected a list')
     }
 
-    return new QRLBlock({
-      header: QRLBlockHeader.fromRaw(header),
+    return new Block({
+      header: BlockHeader.fromRaw(header),
       transactions: (transactions as unknown[]).map((transaction) => {
         if (!(transaction instanceof Uint8Array)) {
-          throw qrlBlockError('Invalid QRL block transaction: expected bytes')
+          throw blockError('Invalid QRL block transaction: expected bytes')
         }
-        return txQrl.QRLDynamicFeeTransaction.fromSerialized(transaction)
+        return txQrl.DynamicFeeTransaction.fromSerialized(transaction)
       }),
-      withdrawals: (withdrawals as unknown[]).map((withdrawal) =>
-        QRLWithdrawal.fromRaw(withdrawal),
-      ),
+      withdrawals: (withdrawals as unknown[]).map((withdrawal) => Withdrawal.fromRaw(withdrawal)),
     })
   }
 
-  public static fromSerialized(serialized: Uint8Array): QRLBlock {
-    return QRLBlock.fromRaw(RLP.decode(serialized))
+  public static fromSerialized(serialized: Uint8Array): Block {
+    return Block.fromRaw(RLP.decode(serialized))
   }
 
-  public toJSON(): QRLBlockJSON {
+  public toJSON(): BlockJSON {
     return {
       hash: hex(this.hash()),
       header: this.header.toJSON(),
@@ -140,16 +138,16 @@ export class QRLBlock {
 }
 
 function normalizeHeader(
-  header: QRLBlockHeader | QRLBlockHeaderData | undefined,
-  receipts: readonly QRLReceipt[],
-): QRLBlockHeader {
-  if (header instanceof QRLBlockHeader) {
+  header: BlockHeader | BlockHeaderData | undefined,
+  receipts: readonly Receipt[],
+): BlockHeader {
+  if (header instanceof BlockHeader) {
     return header
   }
   const gasUsed = receipts.at(-1)?.cumulativeGasUsed
-  return new QRLBlockHeader({
+  return new BlockHeader({
     ...header,
     gasUsed: header?.gasUsed ?? gasUsed ?? 0n,
-    logsBloom: header?.logsBloom ?? createQRLReceiptsBloom(receipts),
+    logsBloom: header?.logsBloom ?? createReceiptsBloom(receipts),
   })
 }

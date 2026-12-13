@@ -1,10 +1,10 @@
 import { qrl } from '@theqrl/util'
 
-export interface QRLExecutionContext {
-  origin: qrl.QRLAddress
-  caller: qrl.QRLAddress
-  address: qrl.QRLAddress
-  coinbase: qrl.QRLAddress
+export interface ExecutionContext {
+  origin: qrl.Address
+  caller: qrl.Address
+  address: qrl.Address
+  coinbase: qrl.Address
   gasPrice: bigint
   blockNumber: bigint
   timestamp: bigint
@@ -15,9 +15,9 @@ export interface QRLExecutionContext {
   blockHashes: ReadonlyMap<bigint, Uint8Array>
 }
 
-export interface QRLMessageData {
-  caller: qrl.QRLAddress
-  to: qrl.QRLAddress
+export interface MessageData {
+  caller: qrl.Address
+  to: qrl.Address
   value?: bigint
   data?: Uint8Array
   code?: Uint8Array
@@ -27,9 +27,9 @@ export interface QRLMessageData {
   isStatic?: boolean
 }
 
-export class QRLMessage {
-  public readonly caller: qrl.QRLAddress
-  public readonly to: qrl.QRLAddress
+export class Message {
+  public readonly caller: qrl.Address
+  public readonly to: qrl.Address
   public readonly value: bigint
   public readonly data: Uint8Array
   public readonly code: Uint8Array
@@ -38,7 +38,7 @@ export class QRLMessage {
   public readonly depth: number
   public readonly isStatic: boolean
 
-  public constructor(data: QRLMessageData) {
+  public constructor(data: MessageData) {
     this.caller = data.caller
     this.to = data.to
     this.value = data.value ?? 0n
@@ -51,8 +51,8 @@ export class QRLMessage {
   }
 }
 
-export function defaultQRLExecutionContext(): QRLExecutionContext {
-  const zero = qrl.QRLAddress.zero()
+export function defaultExecutionContext(): ExecutionContext {
+  const zero = qrl.Address.zero()
   return {
     origin: zero,
     caller: zero,

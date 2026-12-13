@@ -1,31 +1,26 @@
 import { QRLJSErrorWithoutCode, equalsBytes } from '@theqrl/util'
 
-import {
-  QRL_EMPTY_CODE_HASH,
-  QRL_EMPTY_ROOT_HASH,
-  QRL_STATE_HASH_BYTES,
-  QRL_STATE_NONCE_MAX,
-} from './constants.ts'
+import { EMPTY_CODE_HASH, EMPTY_ROOT_HASH, STATE_HASH_BYTES, STATE_NONCE_MAX } from './constants.ts'
 
-export interface QRLAccountData {
+export interface AccountData {
   nonce?: bigint | number
   balance?: bigint
   storageRoot?: Uint8Array
   codeHash?: Uint8Array
 }
 
-export class QRLAccount {
+export class Account {
   public readonly nonce: bigint
   public readonly balance: bigint
 
   private readonly _storageRoot: Uint8Array
   private readonly _codeHash: Uint8Array
 
-  public constructor(data: QRLAccountData = {}) {
+  public constructor(data: AccountData = {}) {
     const nonce = normalizeNonce(data.nonce ?? 0n)
     const balance = normalizeBalance(data.balance ?? 0n)
-    const storageRoot = data.storageRoot ?? QRL_EMPTY_ROOT_HASH
-    const codeHash = data.codeHash ?? QRL_EMPTY_CODE_HASH
+    const storageRoot = data.storageRoot ?? EMPTY_ROOT_HASH
+    const codeHash = data.codeHash ?? EMPTY_CODE_HASH
 
     assertStateHash('storageRoot', storageRoot)
     assertStateHash('codeHash', codeHash)
@@ -38,8 +33,8 @@ export class QRLAccount {
     Object.freeze(this)
   }
 
-  public static empty(): QRLAccount {
-    return new QRLAccount()
+  public static empty(): Account {
+    return new Account()
   }
 
   public get storageRoot(): Uint8Array {
@@ -51,13 +46,11 @@ export class QRLAccount {
   }
 
   public isEmpty(): boolean {
-    return (
-      this.nonce === 0n && this.balance === 0n && equalsBytes(this._codeHash, QRL_EMPTY_CODE_HASH)
-    )
+    return this.nonce === 0n && this.balance === 0n && equalsBytes(this._codeHash, EMPTY_CODE_HASH)
   }
 
-  public clone(): QRLAccount {
-    return new QRLAccount({
+  public clone(): Account {
+    return new Account({
       nonce: this.nonce,
       balance: this.balance,
       storageRoot: this._storageRoot,
@@ -65,8 +58,8 @@ export class QRLAccount {
     })
   }
 
-  public with(data: QRLAccountData): QRLAccount {
-    return new QRLAccount({
+  public with(data: AccountData): Account {
+    return new Account({
       nonce: data.nonce ?? this.nonce,
       balance: data.balance ?? this.balance,
       storageRoot: data.storageRoot ?? this._storageRoot,
@@ -77,7 +70,7 @@ export class QRLAccount {
 
 export function normalizeNonce(nonce: bigint | number): bigint {
   const value = typeof nonce === 'number' ? BigInt(nonce) : nonce
-  if (typeof value !== 'bigint' || value < 0n || value > QRL_STATE_NONCE_MAX) {
+  if (typeof value !== 'bigint' || value < 0n || value > STATE_NONCE_MAX) {
     throw QRLJSErrorWithoutCode(`Invalid QRL account nonce=${nonce.toString()}`)
   }
   return value
@@ -94,7 +87,7 @@ function assertStateHash(name: string, value: Uint8Array): void {
   if (!(value instanceof Uint8Array)) {
     throw QRLJSErrorWithoutCode(`QRL account ${name} must be Uint8Array`)
   }
-  if (value.length !== QRL_STATE_HASH_BYTES) {
+  if (value.length !== STATE_HASH_BYTES) {
     throw QRLJSErrorWithoutCode(`Invalid QRL account ${name} length=${value.length}`)
   }
 }

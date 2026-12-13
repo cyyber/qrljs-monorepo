@@ -1,68 +1,68 @@
 import { qrl as stateQrl } from '@theqrl/statemanager'
 import type { qrl } from '@theqrl/util'
 
-import { QRLInterpreter, type QRLWarmStorageAccess } from './interpreter.ts'
-import { type QRLExecutionContext, QRLMessage, defaultQRLExecutionContext } from './message.ts'
-import { isQRLPrecompile, runQRLPrecompile } from './precompiles.ts'
-import { type QRLExecutionResult } from './result.ts'
-import type { QRLTraceListener } from './trace.ts'
+import { Interpreter, type WarmStorageAccess } from './interpreter.ts'
+import { type ExecutionContext, Message, defaultExecutionContext } from './message.ts'
+import { isPrecompile, runPrecompile } from './precompiles.ts'
+import { type ExecutionResult } from './result.ts'
+import type { TraceListener } from './trace.ts'
 
-export interface QRLEVMOptions {
-  stateManager?: stateQrl.QRLStateManager
-  context?: Partial<QRLExecutionContext>
+export interface EVMOptions {
+  stateManager?: stateQrl.StateManager
+  context?: Partial<ExecutionContext>
   /** Skip the deployed-code size limit (local testing only). */
   allowUnlimitedContractSize?: boolean
-  /** Execution observer for tracing; see `QRLTraceListener`. */
-  traceListener?: QRLTraceListener
+  /** Execution observer for tracing; see `TraceListener`. */
+  traceListener?: TraceListener
 }
 
-export interface QRLRunCodeOptions {
+export interface RunCodeOptions {
   code: Uint8Array
   data?: Uint8Array
   returnData?: Uint8Array
-  caller?: qrl.QRLAddress
-  to?: qrl.QRLAddress
-  origin?: qrl.QRLAddress
+  caller?: qrl.Address
+  to?: qrl.Address
+  origin?: qrl.Address
   value?: bigint
   gasLimit?: bigint
   isStatic?: boolean
-  context?: Partial<QRLExecutionContext>
-  warmedAccounts?: qrl.QRLAddress[]
-  warmedStorage?: QRLWarmStorageAccess[]
+  context?: Partial<ExecutionContext>
+  warmedAccounts?: qrl.Address[]
+  warmedStorage?: WarmStorageAccess[]
 }
 
-export interface QRLRunCallOptions {
-  to: qrl.QRLAddress
-  caller?: qrl.QRLAddress
-  origin?: qrl.QRLAddress
+export interface RunCallOptions {
+  to: qrl.Address
+  caller?: qrl.Address
+  origin?: qrl.Address
   data?: Uint8Array
   code?: Uint8Array
   returnData?: Uint8Array
   value?: bigint
   gasLimit?: bigint
   isStatic?: boolean
-  context?: Partial<QRLExecutionContext>
-  warmedAccounts?: qrl.QRLAddress[]
-  warmedStorage?: QRLWarmStorageAccess[]
+  context?: Partial<ExecutionContext>
+  warmedAccounts?: qrl.Address[]
+  warmedStorage?: WarmStorageAccess[]
 }
 
-export class QRLEVM {
-  public readonly stateManager: stateQrl.QRLStateManager
-  private readonly baseContext: QRLExecutionContext
+export class EVM {
+  public readonly stateManager: stateQrl.StateManager
+  private readonly baseContext: ExecutionContext
   public readonly allowUnlimitedContractSize?: boolean
-  private readonly traceListener?: QRLTraceListener
+  private readonly traceListener?: TraceListener
 
-  public constructor(options: QRLEVMOptions = {}) {
-    this.stateManager = options.stateManager ?? new stateQrl.QRLStateManager()
+  public constructor(options: EVMOptions = {}) {
+    this.stateManager = options.stateManager ?? new stateQrl.StateManager()
     this.baseContext = {
-      ...defaultQRLExecutionContext(),
+      ...defaultExecutionContext(),
       ...options.context,
     }
     this.allowUnlimitedContractSize = options.allowUnlimitedContractSize
     this.traceListener = options.traceListener
   }
 
-  public async runCode(options: QRLRunCodeOptions): Promise<QRLExecutionResult> {
+  public async runCode(options: RunCodeOptions): Promise<ExecutionResult> {
     const to = options.to ?? this.baseContext.address
     const caller = options.caller ?? this.baseContext.caller
     return this.runMessage({
@@ -81,9 +81,9 @@ export class QRLEVM {
     })
   }
 
-  public async runCall(options: QRLRunCallOptions): Promise<QRLExecutionResult> {
+  public async runCall(options: RunCallOptions): Promise<ExecutionResult> {
     // A call to the address of a precompile runs it, as a CALL to it does.
-    if (options.code === undefined && isQRLPrecompile(options.to)) {
+    if (options.code === undefined && isPrecompile(options.to)) {
       return this.runPrecompile(options)
     }
     const code = options.code ?? (await this.stateManager.getCode(options.to))
@@ -94,8 +94,8 @@ export class QRLEVM {
     })
   }
 
-  private runPrecompile(options: QRLRunCallOptions): QRLExecutionResult {
-    const message = new QRLMessage({
+  private runPrecompile(options: RunCallOptions): ExecutionResult {
+    const message = new Message({
       caller: options.caller ?? this.baseContext.caller,
       to: options.to,
       data: options.data,
@@ -108,21 +108,21 @@ export class QRLEVM {
         // Tracing must never affect execution.
       }
     }
-    return runQRLPrecompile(message.to, message.data, message.gasLimit, 0n)
+    return runPrecompile(message.to, message.data, message.gasLimit, 0n)
   }
 
   private async runMessage(
-    options: Required<Pick<QRLRunCallOptions, 'to' | 'caller'>> &
-      Omit<QRLRunCallOptions, 'to' | 'caller'>,
-  ): Promise<QRLExecutionResult> {
-    const context: QRLExecutionContext = {
+    options: Required<Pick<RunCallOptions, 'to' | 'caller'>> &
+      Omit<RunCallOptions, 'to' | 'caller'>,
+  ): Promise<ExecutionResult> {
+    const context: ExecutionContext = {
       ...this.baseContext,
       ...options.context,
       origin: options.origin ?? this.baseContext.origin,
       caller: options.caller,
       address: options.to,
     }
-    const interpreter = new QRLInterpreter({
+    const interpreter = new Interpreter({
       stateManager: this.stateManager,
       context,
       warmedAccounts: options.warmedAccounts,
@@ -131,7 +131,7 @@ export class QRLEVM {
       traceListener: this.traceListener,
     })
     return interpreter.run(
-      new QRLMessage({
+      new Message({
         caller: options.caller,
         to: options.to,
         value: options.value,

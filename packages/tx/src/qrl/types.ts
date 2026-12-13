@@ -1,24 +1,24 @@
 import type { qrl } from '@theqrl/util'
 
-import type { QRLAccessList } from './access.ts'
+import type { AccessList } from './access.ts'
 
-export interface QRLDynamicFeeTxData {
+export interface DynamicFeeTxData {
   chainId: bigint
   nonce: bigint | number
   gasTipCap: bigint
   gasFeeCap: bigint
   gasLimit: bigint | number
-  to?: qrl.QRLAddress | Uint8Array | string
+  to?: qrl.Address | Uint8Array | string
   value?: bigint
   data?: Uint8Array
-  accessList?: QRLAccessList
+  accessList?: AccessList
   descriptor?: Uint8Array
   extraParams?: Uint8Array
   signature?: Uint8Array
   publicKey?: Uint8Array
 }
 
-export interface QRLDynamicFeeTxOptions {
+export interface DynamicFeeTxOptions {
   /**
    * The fields are those of a transaction that was decoded: the signature
    * and the public key are kept at the lengths they have, as go-qrl keeps
@@ -28,16 +28,16 @@ export interface QRLDynamicFeeTxOptions {
   decoded?: boolean
 }
 
-export interface NormalizedQRLDynamicFeeTxData {
+export interface NormalizedDynamicFeeTxData {
   chainId: bigint
   nonce: bigint
   gasTipCap: bigint
   gasFeeCap: bigint
   gasLimit: bigint
-  to?: qrl.QRLAddress
+  to?: qrl.Address
   value: bigint
   data: Uint8Array
-  accessList: QRLAccessList
+  accessList: AccessList
   descriptor: Uint8Array
   extraParams: Uint8Array
   signature: Uint8Array

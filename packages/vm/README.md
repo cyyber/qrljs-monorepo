@@ -7,7 +7,7 @@ QRL virtual machine execution, receipt, and tracing primitives built on the QRL 
 ```ts
 import { qrl } from '@theqrl/vm'
 
-const vm = new qrl.QRLVM()
+const vm = new qrl.VM()
 ```
 
 ## Development

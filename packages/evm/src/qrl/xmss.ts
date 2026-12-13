@@ -14,11 +14,11 @@ const INDEX_BYTES = 4
 const DESCRIPTOR_BYTES = 3
 
 /** The qrllib extended public key: descriptor(3) || root(32) || public seed(32). */
-export const QRL_XMSS_EXTENDED_PK_BYTES = DESCRIPTOR_BYTES + 2 * N
+export const XMSS_EXTENDED_PK_BYTES = DESCRIPTOR_BYTES + 2 * N
 /** A signature without its authentication path: leaf index(4) || R(32) || WOTS+ signature. */
-export const QRL_XMSS_SIGNATURE_BASE_BYTES = INDEX_BYTES + N + WOTS_KEY_BYTES
-export const QRL_XMSS_MIN_HEIGHT = 4
-export const QRL_XMSS_MAX_HEIGHT = 30
+export const XMSS_SIGNATURE_BASE_BYTES = INDEX_BYTES + N + WOTS_KEY_BYTES
+export const XMSS_MIN_HEIGHT = 4
+export const XMSS_MAX_HEIGHT = 30
 
 // Hash types of RFC 8391: the chaining function, the tree node function, the
 // message hash and the pseudo-random function.
@@ -52,15 +52,15 @@ const HASH_FUNCTIONS: readonly Hash[] = [
  * qrllib's XmssBase::verify, as go-qrl's xmssVerify precompile does: every
  * input qrllib rejects, by throwing or by returning false, is false here.
  */
-export function verifyQRLLegacyXMSS(
+export function verifyLegacyXMSS(
   message: Uint8Array,
   signature: Uint8Array,
   extendedPK: Uint8Array,
 ): boolean {
-  if (extendedPK.length !== QRL_XMSS_EXTENDED_PK_BYTES) {
+  if (extendedPK.length !== XMSS_EXTENDED_PK_BYTES) {
     return false
   }
-  if (signature.length > QRL_XMSS_SIGNATURE_BASE_BYTES + QRL_XMSS_MAX_HEIGHT * N) {
+  if (signature.length > XMSS_SIGNATURE_BASE_BYTES + XMSS_MAX_HEIGHT * N) {
     return false
   }
 
@@ -84,18 +84,15 @@ export function verifyQRLLegacyXMSS(
     return false
   }
   const height = (extendedPK[1] & 0x0f) << 1
-  if (height < QRL_XMSS_MIN_HEIGHT || height > QRL_XMSS_MAX_HEIGHT) {
+  if (height < XMSS_MIN_HEIGHT || height > XMSS_MAX_HEIGHT) {
     return false
   }
 
   // The signature size determines the height, which has to agree with the descriptor.
-  if (
-    signature.length < QRL_XMSS_SIGNATURE_BASE_BYTES ||
-    (signature.length - INDEX_BYTES) % N !== 0
-  ) {
+  if (signature.length < XMSS_SIGNATURE_BASE_BYTES || (signature.length - INDEX_BYTES) % N !== 0) {
     return false
   }
-  if ((signature.length - QRL_XMSS_SIGNATURE_BASE_BYTES) / N !== height) {
+  if ((signature.length - XMSS_SIGNATURE_BASE_BYTES) / N !== height) {
     return false
   }
 
@@ -119,7 +116,7 @@ export function verifyQRLLegacyXMSS(
   otsAddr[ADDR_OTS_OR_LTREE] = index
   const wotsPK = wotsPKFromSignature(
     hash,
-    signature.subarray(INDEX_BYTES + N, QRL_XMSS_SIGNATURE_BASE_BYTES),
+    signature.subarray(INDEX_BYTES + N, XMSS_SIGNATURE_BASE_BYTES),
     messageHash,
     pubSeed,
     otsAddr,
@@ -133,7 +130,7 @@ export function verifyQRLLegacyXMSS(
     hash,
     leaf,
     index,
-    signature.subarray(QRL_XMSS_SIGNATURE_BASE_BYTES),
+    signature.subarray(XMSS_SIGNATURE_BASE_BYTES),
     height,
     pubSeed,
     newAddress(ADDR_TYPE_NODE),

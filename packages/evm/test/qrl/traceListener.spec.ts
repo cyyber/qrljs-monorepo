@@ -4,16 +4,16 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
-function pushAddress(addr: utilQrl.QRLAddress): number[] {
+function pushAddress(addr: utilQrl.Address): number[] {
   return [0x9f, ...addr.toBytes()]
 }
 
 // CALL(gas, target, 0, args=[], ret=[]); STOP
-function callCode(target: utilQrl.QRLAddress): number[] {
+function callCode(target: utilQrl.Address): number[] {
   return [0x5f, 0x5f, 0x5f, 0x5f, 0x5f, ...pushAddress(target), 0x61, 0x10, 0x00, 0xf1, 0x00]
 }
 
@@ -47,7 +47,7 @@ interface RecordedFrame {
 function recordingListener() {
   const frames: RecordedFrame[] = []
   const steps: Array<{ pc: number; opcode: number; depth: number }> = []
-  const listener: qrl.QRLTraceListener = {
+  const listener: qrl.TraceListener = {
     enterFrame: (frame) => {
       frames.push({ type: 'enter', kind: frame.kind, depth: frame.depth })
     },
@@ -64,8 +64,8 @@ function recordingListener() {
 describe('QRL trace listener', () => {
   it('emits steps with pc, opcode, depth, and a lazy stack snapshot', async () => {
     const steps: Array<{ pc: number; opcode: number; stackDepth: number; code: number[] }> = []
-    const evm = new qrl.QRLEVM({
-      stateManager: new stateQrl.QRLStateManager(),
+    const evm = new qrl.EVM({
+      stateManager: new stateQrl.StateManager(),
       traceListener: {
         step: (step) =>
           steps.push({
@@ -96,11 +96,11 @@ describe('QRL trace listener', () => {
   })
 
   it('emits enter/exit frames around a nested call', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const callee = address(5)
     await stateManager.putCode(callee, new Uint8Array([0x00]))
     const { frames, steps, listener } = recordingListener()
-    const evm = new qrl.QRLEVM({ stateManager, traceListener: listener })
+    const evm = new qrl.EVM({ stateManager, traceListener: listener })
 
     const result = await evm.runCode({
       to: address(6),
@@ -119,8 +119,8 @@ describe('QRL trace listener', () => {
 
   it('emits enter/exit frames with the created address for a nested create', async () => {
     const { frames, listener } = recordingListener()
-    const evm = new qrl.QRLEVM({
-      stateManager: new stateQrl.QRLStateManager(),
+    const evm = new qrl.EVM({
+      stateManager: new stateQrl.StateManager(),
       traceListener: listener,
     })
 
@@ -137,11 +137,11 @@ describe('QRL trace listener', () => {
   })
 
   it('reports reverting nested frames through exitFrame', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const reverter = address(8)
     await stateManager.putCode(reverter, new Uint8Array([0x5f, 0x5f, 0xfd]))
     const exits: Array<{ failed: boolean }> = []
-    const evm = new qrl.QRLEVM({
+    const evm = new qrl.EVM({
       stateManager,
       traceListener: {
         exitFrame: (frame) => exits.push({ failed: frame.exceptionError !== undefined }),
@@ -158,23 +158,23 @@ describe('QRL trace listener', () => {
   })
 
   it('is unaffected by listeners that throw and keeps gas parity', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const callee = address(10)
     await stateManager.putCode(callee, new Uint8Array([0x00]))
     const code = new Uint8Array(callCode(callee))
 
-    const control = await new qrl.QRLEVM({
-      stateManager: new stateQrl.QRLStateManager(),
+    const control = await new qrl.EVM({
+      stateManager: new stateQrl.StateManager(),
     }).runCode({ to: address(11), code })
     // Rebuild callee state for the control run comparison.
-    const controlState = new stateQrl.QRLStateManager()
+    const controlState = new stateQrl.StateManager()
     await controlState.putCode(callee, new Uint8Array([0x00]))
-    const plain = await new qrl.QRLEVM({ stateManager: controlState }).runCode({
+    const plain = await new qrl.EVM({ stateManager: controlState }).runCode({
       to: address(11),
       code,
     })
 
-    const traced = await new qrl.QRLEVM({
+    const traced = await new qrl.EVM({
       stateManager,
       traceListener: {
         enterFrame: () => {
@@ -195,7 +195,7 @@ describe('QRL trace listener', () => {
   })
 
   it('keeps frames balanced when a nested call throws before executing', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const valueCaller = address(20)
     // valueCaller attempts CALL with value 1 — illegal inside a static frame,
     // which throws BEFORE the nested frame body runs.
@@ -220,7 +220,7 @@ describe('QRL trace listener', () => {
     let enters = 0
     let exits = 0
     let erroredExits = 0
-    const evm = new qrl.QRLEVM({
+    const evm = new qrl.EVM({
       stateManager,
       traceListener: {
         enterFrame: () => {
@@ -280,8 +280,8 @@ describe('QRL trace listener', () => {
       0x00,
     ])
     const { frames, listener } = recordingListener()
-    const evm = new qrl.QRLEVM({
-      stateManager: new stateQrl.QRLStateManager(),
+    const evm = new qrl.EVM({
+      stateManager: new stateQrl.StateManager(),
       traceListener: listener,
     })
 

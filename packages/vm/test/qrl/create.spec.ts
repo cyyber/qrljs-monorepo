@@ -6,12 +6,12 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
-function createTx(data: Partial<txQrl.QRLDynamicFeeTxData> = {}): txQrl.QRLDynamicFeeTransaction {
-  return new txQrl.QRLDynamicFeeTransaction({
+function createTx(data: Partial<txQrl.DynamicFeeTxData> = {}): txQrl.DynamicFeeTransaction {
+  return new txQrl.DynamicFeeTransaction({
     chainId: 1n,
     nonce: 0n,
     gasTipCap: 0n,
@@ -27,20 +27,20 @@ async function assertRejects(action: () => Promise<unknown>, code: string): Prom
   try {
     await action()
   } catch (error) {
-    assert.strictEqual((error as qrl.QRLRunTxError).code, code)
+    assert.strictEqual((error as qrl.RunTxError).code, code)
     return
   }
   assert.fail('Expected promise to reject')
 }
 
-describe('runQRLTx contract creation', () => {
+describe('runTx contract creation', () => {
   it('derives address, stores runtime code, increments nonce, and transfers value', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     await stateManager.setBalance(sender, 1000n)
 
-    const expectedAddress = qrl.createQRLContractAddress(sender, 0n)
-    const result = await qrl.runQRLTx({
+    const expectedAddress = qrl.createContractAddress(sender, 0n)
+    const result = await qrl.runTx({
       tx: createTx({ value: 9n }),
       stateManager,
       sender,
@@ -56,13 +56,13 @@ describe('runQRLTx contract creation', () => {
   })
 
   it('warms the created address for its own init code as go-qrl does', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     await stateManager.setBalance(sender, 1000n)
 
     // ADDRESS BALANCE POP STOP: go-qrl uses 53158 gas, the BALANCE of the
     // contract being created costing the warm 100.
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: createTx({ data: new Uint8Array([0x30, 0x31, 0x50, 0x00]) }),
       stateManager,
       sender,
@@ -77,12 +77,12 @@ describe('runQRLTx contract creation', () => {
     // PUSH2 512 PUSH1 0 RETURN: 512 zero bytes of runtime code.
     const data = new Uint8Array([0x61, 0x02, 0x00, 0x60, 0x00, 0xf3])
     const sender = address(1)
-    const createdAddress = qrl.createQRLContractAddress(sender, 0n)
+    const createdAddress = qrl.createContractAddress(sender, 0n)
 
     // go-qrl uses 155504 gas, 102400 of it for the 512 bytes.
-    const stored = new stateQrl.QRLStateManager()
+    const stored = new stateQrl.StateManager()
     await stored.setBalance(sender, 1000n)
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: createTx({ data, gasLimit: 1_000_000n }),
       stateManager: stored,
       sender,
@@ -95,9 +95,9 @@ describe('runQRLTx contract creation', () => {
 
     // A gas limit of 60000 does not cover it: go-qrl fails the transaction
     // with all its gas used and nothing stored.
-    const unpaid = new stateQrl.QRLStateManager()
+    const unpaid = new stateQrl.StateManager()
     await unpaid.setBalance(sender, 1000n)
-    const failed = await qrl.runQRLTx({
+    const failed = await qrl.runTx({
       tx: createTx({ data, gasLimit: 60_000n }),
       stateManager: unpaid,
       sender,
@@ -112,11 +112,11 @@ describe('runQRLTx contract creation', () => {
 
   it('starts the created contract at nonce 1 as go-qrl does', async () => {
     const sender = address(1)
-    const createdAddress = qrl.createQRLContractAddress(sender, 0n)
+    const createdAddress = qrl.createContractAddress(sender, 0n)
 
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     await stateManager.setBalance(sender, 1000n)
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: createTx(),
       stateManager,
       sender,
@@ -127,9 +127,9 @@ describe('runQRLTx contract creation', () => {
     assert.strictEqual(await stateManager.getNonce(createdAddress), 1n)
 
     // A creation that fails leaves no account behind.
-    const reverting = new stateQrl.QRLStateManager()
+    const reverting = new stateQrl.StateManager()
     await reverting.setBalance(sender, 1000n)
-    const failed = await qrl.runQRLTx({
+    const failed = await qrl.runTx({
       tx: createTx({ data: new Uint8Array([0x60, 0x00, 0x60, 0x00, 0xfd]) }),
       stateManager: reverting,
       sender,
@@ -142,21 +142,21 @@ describe('runQRLTx contract creation', () => {
 
   it('fails a creation onto an existing contract with all its gas as go-qrl does', async () => {
     const sender = address(1)
-    const createdAddress = qrl.createQRLContractAddress(sender, 0n)
+    const createdAddress = qrl.createContractAddress(sender, 0n)
 
     // The address holds code in the one case and a nonce in the other. go-qrl
     // includes the transaction, failed, with its nonce and all its gas used.
     for (const occupy of [
-      (stateManager: stateQrl.QRLStateManager) =>
+      (stateManager: stateQrl.StateManager) =>
         stateManager.putCode(createdAddress, new Uint8Array([0x00])),
-      (stateManager: stateQrl.QRLStateManager) => stateManager.setNonce(createdAddress, 1n),
+      (stateManager: stateQrl.StateManager) => stateManager.setNonce(createdAddress, 1n),
     ]) {
-      const stateManager = new stateQrl.QRLStateManager()
+      const stateManager = new stateQrl.StateManager()
       await stateManager.setBalance(sender, 1000n)
       await occupy(stateManager)
       const code = await stateManager.getCode(createdAddress)
 
-      const result = await qrl.runQRLTx({
+      const result = await qrl.runTx({
         tx: createTx({ gasLimit: 100_000n, value: 5n }),
         stateManager,
         sender,
@@ -173,12 +173,12 @@ describe('runQRLTx contract creation', () => {
   })
 
   it('does not store code when init execution reverts', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     await stateManager.setBalance(sender, 1000n)
-    const createdAddress = qrl.createQRLContractAddress(sender, 0n)
+    const createdAddress = qrl.createContractAddress(sender, 0n)
 
-    const result = await qrl.runQRLTx({
+    const result = await qrl.runTx({
       tx: createTx({ data: new Uint8Array([0x60, 0x00, 0x60, 0x00, 0xfd]) }),
       stateManager,
       sender,
@@ -192,7 +192,7 @@ describe('runQRLTx contract creation', () => {
 
   it('rejects top-level contract creation with invalid deployed code', async () => {
     const sender = address(1)
-    const createdAddress = qrl.createQRLContractAddress(sender, 0n)
+    const createdAddress = qrl.createContractAddress(sender, 0n)
 
     // Code that starts with 0xef, and code of one byte over the size limit:
     // go-qrl fails either creation with all the gas of the transaction used.
@@ -200,10 +200,10 @@ describe('runQRLTx contract creation', () => {
       [[0x60, 0xef, 0x60, 0x00, 0x53, 0x60, 0x01, 0x60, 0x00, 0xf3], 100_000n],
       [[0x61, 0x60, 0x01, 0x60, 0x00, 0xf3], 6_000_000n],
     ] as const) {
-      const stateManager = new stateQrl.QRLStateManager()
+      const stateManager = new stateQrl.StateManager()
       await stateManager.setBalance(sender, 1000n)
 
-      const result = await qrl.runQRLTx({
+      const result = await qrl.runTx({
         tx: createTx({ data: new Uint8Array(data), gasLimit }),
         stateManager,
         sender,
@@ -219,17 +219,17 @@ describe('runQRLTx contract creation', () => {
   })
 
   it('rejects top-level contract creation when init code exceeds the QRL limit', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const sender = address(1)
     await stateManager.setBalance(sender, 1000n)
-    const createdAddress = qrl.createQRLContractAddress(sender, 0n)
+    const createdAddress = qrl.createContractAddress(sender, 0n)
 
     await assertRejects(
       () =>
-        qrl.runQRLTx({
+        qrl.runTx({
           // With the gas for it: go-qrl looks at the intrinsic gas first.
           tx: createTx({
-            data: new Uint8Array(evmQrl.QRL_MAX_INIT_CODE_SIZE + 1),
+            data: new Uint8Array(evmQrl.MAX_INIT_CODE_SIZE + 1),
             gasLimit: 1000000n,
           }),
           stateManager,

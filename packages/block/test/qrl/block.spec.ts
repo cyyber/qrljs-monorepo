@@ -7,12 +7,12 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
-function tx(): txQrl.QRLDynamicFeeTransaction {
-  return new txQrl.QRLDynamicFeeTransaction({
+function tx(): txQrl.DynamicFeeTransaction {
+  return new txQrl.DynamicFeeTransaction({
     chainId: 1n,
     nonce: 0n,
     gasTipCap: 0n,
@@ -22,8 +22,8 @@ function tx(): txQrl.QRLDynamicFeeTransaction {
   })
 }
 
-function receipt(): qrl.QRLReceipt {
-  return new qrl.QRLReceipt({
+function receipt(): qrl.Receipt {
+  return new qrl.Receipt({
     txHash: new Uint8Array(64).fill(1),
     from: address(2),
     to: address(3),
@@ -34,17 +34,17 @@ function receipt(): qrl.QRLReceipt {
 }
 
 // A block of two transactions and two withdrawals, as it was given to go-qrl.
-function goBlock(): qrl.QRLBlock {
-  const logsBloom = new Uint8Array(qrl.QRL_LOGS_BLOOM_BYTES)
+function goBlock(): qrl.Block {
+  const logsBloom = new Uint8Array(qrl.LOGS_BLOOM_BYTES)
   logsBloom[0] = 0x05
   logsBloom[255] = 0x50
   const transaction = (nonce: string) =>
-    txQrl.QRLDynamicFeeTransaction.fromSerialized(
+    txQrl.DynamicFeeTransaction.fromSerialized(
       hexToBytes(
         `0x02f858820539${nonce}0703825208b840${'aa'.repeat(64)}0b83010203c083010000800506`,
       ),
     )
-  return new qrl.QRLBlock({
+  return new qrl.Block({
     header: {
       parentHash: new Uint8Array(64).fill(1),
       coinbase: address(2),
@@ -63,8 +63,8 @@ function goBlock(): qrl.QRLBlock {
     },
     transactions: [transaction('02'), transaction('03')],
     withdrawals: [
-      new qrl.QRLWithdrawal({ index: 0n, validatorIndex: 0n, address: address(0x11), amount: 0n }),
-      new qrl.QRLWithdrawal({
+      new qrl.Withdrawal({ index: 0n, validatorIndex: 0n, address: address(0x11), amount: 0n }),
+      new qrl.Withdrawal({
         index: 1n,
         validatorIndex: 7n,
         address: address(0x22),
@@ -74,9 +74,9 @@ function goBlock(): qrl.QRLBlock {
   })
 }
 
-describe('QRLBlock', () => {
+describe('Block', () => {
   it('creates an empty local block', () => {
-    const block = new qrl.QRLBlock()
+    const block = new qrl.Block()
 
     assert.strictEqual(block.transactions.length, 0)
     assert.strictEqual(block.receipts.length, 0)
@@ -87,14 +87,14 @@ describe('QRLBlock', () => {
   })
 
   it('contains the withdrawals of the block', () => {
-    const withdrawal = new qrl.QRLWithdrawal({
+    const withdrawal = new qrl.Withdrawal({
       index: 5n,
       validatorIndex: 6n,
       address: address(7),
       amount: 8n,
     })
     const withdrawals = [withdrawal]
-    const block = new qrl.QRLBlock({ withdrawals })
+    const block = new qrl.Block({ withdrawals })
     withdrawals.length = 0
 
     assert.strictEqual(block.withdrawals.length, 1)
@@ -108,7 +108,7 @@ describe('QRLBlock', () => {
   it('contains QRL transactions and receipts', () => {
     const transaction = tx()
     const blockReceipt = receipt()
-    const block = new qrl.QRLBlock({
+    const block = new qrl.Block({
       header: { number: 2n },
       transactions: [transaction],
       receipts: [blockReceipt],
@@ -134,16 +134,13 @@ describe('QRLBlock', () => {
       `0x${'6321248c1c82ed601d50bf41864c84d13895cd3e990ae2e16f84083b98603890'}${'f22487e1ca5257dba88bf45714313294e1945f7351e5f8d925b1246425397dbf'}`,
     )
     // Without transactions and withdrawals, and with the receipts it has not.
-    assert.strictEqual(new qrl.QRLBlock({ header: block.header }).size(), 737)
-    assert.strictEqual(
-      new qrl.QRLBlock({ header: block.header, receipts: [receipt()] }).size(),
-      737,
-    )
+    assert.strictEqual(new qrl.Block({ header: block.header }).size(), 737)
+    assert.strictEqual(new qrl.Block({ header: block.header, receipts: [receipt()] }).size(), 737)
   })
 
   it('reads a block back from its bytes', () => {
     const block = goBlock()
-    const read = qrl.QRLBlock.fromSerialized(block.serialize())
+    const read = qrl.Block.fromSerialized(block.serialize())
 
     assert.deepEqual(read.serialize(), block.serialize())
     assert.deepEqual(read.hash(), block.hash())
@@ -177,28 +174,28 @@ describe('QRLBlock', () => {
       [header, transactions, [[]]],
     ]
     for (const values of refused) {
-      assert.throws(() => qrl.QRLBlock.fromRaw(values))
-      assert.throws(() => qrl.QRLBlock.fromSerialized(RLP.encode(values as never)))
+      assert.throws(() => qrl.Block.fromRaw(values))
+      assert.throws(() => qrl.Block.fromSerialized(RLP.encode(values as never)))
     }
-    assert.throws(() => qrl.QRLBlock.fromSerialized(new Uint8Array(0)))
+    assert.throws(() => qrl.Block.fromSerialized(new Uint8Array(0)))
     assert.throws(() =>
-      qrl.QRLBlock.fromSerialized(concatBytes(goBlock().serialize(), new Uint8Array([0]))),
+      qrl.Block.fromSerialized(concatBytes(goBlock().serialize(), new Uint8Array([0]))),
     )
 
-    assert.strictEqual(qrl.QRLBlock.fromRaw([header, [], []]).size(), 737)
+    assert.strictEqual(qrl.Block.fromRaw([header, [], []]).size(), 737)
   })
 
   it('checks the transactions and the withdrawals against the header', async () => {
     const { transactions, withdrawals } = goBlock()
-    const transactionsRoot = await qrl.genQRLTransactionsRoot(transactions)
-    const withdrawalsRoot = await qrl.genQRLWithdrawalsRoot(withdrawals)
+    const transactionsRoot = await qrl.genTransactionsRoot(transactions)
+    const withdrawalsRoot = await qrl.genWithdrawalsRoot(withdrawals)
     const other = new Uint8Array(64).fill(9)
-    const refusal = async (data: qrl.QRLBlockData): Promise<string> => {
+    const refusal = async (data: qrl.BlockData): Promise<string> => {
       try {
-        await new qrl.QRLBlock(data).validateData()
+        await new qrl.Block(data).validateData()
       } catch (error) {
-        assert.instanceOf(error, qrl.QRLBlockValidationError)
-        return (error as qrl.QRLBlockValidationError).code
+        assert.instanceOf(error, qrl.BlockValidationError)
+        return (error as qrl.BlockValidationError).code
       }
       return ''
     }
@@ -236,12 +233,12 @@ describe('QRLBlock', () => {
 
   it('refuses a block above the largest size of go-qrl', async () => {
     // go-qrl's params.MaxBlockSize, of the RLP of a block.
-    assert.strictEqual(qrl.QRL_MAX_BLOCK_SIZE, 7864320)
+    assert.strictEqual(qrl.MAX_BLOCK_SIZE, 7864320)
 
-    const sized = (dataLength: number): qrl.QRLBlock =>
-      new qrl.QRLBlock({
+    const sized = (dataLength: number): qrl.Block =>
+      new qrl.Block({
         transactions: [
-          new txQrl.QRLDynamicFeeTransaction({
+          new txQrl.DynamicFeeTransaction({
             chainId: 1n,
             nonce: 0n,
             gasTipCap: 0n,
@@ -252,42 +249,42 @@ describe('QRLBlock', () => {
           }),
         ],
       })
-    const refusal = async (block: qrl.QRLBlock): Promise<string> => {
+    const refusal = async (block: qrl.Block): Promise<string> => {
       try {
         await block.validateData()
       } catch (error) {
-        return (error as qrl.QRLBlockValidationError).code
+        return (error as qrl.BlockValidationError).code
       }
       return ''
     }
-    const dataLength = 2 * qrl.QRL_MAX_BLOCK_SIZE - sized(qrl.QRL_MAX_BLOCK_SIZE).size()
+    const dataLength = 2 * qrl.MAX_BLOCK_SIZE - sized(qrl.MAX_BLOCK_SIZE).size()
     const largest = sized(dataLength)
 
-    assert.strictEqual(largest.size(), qrl.QRL_MAX_BLOCK_SIZE)
+    assert.strictEqual(largest.size(), qrl.MAX_BLOCK_SIZE)
     // Of the largest size, it is refused for the root its header has not.
     assert.strictEqual(await refusal(largest), 'TRANSACTIONS_ROOT_MISMATCH')
     assert.strictEqual(
       await refusal(
-        new qrl.QRLBlock({
-          header: { transactionsRoot: await qrl.genQRLTransactionsRoot(largest.transactions) },
+        new qrl.Block({
+          header: { transactionsRoot: await qrl.genTransactionsRoot(largest.transactions) },
           transactions: [...largest.transactions],
         }),
       ),
       '',
     )
-    assert.strictEqual(sized(dataLength + 1).size(), qrl.QRL_MAX_BLOCK_SIZE + 1)
+    assert.strictEqual(sized(dataLength + 1).size(), qrl.MAX_BLOCK_SIZE + 1)
     assert.strictEqual(await refusal(sized(dataLength + 1)), 'BLOCK_OVERSIZED')
   })
 
   it('derives QRL transaction and consensus receipt trie roots', async () => {
-    const log = new qrl.QRLLog({
+    const log = new qrl.Log({
       address: address(6),
       topics: [new Uint8Array(64).fill(7)],
       data: new Uint8Array([8, 9]),
     })
     const transactions = [tx()]
     const receipts = [
-      new qrl.QRLReceipt({
+      new qrl.Receipt({
         txHash: new Uint8Array(64).fill(1),
         from: address(2),
         to: address(3),
@@ -299,11 +296,11 @@ describe('QRLBlock', () => {
       }),
     ]
 
-    const emptyTransactionsRoot = await qrl.genQRLTransactionsRoot([])
-    const emptyReceiptsRoot = await qrl.genQRLReceiptsRoot([])
-    const transactionsRoot = await qrl.genQRLTransactionsRoot(transactions)
-    const receiptsRoot = await qrl.genQRLReceiptsRoot(receipts)
-    const includedReceiptsRoot = await qrl.genQRLReceiptsRoot([
+    const emptyTransactionsRoot = await qrl.genTransactionsRoot([])
+    const emptyReceiptsRoot = await qrl.genReceiptsRoot([])
+    const transactionsRoot = await qrl.genTransactionsRoot(transactions)
+    const receiptsRoot = await qrl.genReceiptsRoot(receipts)
+    const includedReceiptsRoot = await qrl.genReceiptsRoot([
       receipts[0].withInclusion({
         blockHash: new Uint8Array(64).fill(9),
         blockNumber: 1n,
@@ -314,7 +311,7 @@ describe('QRLBlock', () => {
     await expectedReceiptTrie.put(
       RLP.encode(0),
       concatBytes(
-        new Uint8Array([txQrl.QRL_DYNAMIC_FEE_TX_TYPE]),
+        new Uint8Array([txQrl.DYNAMIC_FEE_TX_TYPE]),
         RLP.encode([
           new Uint8Array([1]),
           new Uint8Array([4]),
@@ -329,7 +326,7 @@ describe('QRLBlock', () => {
     assert.strictEqual(bytesToHex(includedReceiptsRoot), bytesToHex(receiptsRoot))
     assert.strictEqual(bytesToHex(receiptsRoot), bytesToHex(expectedReceiptTrie.root()))
 
-    const block = new qrl.QRLBlock({
+    const block = new qrl.Block({
       header: { transactionsRoot, receiptsRoot },
       transactions,
       receipts,
@@ -373,7 +370,7 @@ describe('QRLBlock', () => {
     for (const testCase of cases) {
       const receipts = testCase.receipts.map(
         (data) =>
-          new qrl.QRLReceipt({
+          new qrl.Receipt({
             txHash: new Uint8Array(64),
             from: address(2),
             to: address(3),
@@ -381,20 +378,20 @@ describe('QRLBlock', () => {
           }),
       )
       assert.strictEqual(
-        bytesToHex(await qrl.genQRLReceiptsRoot(receipts)),
+        bytesToHex(await qrl.genReceiptsRoot(receipts)),
         testCase.receiptsRoot,
         testCase.name,
       )
     }
     // go-qrl's types.EmptyReceiptsHash.
     assert.strictEqual(
-      bytesToHex(await qrl.genQRLReceiptsRoot([])),
+      bytesToHex(await qrl.genReceiptsRoot([])),
       `0x${'a088c353acbb4ba1d73c451acd04ce0c09dc20b5991305555c66d143aa763dc6'}${'29084179101f69d2fef68731dd99c81a8357595303d53eace341a141df4cb52e'}`,
     )
   })
 
   it('aggregates receipt blooms into the generated header', () => {
-    const log = new qrl.QRLLog({
+    const log = new qrl.Log({
       address: address(6),
       topics: [new Uint8Array(64).fill(7)],
     })
@@ -403,7 +400,7 @@ describe('QRLBlock', () => {
       blockNumber: 1n,
       transactionIndex: 0,
     })
-    const receiptWithBloom = new qrl.QRLReceipt({
+    const receiptWithBloom = new qrl.Receipt({
       txHash: blockReceipt.txHash,
       from: blockReceipt.from,
       to: blockReceipt.to,
@@ -412,27 +409,27 @@ describe('QRLBlock', () => {
       cumulativeGasUsed: blockReceipt.cumulativeGasUsed,
       logs: [log],
     })
-    const block = new qrl.QRLBlock({ receipts: [receiptWithBloom] })
+    const block = new qrl.Block({ receipts: [receiptWithBloom] })
 
     assert.strictEqual(
       bytesToHex(block.header.logsBloom),
-      bytesToHex(qrl.createQRLReceiptsBloom([receiptWithBloom])),
+      bytesToHex(qrl.createReceiptsBloom([receiptWithBloom])),
     )
     assert.notStrictEqual(
       bytesToHex(block.header.logsBloom),
-      bytesToHex(new Uint8Array(qrl.QRL_LOGS_BLOOM_BYTES)),
+      bytesToHex(new Uint8Array(qrl.LOGS_BLOOM_BYTES)),
     )
   })
 
   it('freezes array membership from external mutation', () => {
     const transactions = [tx()]
     const receipts = [receipt()]
-    const block = new qrl.QRLBlock({ transactions, receipts })
+    const block = new qrl.Block({ transactions, receipts })
 
     transactions.push(tx())
     receipts.push(receipt())
-    assert.throws(() => (block.transactions as txQrl.QRLDynamicFeeTransaction[]).push(tx()))
-    assert.throws(() => (block.receipts as qrl.QRLReceipt[]).push(receipt()))
+    assert.throws(() => (block.transactions as txQrl.DynamicFeeTransaction[]).push(tx()))
+    assert.throws(() => (block.receipts as qrl.Receipt[]).push(receipt()))
 
     assert.strictEqual(block.transactions.length, 1)
     assert.strictEqual(block.receipts.length, 1)
@@ -440,7 +437,7 @@ describe('QRLBlock', () => {
 
   it('changes trie roots when transaction or receipt order changes', async () => {
     const firstTx = tx()
-    const secondTx = new txQrl.QRLDynamicFeeTransaction({
+    const secondTx = new txQrl.DynamicFeeTransaction({
       chainId: 1n,
       nonce: 1n,
       gasTipCap: 0n,
@@ -449,7 +446,7 @@ describe('QRLBlock', () => {
       to: address(2),
     })
     const firstReceipt = receipt()
-    const secondReceipt = new qrl.QRLReceipt({
+    const secondReceipt = new qrl.Receipt({
       txHash: new Uint8Array(64).fill(9),
       from: address(2),
       to: address(3),
@@ -458,10 +455,10 @@ describe('QRLBlock', () => {
       cumulativeGasUsed: 8n,
     })
 
-    const txRoot = await qrl.genQRLTransactionsRoot([firstTx, secondTx])
-    const reversedTxRoot = await qrl.genQRLTransactionsRoot([secondTx, firstTx])
-    const receiptRoot = await qrl.genQRLReceiptsRoot([firstReceipt, secondReceipt])
-    const reversedReceiptRoot = await qrl.genQRLReceiptsRoot([secondReceipt, firstReceipt])
+    const txRoot = await qrl.genTransactionsRoot([firstTx, secondTx])
+    const reversedTxRoot = await qrl.genTransactionsRoot([secondTx, firstTx])
+    const receiptRoot = await qrl.genReceiptsRoot([firstReceipt, secondReceipt])
+    const reversedReceiptRoot = await qrl.genReceiptsRoot([secondReceipt, firstReceipt])
 
     assert.notStrictEqual(bytesToHex(txRoot), bytesToHex(reversedTxRoot))
     assert.notStrictEqual(bytesToHex(receiptRoot), bytesToHex(reversedReceiptRoot))

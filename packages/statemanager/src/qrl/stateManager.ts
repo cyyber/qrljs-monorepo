@@ -9,19 +9,19 @@ import {
   qrl,
 } from '@theqrl/util'
 
-import { QRLAccount, normalizeBalance, normalizeNonce } from './account.ts'
+import { Account, normalizeBalance, normalizeNonce } from './account.ts'
 import {
-  assertQRLStorageKey,
-  assertQRLStorageValue,
-  emptyQRLStorageValue,
-  isEmptyQRLStorageValue,
+  assertStorageKey,
+  assertStorageValue,
+  emptyStorageValue,
+  isEmptyStorageValue,
 } from './storage.ts'
 
 import type { PrefixedHexString } from '@theqrl/util'
-import type { QRLGenesisState } from './genesis.ts'
+import type { GenesisState } from './genesis.ts'
 
-interface QRLStateLayer {
-  accounts: Map<string, QRLAccount | undefined>
+interface StateLayer {
+  accounts: Map<string, Account | undefined>
   code: Map<string, Uint8Array>
   storage: Map<string, Map<string, Uint8Array>>
   /** The accounts that were touched while empty, to be dropped if they still are. */
@@ -29,10 +29,10 @@ interface QRLStateLayer {
 }
 
 /** How many states go-qrl keeps in memory to go back to, if it is not told to keep them all. */
-export const QRL_STATE_ROOTS_KEPT = 128
+export const STATE_ROOTS_KEPT = 128
 
-export interface QRLStateManagerOptions {
-  genesis?: QRLGenesisState
+export interface StateManagerOptions {
+  genesis?: GenesisState
   /**
    * How many states are kept to go back to with setStateRoot: the ones a
    * state root was taken of last. As many as go-qrl keeps in memory, if not
@@ -41,66 +41,66 @@ export interface QRLStateManagerOptions {
   stateRootsKept?: number
 }
 
-export class QRLStateManager {
-  private readonly stack: QRLStateLayer[] = [emptyLayer()]
+export class StateManager {
+  private readonly stack: StateLayer[] = [emptyLayer()]
   /** The states that are kept, by their root: the one a root was taken of longest ago first. */
-  private readonly keptStates = new Map<string, QRLStateLayer>()
+  private readonly keptStates = new Map<string, StateLayer>()
   private readonly stateRootsKept: number
 
-  public constructor(options: QRLStateManagerOptions = {}) {
-    this.stateRootsKept = options.stateRootsKept ?? QRL_STATE_ROOTS_KEPT
+  public constructor(options: StateManagerOptions = {}) {
+    this.stateRootsKept = options.stateRootsKept ?? STATE_ROOTS_KEPT
     if (options.genesis !== undefined) {
       this.applyGenesisStateSync(options.genesis)
     }
   }
 
-  public async applyGenesisState(genesis: QRLGenesisState): Promise<void> {
+  public async applyGenesisState(genesis: GenesisState): Promise<void> {
     this.applyGenesisStateSync(genesis)
   }
 
-  public async getAccount(address: qrl.QRLAddress): Promise<QRLAccount | undefined> {
+  public async getAccount(address: qrl.Address): Promise<Account | undefined> {
     return this.getAccountSync(address)?.clone()
   }
 
-  public async putAccount(address: qrl.QRLAddress, account: QRLAccount): Promise<void> {
+  public async putAccount(address: qrl.Address, account: Account): Promise<void> {
     this.putAccountSync(address, account)
   }
 
-  public async deleteAccount(address: qrl.QRLAddress): Promise<void> {
+  public async deleteAccount(address: qrl.Address): Promise<void> {
     const key = addressKey(address)
     this.topLayer().accounts.set(key, undefined)
     this.topLayer().code.delete(key)
     this.topLayer().storage.delete(key)
   }
 
-  public async accountExists(address: qrl.QRLAddress): Promise<boolean> {
+  public async accountExists(address: qrl.Address): Promise<boolean> {
     return this.getAccountSync(address) !== undefined
   }
 
-  public async getNonce(address: qrl.QRLAddress): Promise<bigint> {
+  public async getNonce(address: qrl.Address): Promise<bigint> {
     return this.getAccountSync(address)?.nonce ?? 0n
   }
 
-  public async setNonce(address: qrl.QRLAddress, nonce: bigint | number): Promise<void> {
+  public async setNonce(address: qrl.Address, nonce: bigint | number): Promise<void> {
     const account = this.getOrCreateAccount(address)
     this.putAccountSync(address, account.with({ nonce: normalizeNonce(nonce) }))
   }
 
-  public async incrementNonce(address: qrl.QRLAddress): Promise<void> {
+  public async incrementNonce(address: qrl.Address): Promise<void> {
     const nonce = await this.getNonce(address)
     await this.setNonce(address, nonce + 1n)
   }
 
-  public async getBalance(address: qrl.QRLAddress): Promise<bigint> {
+  public async getBalance(address: qrl.Address): Promise<bigint> {
     return this.getAccountSync(address)?.balance ?? 0n
   }
 
-  public async setBalance(address: qrl.QRLAddress, balance: bigint): Promise<void> {
+  public async setBalance(address: qrl.Address, balance: bigint): Promise<void> {
     const account = this.getOrCreateAccount(address)
     this.putAccountSync(address, account.with({ balance: normalizeBalance(balance) }))
   }
 
-  public async addBalance(address: qrl.QRLAddress, amount: bigint): Promise<void> {
+  public async addBalance(address: qrl.Address, amount: bigint): Promise<void> {
     const balance = normalizeBalance(amount)
     if (balance === 0n) {
       // As in go-qrl, an account that is given nothing is touched and no more.
@@ -116,7 +116,7 @@ export class QRLStateManager {
    * The touch is noted here, and undone if it is reverted.
    * cleanupTouchedAccounts drops the account, if it is still empty then.
    */
-  public async touchAccount(address: qrl.QRLAddress): Promise<void> {
+  public async touchAccount(address: qrl.Address): Promise<void> {
     if (this.getAccountSync(address)?.isEmpty() === true) {
       this.topLayer().touched.add(addressKey(address))
     }
@@ -138,7 +138,7 @@ export class QRLStateManager {
     layer.touched.clear()
   }
 
-  public async subBalance(address: qrl.QRLAddress, amount: bigint): Promise<void> {
+  public async subBalance(address: qrl.Address, amount: bigint): Promise<void> {
     const balance = normalizeBalance(amount)
     if (balance === 0n) {
       return
@@ -150,11 +150,11 @@ export class QRLStateManager {
     await this.setBalance(address, current - balance)
   }
 
-  public async getCode(address: qrl.QRLAddress): Promise<Uint8Array> {
+  public async getCode(address: qrl.Address): Promise<Uint8Array> {
     return new Uint8Array(this.topLayer().code.get(addressKey(address)) ?? new Uint8Array(0))
   }
 
-  public async putCode(address: qrl.QRLAddress, code: Uint8Array): Promise<void> {
+  public async putCode(address: qrl.Address, code: Uint8Array): Promise<void> {
     const key = addressKey(address)
     const codeCopy = new Uint8Array(code)
     this.topLayer().code.set(key, codeCopy)
@@ -164,24 +164,20 @@ export class QRLStateManager {
     )
   }
 
-  public async getCodeSize(address: qrl.QRLAddress): Promise<number> {
+  public async getCodeSize(address: qrl.Address): Promise<number> {
     return (await this.getCode(address)).length
   }
 
-  public async getStorage(address: qrl.QRLAddress, key: Uint8Array): Promise<Uint8Array> {
-    assertQRLStorageKey(key)
+  public async getStorage(address: qrl.Address, key: Uint8Array): Promise<Uint8Array> {
+    assertStorageKey(key)
 
     const accountStorage = this.topLayer().storage.get(addressKey(address))
-    return new Uint8Array(accountStorage?.get(storageKey(key)) ?? emptyQRLStorageValue())
+    return new Uint8Array(accountStorage?.get(storageKey(key)) ?? emptyStorageValue())
   }
 
-  public async putStorage(
-    address: qrl.QRLAddress,
-    key: Uint8Array,
-    value: Uint8Array,
-  ): Promise<void> {
-    assertQRLStorageKey(key)
-    assertQRLStorageValue(value)
+  public async putStorage(address: qrl.Address, key: Uint8Array, value: Uint8Array): Promise<void> {
+    assertStorageKey(key)
+    assertStorageValue(value)
 
     const accountKey = addressKey(address)
     const top = this.topLayer()
@@ -190,11 +186,11 @@ export class QRLStateManager {
     top.storage.set(accountKey, accountStorage)
 
     if (this.getAccountSync(address) === undefined) {
-      this.putAccountSync(address, QRLAccount.empty())
+      this.putAccountSync(address, Account.empty())
     }
   }
 
-  public async clearStorage(address: qrl.QRLAddress): Promise<void> {
+  public async clearStorage(address: qrl.Address): Promise<void> {
     this.topLayer().storage.delete(addressKey(address))
   }
 
@@ -216,7 +212,7 @@ export class QRLStateManager {
         continue
       }
 
-      const address = qrl.QRLAddress.fromHex(addressHex as PrefixedHexString)
+      const address = qrl.Address.fromHex(addressHex as PrefixedHexString)
       const storageRoot = await this.getAccountStorageRoot(address)
       const stateAccount = account.with({ storageRoot })
       await trie.put(keccak_512(address.toBytes()), encodeStateAccount(stateAccount))
@@ -254,7 +250,7 @@ export class QRLStateManager {
    * The root of an account's storage trie as go-qrl derives it: a value is stored without
    * its leading zero bytes, RLP encoded, under the Keccak-512 hash of its slot.
    */
-  public async getAccountStorageRoot(address: qrl.QRLAddress): Promise<Uint8Array> {
+  public async getAccountStorageRoot(address: qrl.Address): Promise<Uint8Array> {
     const trie = new MerklePatriciaTrie()
     const accountStorage = this.topLayer().storage.get(addressKey(address))
     if (accountStorage === undefined) {
@@ -264,7 +260,7 @@ export class QRLStateManager {
     for (const [key, value] of [...accountStorage.entries()].sort(([left], [right]) =>
       left.localeCompare(right),
     )) {
-      if (!isEmptyQRLStorageValue(value)) {
+      if (!isEmptyStorageValue(value)) {
         await trie.put(
           keccak_512(hexToBytes(key as PrefixedHexString)),
           RLP.encode(stripLeadingZeros(value)),
@@ -293,8 +289,8 @@ export class QRLStateManager {
     this.stack.pop()
   }
 
-  public shallowCopy(): QRLStateManager {
-    const copy = new QRLStateManager({ stateRootsKept: this.stateRootsKept })
+  public shallowCopy(): StateManager {
+    const copy = new StateManager({ stateRootsKept: this.stateRootsKept })
     copy.stack.length = 0
     for (const layer of this.stack) {
       copy.stack.push(copyLayer(layer))
@@ -306,7 +302,7 @@ export class QRLStateManager {
     return copy
   }
 
-  private keepState(root: Uint8Array, layer: QRLStateLayer): void {
+  private keepState(root: Uint8Array, layer: StateLayer): void {
     if (this.stateRootsKept <= 0) {
       return
     }
@@ -323,29 +319,29 @@ export class QRLStateManager {
     }
   }
 
-  private getAccountSync(address: qrl.QRLAddress): QRLAccount | undefined {
+  private getAccountSync(address: qrl.Address): Account | undefined {
     return this.topLayer().accounts.get(addressKey(address))
   }
 
-  private putAccountSync(address: qrl.QRLAddress, account: QRLAccount): void {
+  private putAccountSync(address: qrl.Address, account: Account): void {
     this.topLayer().accounts.set(addressKey(address), account.clone())
   }
 
-  private getOrCreateAccount(address: qrl.QRLAddress): QRLAccount {
-    return this.getAccountSync(address) ?? QRLAccount.empty()
+  private getOrCreateAccount(address: qrl.Address): Account {
+    return this.getAccountSync(address) ?? Account.empty()
   }
 
-  private topLayer(): QRLStateLayer {
+  private topLayer(): StateLayer {
     return this.stack[this.stack.length - 1]
   }
 
-  private applyGenesisStateSync(genesis: QRLGenesisState): void {
+  private applyGenesisStateSync(genesis: GenesisState): void {
     for (const [addressInput, account] of Object.entries(genesis)) {
-      const address = qrl.QRLAddress.fromString(addressInput)
+      const address = qrl.Address.fromString(addressInput)
       const balance = account.balance === undefined ? 0n : parseGenesisBigInt(account.balance)
       const nonce = account.nonce ?? 0n
 
-      this.putAccountSync(address, new QRLAccount({ balance, nonce }))
+      this.putAccountSync(address, new Account({ balance, nonce }))
 
       if (account.code !== undefined) {
         const code = parseGenesisBytes(account.code)
@@ -359,8 +355,8 @@ export class QRLStateManager {
       for (const [key, value] of Object.entries(account.storage ?? {})) {
         const storageKeyBytes = parseGenesisBytes(key)
         const storageValueBytes = parseGenesisBytes(value)
-        assertQRLStorageKey(storageKeyBytes)
-        assertQRLStorageValue(storageValueBytes)
+        assertStorageKey(storageKeyBytes)
+        assertStorageValue(storageValueBytes)
 
         const accountStorage =
           this.topLayer().storage.get(addressKey(address)) ?? new Map<string, Uint8Array>()
@@ -371,7 +367,7 @@ export class QRLStateManager {
   }
 }
 
-function emptyLayer(): QRLStateLayer {
+function emptyLayer(): StateLayer {
   return {
     accounts: new Map(),
     code: new Map(),
@@ -380,7 +376,7 @@ function emptyLayer(): QRLStateLayer {
   }
 }
 
-function copyLayer(layer: QRLStateLayer): QRLStateLayer {
+function copyLayer(layer: StateLayer): StateLayer {
   const storage = new Map<string, Map<string, Uint8Array>>()
   for (const [address, accountStorage] of layer.storage) {
     const storageCopy = new Map<string, Uint8Array>()
@@ -395,7 +391,7 @@ function copyLayer(layer: QRLStateLayer): QRLStateLayer {
     code.set(address, new Uint8Array(value))
   }
 
-  const accounts = new Map<string, QRLAccount | undefined>()
+  const accounts = new Map<string, Account | undefined>()
   for (const [address, account] of layer.accounts) {
     accounts.set(address, account?.clone())
   }
@@ -403,7 +399,7 @@ function copyLayer(layer: QRLStateLayer): QRLStateLayer {
   return { accounts, code, storage, touched: new Set(layer.touched) }
 }
 
-function addressKey(address: qrl.QRLAddress): string {
+function addressKey(address: qrl.Address): string {
   return address.toHex()
 }
 
@@ -442,7 +438,7 @@ function stripLeadingZeros(bytes: Uint8Array): Uint8Array {
   return bytes.subarray(start)
 }
 
-function encodeStateAccount(account: QRLAccount): Uint8Array {
+function encodeStateAccount(account: Account): Uint8Array {
   return RLP.encode([
     bigIntToUnpaddedBytes(account.nonce),
     bigIntToUnpaddedBytes(account.balance),

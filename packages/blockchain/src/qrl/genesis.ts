@@ -4,23 +4,23 @@ import { qrl as stateQrl } from '@theqrl/statemanager'
 import type { qrl } from '@theqrl/util'
 
 /** The gas limit of a genesis block that is given none. */
-export const QRL_GENESIS_GAS_LIMIT = 4_712_388n
+export const GENESIS_GAS_LIMIT = 4_712_388n
 
 /**
  * What the genesis block of a chain is made from, as the genesis of go-qrl:
  * the accounts the chain starts with, and the fields of the header that are
  * not taken from them.
  */
-export interface QRLGenesisData {
+export interface GenesisData {
   /** The accounts the chain starts with. */
-  alloc?: stateQrl.QRLGenesisState
+  alloc?: stateQrl.GenesisState
   timestamp?: bigint
   extraData?: Uint8Array
   /** The gas limit of the block: that of go-qrl for a genesis, if none or nothing is given. */
   gasLimit?: bigint
   /** The base fee of the block: the initial base fee, if none is given. */
   baseFee?: bigint
-  coinbase?: qrl.QRLAddress
+  coinbase?: qrl.Address
   /** The random value of the header: the mix hash of the genesis of go-qrl. */
   random?: Uint8Array
   // go-qrl has these three for tests of the consensus rules only.
@@ -30,10 +30,8 @@ export interface QRLGenesisData {
 }
 
 /** The root of the state a chain starts with: that of the accounts of its genesis. */
-export async function genQRLGenesisStateRoot(
-  alloc: stateQrl.QRLGenesisState = {},
-): Promise<Uint8Array> {
-  const stateManager = new stateQrl.QRLStateManager()
+export async function genGenesisStateRoot(alloc: stateQrl.GenesisState = {}): Promise<Uint8Array> {
+  const stateManager = new stateQrl.StateManager()
   await stateManager.applyGenesisState(alloc)
   return stateManager.getStateRoot()
 }
@@ -42,11 +40,8 @@ export async function genQRLGenesisStateRoot(
  * The genesis block go-qrl makes from a genesis, given the root of the state
  * of its accounts: a block without transactions and withdrawals.
  */
-export function createQRLGenesisBlock(
-  genesis: QRLGenesisData,
-  stateRoot: Uint8Array,
-): blockQrl.QRLBlock {
-  return new blockQrl.QRLBlock({
+export function createGenesisBlock(genesis: GenesisData, stateRoot: Uint8Array): blockQrl.Block {
+  return new blockQrl.Block({
     header: {
       parentHash: genesis.parentHash,
       number: genesis.number,
@@ -54,10 +49,10 @@ export function createQRLGenesisBlock(
       extraData: genesis.extraData,
       gasLimit:
         genesis.gasLimit === undefined || genesis.gasLimit === 0n
-          ? QRL_GENESIS_GAS_LIMIT
+          ? GENESIS_GAS_LIMIT
           : genesis.gasLimit,
       gasUsed: genesis.gasUsed,
-      baseFee: genesis.baseFee ?? blockQrl.QRL_INITIAL_BASE_FEE,
+      baseFee: genesis.baseFee ?? blockQrl.INITIAL_BASE_FEE,
       coinbase: genesis.coinbase,
       random: genesis.random,
       stateRoot,

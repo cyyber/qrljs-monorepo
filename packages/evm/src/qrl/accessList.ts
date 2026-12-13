@@ -1,6 +1,6 @@
 import { bytesToHex, type qrl } from '@theqrl/util'
 
-interface QRLAccessListJournalEntry {
+interface AccessListJournalEntry {
   entries: Set<string>
   entry: string
 }
@@ -10,24 +10,24 @@ interface QRLAccessListJournalEntry {
  * slots touched so far, which cost less to touch again. An addition is
  * undone when the frame that made it, or one of its callers, fails.
  */
-export class QRLAccessList {
+export class AccessList {
   private readonly accounts = new Set<string>()
   private readonly slots = new Set<string>()
-  private readonly journal: QRLAccessListJournalEntry[] = []
+  private readonly journal: AccessListJournalEntry[] = []
 
-  public hasAccount(address: qrl.QRLAddress): boolean {
+  public hasAccount(address: qrl.Address): boolean {
     return this.accounts.has(address.toHex())
   }
 
-  public addAccount(address: qrl.QRLAddress): void {
+  public addAccount(address: qrl.Address): void {
     this.add(this.accounts, address.toHex())
   }
 
-  public hasSlot(address: qrl.QRLAddress, key: Uint8Array): boolean {
+  public hasSlot(address: qrl.Address, key: Uint8Array): boolean {
     return this.slots.has(slotOf(address, key))
   }
 
-  public addSlot(address: qrl.QRLAddress, key: Uint8Array): void {
+  public addSlot(address: qrl.Address, key: Uint8Array): void {
     this.add(this.slots, slotOf(address, key))
   }
 
@@ -52,6 +52,6 @@ export class QRLAccessList {
   }
 }
 
-function slotOf(address: qrl.QRLAddress, key: Uint8Array): string {
+function slotOf(address: qrl.Address, key: Uint8Array): string {
   return `${address.toHex()}:${bytesToHex(key)}`
 }

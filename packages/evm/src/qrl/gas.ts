@@ -1,7 +1,7 @@
-import { QRLVMError } from './errors.ts'
-import { QRL_WORD_BYTES } from './uint512.ts'
+import { VMError } from './errors.ts'
+import { WORD_BYTES } from './uint512.ts'
 
-export const QRL_GAS = {
+export const GAS = {
   quickStep: 2n,
   fastestStep: 3n,
   fastStep: 5n,
@@ -39,12 +39,12 @@ export const QRL_GAS = {
   sstoreClearsScheduleRefundEip3529: 4800n,
 } as const
 
-export const QRL_MAX_MEMORY_GAS_SIZE = 0x1fffffffe0n
-export const QRL_CALL_CREATE_DEPTH = 1024
-export const QRL_MAX_CODE_SIZE = 24576
-export const QRL_MAX_INIT_CODE_SIZE = 49152
+export const MAX_MEMORY_GAS_SIZE = 0x1fffffffe0n
+export const CALL_CREATE_DEPTH = 1024
+export const MAX_CODE_SIZE = 24576
+export const MAX_INIT_CODE_SIZE = 49152
 
-export interface QRLDynamicGasOptions {
+export interface DynamicGasOptions {
   memoryCurrentBytes?: bigint | number
   memoryTargetBytes?: bigint | number
   copySizeBytes?: bigint | number
@@ -62,19 +62,19 @@ export interface QRLDynamicGasOptions {
   warmAccess?: boolean
 }
 
-export function qrlBaseGas(opcode: number): bigint {
+export function baseGas(opcode: number): bigint {
   if (!Number.isInteger(opcode) || opcode < 0 || opcode > 0xff) {
-    throw new QRLVMError('Unsupported QRL opcode=' + opcode)
+    throw new VMError('Unsupported QRL opcode=' + opcode)
   }
 
   if (opcode >= 0x60 && opcode <= 0x9f) {
-    return QRL_GAS.fastestStep
+    return GAS.fastestStep
   }
   if (opcode >= 0xa0 && opcode <= 0xaf) {
-    return QRL_GAS.fastestStep
+    return GAS.fastestStep
   }
   if (opcode >= 0xb0 && opcode <= 0xbf) {
-    return QRL_GAS.fastestStep
+    return GAS.fastestStep
   }
   if (opcode >= 0xc0 && opcode <= 0xc4) {
     return 0n
@@ -109,7 +109,7 @@ export function qrlBaseGas(opcode: number): bigint {
     case 0x52:
     case 0x53:
     case 0x5e:
-      return QRL_GAS.fastestStep
+      return GAS.fastestStep
 
     case 0x02:
     case 0x04:
@@ -119,20 +119,20 @@ export function qrlBaseGas(opcode: number): bigint {
     case 0x0b:
     case 0x1e:
     case 0x47:
-      return QRL_GAS.fastStep
+      return GAS.fastStep
 
     case 0x08:
     case 0x09:
     case 0x56:
-      return QRL_GAS.midStep
+      return GAS.midStep
 
     case 0x57:
-      return QRL_GAS.slowStep
+      return GAS.slowStep
 
     case 0x20:
-      return QRL_GAS.keccak256
+      return GAS.keccak256
     case 0x21:
-      return QRL_GAS.keccak512
+      return GAS.keccak512
 
     case 0x31:
     case 0x3b:
@@ -143,10 +143,10 @@ export function qrlBaseGas(opcode: number): bigint {
     case 0xf1:
     case 0xf4:
     case 0xfa:
-      return QRL_GAS.warmStorageRead
+      return GAS.warmStorageRead
 
     case 0x40:
-      return QRL_GAS.extStep
+      return GAS.extStep
 
     case 0x30:
     case 0x32:
@@ -168,10 +168,10 @@ export function qrlBaseGas(opcode: number): bigint {
     case 0x59:
     case 0x5a:
     case 0x5f:
-      return QRL_GAS.quickStep
+      return GAS.quickStep
 
     case 0x5b:
-      return QRL_GAS.jumpdest
+      return GAS.jumpdest
 
     case 0x0a:
     case 0x54:
@@ -179,38 +179,38 @@ export function qrlBaseGas(opcode: number): bigint {
       return 0n
 
     case 0xf0:
-      return QRL_GAS.create
+      return GAS.create
 
     case 0xf5:
-      return QRL_GAS.create2
+      return GAS.create2
 
     default:
-      throw new QRLVMError('Unsupported QRL opcode=0x' + opcode.toString(16))
+      throw new VMError('Unsupported QRL opcode=0x' + opcode.toString(16))
   }
 }
 
-export function qrlWordGas(sizeBytes: bigint | number): bigint {
+export function wordGas(sizeBytes: bigint | number): bigint {
   const size = toNonNegativeBigInt(sizeBytes, 'sizeBytes')
   if (size === 0n) {
     return 0n
   }
-  return (size + BigInt(QRL_WORD_BYTES) - 1n) / BigInt(QRL_WORD_BYTES)
+  return (size + BigInt(WORD_BYTES) - 1n) / BigInt(WORD_BYTES)
 }
 
-export function qrlMemoryTotalGas(sizeBytes: bigint | number): bigint {
+export function memoryTotalGas(sizeBytes: bigint | number): bigint {
   const size = toNonNegativeBigInt(sizeBytes, 'sizeBytes')
   if (size === 0n) {
     return 0n
   }
-  if (size > QRL_MAX_MEMORY_GAS_SIZE) {
-    throw new QRLVMError('QRL memory gas size overflow: ' + size.toString())
+  if (size > MAX_MEMORY_GAS_SIZE) {
+    throw new VMError('QRL memory gas size overflow: ' + size.toString())
   }
 
-  const words = qrlWordGas(size)
-  return words * QRL_GAS.memory + (words * words) / QRL_GAS.quadCoeffDiv
+  const words = wordGas(size)
+  return words * GAS.memory + (words * words) / GAS.quadCoeffDiv
 }
 
-export function qrlMemoryExpansionGas(
+export function memoryExpansionGas(
   currentBytes: bigint | number,
   targetBytes: bigint | number,
 ): bigint {
@@ -219,51 +219,46 @@ export function qrlMemoryExpansionGas(
   if (target <= current) {
     return 0n
   }
-  return qrlMemoryTotalGas(target) - qrlMemoryTotalGas(current)
+  return memoryTotalGas(target) - memoryTotalGas(current)
 }
 
-export function qrlCopyGas(sizeBytes: bigint | number): bigint {
-  return qrlWordGas(sizeBytes) * QRL_GAS.copy
+export function copyGas(sizeBytes: bigint | number): bigint {
+  return wordGas(sizeBytes) * GAS.copy
 }
 
-export function qrlKeccak256DynamicGas(sizeBytes: bigint | number): bigint {
-  return qrlWordGas(sizeBytes) * QRL_GAS.keccak256Word
+export function keccak256DynamicGas(sizeBytes: bigint | number): bigint {
+  return wordGas(sizeBytes) * GAS.keccak256Word
 }
 
-export function qrlKeccak512DynamicGas(sizeBytes: bigint | number): bigint {
-  return qrlWordGas(sizeBytes) * QRL_GAS.keccak512Word
+export function keccak512DynamicGas(sizeBytes: bigint | number): bigint {
+  return wordGas(sizeBytes) * GAS.keccak512Word
 }
 
-export function qrlLogDynamicGas(
-  topicCount: bigint | number,
-  dataSizeBytes: bigint | number,
-): bigint {
+export function logDynamicGas(topicCount: bigint | number, dataSizeBytes: bigint | number): bigint {
   const topics = toNonNegativeBigInt(topicCount, 'topicCount')
   const dataSize = toNonNegativeBigInt(dataSizeBytes, 'dataSizeBytes')
-  return QRL_GAS.log + topics * QRL_GAS.logTopic + dataSize * QRL_GAS.logData
+  return GAS.log + topics * GAS.logTopic + dataSize * GAS.logData
 }
 
-export function qrlCreateInitCodeGas(sizeBytes: bigint | number): bigint {
-  return qrlWordGas(sizeBytes) * QRL_GAS.initCodeWord
+export function createInitCodeGas(sizeBytes: bigint | number): bigint {
+  return wordGas(sizeBytes) * GAS.initCodeWord
 }
 
 // CREATE2 hashes its init code with Keccak-512 to derive the address.
-export function qrlCreate2InitCodeGas(sizeBytes: bigint | number): bigint {
-  return qrlCreateInitCodeGas(sizeBytes) + qrlKeccak512DynamicGas(sizeBytes)
+export function create2InitCodeGas(sizeBytes: bigint | number): bigint {
+  return createInitCodeGas(sizeBytes) + keccak512DynamicGas(sizeBytes)
 }
 
 // What a creation pays to store the code its init code returned.
-export function qrlCodeDepositGas(sizeBytes: bigint | number): bigint {
-  return toNonNegativeBigInt(sizeBytes, 'sizeBytes') * QRL_GAS.createData
+export function codeDepositGas(sizeBytes: bigint | number): bigint {
+  return toNonNegativeBigInt(sizeBytes, 'sizeBytes') * GAS.createData
 }
 
-export function qrlExpDynamicGas(exponentByteLength: bigint | number): bigint {
-  return (
-    QRL_GAS.exp + toNonNegativeBigInt(exponentByteLength, 'exponentByteLength') * QRL_GAS.expByte
-  )
+export function expDynamicGas(exponentByteLength: bigint | number): bigint {
+  return GAS.exp + toNonNegativeBigInt(exponentByteLength, 'exponentByteLength') * GAS.expByte
 }
 
-export interface QRLSStoreDynamicGasOptions {
+export interface SStoreDynamicGasOptions {
   gasRemaining: bigint
   currentEqualsValue: boolean
   originalEqualsCurrent: boolean
@@ -274,57 +269,55 @@ export interface QRLSStoreDynamicGasOptions {
   warmAccess: boolean
 }
 
-export interface QRLSStoreDynamicGasResult {
+export interface SStoreDynamicGasResult {
   gasCost: bigint
   refundDelta: bigint
 }
 
-export function qrlSLoadDynamicGas(warmAccess: boolean): bigint {
-  return warmAccess ? QRL_GAS.warmStorageRead : QRL_GAS.coldSload
+export function sLoadDynamicGas(warmAccess: boolean): bigint {
+  return warmAccess ? GAS.warmStorageRead : GAS.coldSload
 }
 
-export function qrlSStoreDynamicGas(
-  options: QRLSStoreDynamicGasOptions,
-): QRLSStoreDynamicGasResult {
-  if (options.gasRemaining <= QRL_GAS.sstoreSentryEip2200) {
-    throw new QRLVMError('QRL SSTORE sentry gas not met')
+export function sStoreDynamicGas(options: SStoreDynamicGasOptions): SStoreDynamicGasResult {
+  if (options.gasRemaining <= GAS.sstoreSentryEip2200) {
+    throw new VMError('QRL SSTORE sentry gas not met')
   }
 
-  const accessCost = options.warmAccess ? 0n : QRL_GAS.coldSload
+  const accessCost = options.warmAccess ? 0n : GAS.coldSload
   if (options.currentEqualsValue) {
-    return { gasCost: accessCost + QRL_GAS.warmStorageRead, refundDelta: 0n }
+    return { gasCost: accessCost + GAS.warmStorageRead, refundDelta: 0n }
   }
 
   if (options.originalEqualsCurrent) {
     if (options.originalIsEmpty) {
-      return { gasCost: accessCost + QRL_GAS.sstoreSetEip2200, refundDelta: 0n }
+      return { gasCost: accessCost + GAS.sstoreSetEip2200, refundDelta: 0n }
     }
     return {
-      gasCost: accessCost + (QRL_GAS.sstoreResetEip2200 - QRL_GAS.coldSload),
-      refundDelta: options.valueIsEmpty ? QRL_GAS.sstoreClearsScheduleRefundEip3529 : 0n,
+      gasCost: accessCost + (GAS.sstoreResetEip2200 - GAS.coldSload),
+      refundDelta: options.valueIsEmpty ? GAS.sstoreClearsScheduleRefundEip3529 : 0n,
     }
   }
 
   let refundDelta = 0n
   if (!options.originalIsEmpty) {
     if (options.currentIsEmpty) {
-      refundDelta -= QRL_GAS.sstoreClearsScheduleRefundEip3529
+      refundDelta -= GAS.sstoreClearsScheduleRefundEip3529
     } else if (options.valueIsEmpty) {
-      refundDelta += QRL_GAS.sstoreClearsScheduleRefundEip3529
+      refundDelta += GAS.sstoreClearsScheduleRefundEip3529
     }
   }
   if (options.originalEqualsValue) {
     if (options.originalIsEmpty) {
-      refundDelta += QRL_GAS.sstoreSetEip2200 - QRL_GAS.warmStorageRead
+      refundDelta += GAS.sstoreSetEip2200 - GAS.warmStorageRead
     } else {
-      refundDelta += QRL_GAS.sstoreResetEip2200 - QRL_GAS.coldSload - QRL_GAS.warmStorageRead
+      refundDelta += GAS.sstoreResetEip2200 - GAS.coldSload - GAS.warmStorageRead
     }
   }
 
-  return { gasCost: accessCost + QRL_GAS.warmStorageRead, refundDelta }
+  return { gasCost: accessCost + GAS.warmStorageRead, refundDelta }
 }
 
-export interface QRLCallDynamicGasOptions {
+export interface CallDynamicGasOptions {
   memoryCurrentBytes: bigint | number
   inputOffset: bigint | number
   inputSizeBytes: bigint | number
@@ -335,8 +328,8 @@ export interface QRLCallDynamicGasOptions {
   warmAccess?: boolean
 }
 
-export function qrlCallDynamicGas(options: QRLCallDynamicGasOptions): bigint {
-  let gas = qrlMemoryExpansionGas(
+export function callDynamicGas(options: CallDynamicGasOptions): bigint {
+  let gas = memoryExpansionGas(
     options.memoryCurrentBytes,
     maxMemoryTarget(
       options.inputOffset,
@@ -346,26 +339,22 @@ export function qrlCallDynamicGas(options: QRLCallDynamicGasOptions): bigint {
     ),
   )
   if (options.warmAccess === false) {
-    gas += QRL_GAS.coldAccountAccess - QRL_GAS.warmStorageRead
+    gas += GAS.coldAccountAccess - GAS.warmStorageRead
   }
   if (options.transfersValue === true) {
-    gas += QRL_GAS.callValueTransfer
+    gas += GAS.callValueTransfer
     if (options.createsAccount === true) {
-      gas += QRL_GAS.callNewAccount
+      gas += GAS.callNewAccount
     }
   }
   return gas
 }
 
-export function qrlChildCallGas(
-  availableGas: bigint,
-  baseGas: bigint,
-  requestedGas: bigint,
-): bigint {
-  if (baseGas > availableGas) {
-    throw new QRLVMError('QRL out of gas')
+export function childCallGas(availableGas: bigint, base: bigint, requestedGas: bigint): bigint {
+  if (base > availableGas) {
+    throw new VMError('QRL out of gas')
   }
-  const allocatableGas = availableGas - baseGas
+  const allocatableGas = availableGas - base
   const eip150Gas = allocatableGas - allocatableGas / 64n
   return requestedGas < eip150Gas ? requestedGas : eip150Gas
 }
@@ -391,25 +380,25 @@ function memoryTarget(
   return size === 0n ? 0n : offset + size
 }
 
-export function qrlDynamicGas(opcode: number, options: QRLDynamicGasOptions = {}): bigint {
-  const memoryGas = qrlMemoryExpansionGas(
+export function dynamicGas(opcode: number, options: DynamicGasOptions = {}): bigint {
+  const memoryGas = memoryExpansionGas(
     options.memoryCurrentBytes ?? 0n,
     options.memoryTargetBytes ?? 0n,
   )
 
   switch (opcode) {
     case 0x20:
-      return memoryGas + qrlKeccak256DynamicGas(options.hashSizeBytes ?? 0n)
+      return memoryGas + keccak256DynamicGas(options.hashSizeBytes ?? 0n)
     case 0x21:
-      return memoryGas + qrlKeccak512DynamicGas(options.hashSizeBytes ?? 0n)
+      return memoryGas + keccak512DynamicGas(options.hashSizeBytes ?? 0n)
     case 0x37:
     case 0x39:
     case 0x3c:
     case 0x3e:
     case 0x5e:
-      return memoryGas + qrlCopyGas(options.copySizeBytes ?? 0n)
+      return memoryGas + copyGas(options.copySizeBytes ?? 0n)
     case 0x0a:
-      return qrlExpDynamicGas(options.exponentByteLength ?? 0n)
+      return expDynamicGas(options.exponentByteLength ?? 0n)
     case 0xc0:
     case 0xc1:
     case 0xc2:
@@ -417,17 +406,17 @@ export function qrlDynamicGas(opcode: number, options: QRLDynamicGasOptions = {}
     case 0xc4:
       return (
         memoryGas +
-        qrlLogDynamicGas(
+        logDynamicGas(
           options.logTopicCount ?? BigInt(opcode - 0xc0),
           options.logDataSizeBytes ?? 0n,
         )
       )
     case 0xf0:
-      return memoryGas + qrlCreateInitCodeGas(options.initCodeSizeBytes ?? 0n)
+      return memoryGas + createInitCodeGas(options.initCodeSizeBytes ?? 0n)
     case 0xf5:
-      return memoryGas + qrlCreate2InitCodeGas(options.initCodeSizeBytes ?? 0n)
+      return memoryGas + create2InitCodeGas(options.initCodeSizeBytes ?? 0n)
     case 0xf1:
-      return qrlCallDynamicGas({
+      return callDynamicGas({
         memoryCurrentBytes: options.memoryCurrentBytes ?? 0n,
         inputOffset: options.callInputOffset ?? 0n,
         inputSizeBytes: options.callInputSizeBytes ?? 0n,
@@ -439,7 +428,7 @@ export function qrlDynamicGas(opcode: number, options: QRLDynamicGasOptions = {}
       })
     case 0xf4:
     case 0xfa:
-      return qrlCallDynamicGas({
+      return callDynamicGas({
         memoryCurrentBytes: options.memoryCurrentBytes ?? 0n,
         inputOffset: options.callInputOffset ?? 0n,
         inputSizeBytes: options.callInputSizeBytes ?? 0n,
@@ -455,12 +444,12 @@ export function qrlDynamicGas(opcode: number, options: QRLDynamicGasOptions = {}
 function toNonNegativeBigInt(value: bigint | number, name: string): bigint {
   if (typeof value === 'number') {
     if (!Number.isSafeInteger(value) || value < 0) {
-      throw new QRLVMError('Invalid QRL gas ' + name + '=' + value)
+      throw new VMError('Invalid QRL gas ' + name + '=' + value)
     }
     return BigInt(value)
   }
   if (value < 0n) {
-    throw new QRLVMError('Invalid QRL gas ' + name + '=' + value.toString())
+    throw new VMError('Invalid QRL gas ' + name + '=' + value.toString())
   }
   return value
 }

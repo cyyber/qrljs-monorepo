@@ -2,9 +2,9 @@ import { qrl as txQrl } from '@theqrl/tx'
 
 import type { qrl } from '@theqrl/util'
 
-import { createQRLLogsBloom } from './bloom.ts'
-import { qrlBlockError } from './errors.ts'
-import type { QRLLog } from './log.ts'
+import { createLogsBloom } from './bloom.ts'
+import { blockError } from './errors.ts'
+import type { Log } from './log.ts'
 import {
   copyBytes,
   hex,
@@ -17,47 +17,47 @@ import {
   validateHash,
 } from './utils.ts'
 
-import type { QRLJSONHex } from './utils.ts'
+import type { JSONHex } from './utils.ts'
 
-export interface QRLReceiptData {
+export interface ReceiptData {
   txHash: Uint8Array
   blockHash?: Uint8Array
   blockNumber?: bigint
   transactionIndex?: number
-  from: qrl.QRLAddress
-  to?: qrl.QRLAddress
-  createdAddress?: qrl.QRLAddress
+  from: qrl.Address
+  to?: qrl.Address
+  createdAddress?: qrl.Address
   status: 0 | 1
   gasUsed: bigint
   cumulativeGasUsed: bigint
   effectiveGasPrice?: bigint
-  logs?: QRLLog[]
+  logs?: Log[]
   logsBloom?: Uint8Array
 }
 
-export interface QRLReceiptJSON {
-  type: QRLJSONHex
-  transactionHash: QRLJSONHex
-  blockHash?: QRLJSONHex
-  blockNumber?: QRLJSONHex
-  transactionIndex?: QRLJSONHex
+export interface ReceiptJSON {
+  type: JSONHex
+  transactionHash: JSONHex
+  blockHash?: JSONHex
+  blockNumber?: JSONHex
+  transactionIndex?: JSONHex
   from: string
   to?: string
   contractAddress?: string
-  status: QRLJSONHex
-  gasUsed: QRLJSONHex
-  cumulativeGasUsed: QRLJSONHex
-  effectiveGasPrice?: QRLJSONHex
-  logsBloom: QRLJSONHex
-  logs: ReturnType<QRLLog['toJSON']>[]
+  status: JSONHex
+  gasUsed: JSONHex
+  cumulativeGasUsed: JSONHex
+  effectiveGasPrice?: JSONHex
+  logsBloom: JSONHex
+  logs: ReturnType<Log['toJSON']>[]
 }
 
-export class QRLReceipt {
+export class Receipt {
   public readonly blockNumber?: bigint
   public readonly transactionIndex?: number
-  public readonly from: qrl.QRLAddress
-  public readonly to?: qrl.QRLAddress
-  public readonly createdAddress?: qrl.QRLAddress
+  public readonly from: qrl.Address
+  public readonly to?: qrl.Address
+  public readonly createdAddress?: qrl.Address
   public readonly status: 0 | 1
   public readonly gasUsed: bigint
   public readonly cumulativeGasUsed: bigint
@@ -65,10 +65,10 @@ export class QRLReceipt {
 
   private readonly _txHash: Uint8Array
   private readonly _blockHash?: Uint8Array
-  private readonly _logs: readonly QRLLog[]
+  private readonly _logs: readonly Log[]
   private readonly _logsBloom: Uint8Array
 
-  public constructor(data: QRLReceiptData) {
+  public constructor(data: ReceiptData) {
     this._txHash = validateHash('QRL receipt txHash', data.txHash)
     this._blockHash =
       data.blockHash === undefined
@@ -86,17 +86,17 @@ export class QRLReceipt {
     this._logs = Object.freeze([...(data.logs ?? [])])
     this._logsBloom =
       data.logsBloom === undefined
-        ? createQRLLogsBloom(this._logs)
+        ? createLogsBloom(this._logs)
         : validateBloom('QRL receipt logsBloom', data.logsBloom)
 
     if (this.status !== 0 && this.status !== 1) {
-      throw qrlBlockError(`Invalid QRL receipt status=${this.status}`)
+      throw blockError(`Invalid QRL receipt status=${this.status}`)
     }
     if (this.gasUsed < 0n || this.cumulativeGasUsed < 0n) {
-      throw qrlBlockError('QRL receipt gas values must be non-negative')
+      throw blockError('QRL receipt gas values must be non-negative')
     }
     if (this.effectiveGasPrice !== undefined && this.effectiveGasPrice < 0n) {
-      throw qrlBlockError('QRL receipt effective gas price must be non-negative')
+      throw blockError('QRL receipt effective gas price must be non-negative')
     }
 
     Object.freeze(this)
@@ -110,7 +110,7 @@ export class QRLReceipt {
     return this._blockHash === undefined ? undefined : copyBytes(this._blockHash)
   }
 
-  public get logs(): readonly QRLLog[] {
+  public get logs(): readonly Log[] {
     return Object.freeze([...this._logs])
   }
 
@@ -124,7 +124,7 @@ export class QRLReceipt {
     transactionIndex: number
     cumulativeGasUsed?: bigint
     logIndexStart?: number
-  }): QRLReceipt {
+  }): Receipt {
     let logIndex = data.logIndexStart ?? 0
     const includedLogs = this._logs.map((log) =>
       log.withInclusion({
@@ -135,7 +135,7 @@ export class QRLReceipt {
         index: logIndex++,
       }),
     )
-    return new QRLReceipt({
+    return new Receipt({
       txHash: this._txHash,
       blockHash: data.blockHash,
       blockNumber: data.blockNumber,
@@ -152,10 +152,10 @@ export class QRLReceipt {
     })
   }
 
-  public toJSON(): QRLReceiptJSON {
+  public toJSON(): ReceiptJSON {
     return {
       // The type of the transaction: go-qrl has the one.
-      type: numberQuantity(txQrl.QRL_DYNAMIC_FEE_TX_TYPE),
+      type: numberQuantity(txQrl.DYNAMIC_FEE_TX_TYPE),
       transactionHash: hex(this._txHash),
       blockHash: optionalHex(this._blockHash),
       blockNumber: optionalQuantity(this.blockNumber),

@@ -5,8 +5,8 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
 function pushSmall(value: number): number[] {
@@ -56,13 +56,13 @@ function create2Code(
   return [...prefix, ...after, ...initCode]
 }
 
-describe('QRLEVM create opcodes', () => {
+describe('EVM create opcodes', () => {
   it('executes CREATE and stores returned runtime code', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(1)
     const initCode = [0x60, 0x2a, 0x5f, 0x53, 0x60, 0x01, 0x5f, 0xf3]
-    const expectedAddress = utilQrl.createQRLContractAddress(caller, 0n)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const expectedAddress = utilQrl.createContractAddress(caller, 0n)
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: caller,
@@ -77,12 +77,12 @@ describe('QRLEVM create opcodes', () => {
   })
 
   it('transfers value on successful CREATE', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(2)
     const initCode = [0x60, 0x00, 0x60, 0x00, 0xf3]
-    const expectedAddress = utilQrl.createQRLContractAddress(caller, 0n)
+    const expectedAddress = utilQrl.createContractAddress(caller, 0n)
     await stateManager.setBalance(caller, 10n)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: caller,
@@ -96,17 +96,17 @@ describe('QRLEVM create opcodes', () => {
   })
 
   it('executes CREATE2 with a salt-derived address', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(3)
     const salt = new Uint8Array(64)
     salt[63] = 0x7b
     const initCode = [0x60, 0x2b, 0x5f, 0x53, 0x60, 0x01, 0x5f, 0xf3]
-    const expectedAddress = utilQrl.createQRLContractAddress2(
+    const expectedAddress = utilQrl.createContractAddress2(
       caller,
       salt,
       keccak_512(new Uint8Array(initCode)),
     )
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: caller,
@@ -123,7 +123,7 @@ describe('QRLEVM create opcodes', () => {
     // Keccak-512 hash of this init code.
     const caller = address(0x11)
     const initCode = [0x60, 0x00, 0x60, 0x00, 0xf3]
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
 
     const result = await evm.runCode({
       to: caller,
@@ -132,17 +132,17 @@ describe('QRLEVM create opcodes', () => {
 
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(
-      utilQrl.QRLAddress.fromBytes(result.stack?.pop().toBytes64() ?? new Uint8Array()).toString(),
+      utilQrl.Address.fromBytes(result.stack?.pop().toBytes64() ?? new Uint8Array()).toString(),
       'Qf7ab19f0701F56A0c9b3D7BCd8CA63F274392a2121948c2a9e1BBA01bbB9dbc389d4E21bBf0CE4d50526BC78922D4B62c91F6BD0Fa4742A1b8857bF01E1C12f8',
     )
   })
 
   it('exposes initcode revert data and keeps creator nonce incremented on failed CREATE', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(4)
     const initCode = [0x60, 0xaa, 0x5f, 0x53, 0x60, 0x01, 0x5f, 0xfd]
-    const expectedAddress = utilQrl.createQRLContractAddress(caller, 0n)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const expectedAddress = utilQrl.createContractAddress(caller, 0n)
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: caller,
@@ -157,21 +157,21 @@ describe('QRLEVM create opcodes', () => {
   })
 
   it('rejects CREATE in static execution', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       isStatic: true,
       code: new Uint8Array(createCode([0x00])),
     })
 
-    assert.instanceOf(result.exceptionError, qrl.QRLVMError)
+    assert.instanceOf(result.exceptionError, qrl.VMError)
   })
 
   it('charges child execution gas for CREATE and CREATE2', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(6)
     const createInitCode = [0x60, 0x2a, 0x5f, 0x53, 0x60, 0x01, 0x5f, 0xf3]
     const create2InitCode = [0x60, 0x2b, 0x5f, 0x53, 0x60, 0x01, 0x5f, 0xf3]
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const created = await evm.runCode({
       to: caller,
@@ -202,7 +202,7 @@ describe('QRLEVM create opcodes', () => {
       [deploys512, 134465n],
       [deploys32ByCreate2, 38459n],
     ] as const) {
-      const result = await new qrl.QRLEVM().runCode({
+      const result = await new qrl.EVM().runCode({
         to: address(11),
         gasLimit: 10_000_000n,
         code: hexToBytes(`0x${code}`),
@@ -210,15 +210,15 @@ describe('QRLEVM create opcodes', () => {
 
       assert.isUndefined(result.exceptionError, code)
       assert.strictEqual(result.gasUsed, gasUsed, code)
-      assert.notStrictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), 0n, code)
+      assert.notStrictEqual(qrl.Uint512.fromBytes(result.returnValue).toBigInt(), 0n, code)
     }
 
     // With 100000 gas the 512 bytes cannot be paid for: the creation fails
     // and takes all the gas it was given.
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const creator = address(11)
-    const created = utilQrl.createQRLContractAddress(creator, 0n)
-    const result = await new qrl.QRLEVM({ stateManager }).runCode({
+    const created = utilQrl.createContractAddress(creator, 0n)
+    const result = await new qrl.EVM({ stateManager }).runCode({
       to: creator,
       gasLimit: 100_000n,
       code: hexToBytes(`0x${deploys512}`),
@@ -226,7 +226,7 @@ describe('QRLEVM create opcodes', () => {
 
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(result.gasUsed, 98950n)
-    assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), 0n)
+    assert.strictEqual(qrl.Uint512.fromBytes(result.returnValue).toBigInt(), 0n)
     assert.strictEqual(await stateManager.getCodeSize(created), 0)
     assert.strictEqual(await stateManager.getNonce(created), 0n)
   })
@@ -234,9 +234,9 @@ describe('QRLEVM create opcodes', () => {
   it('takes all the gas of a creation onto an existing contract as go-qrl does', async () => {
     // CREATE2 of empty init code with salt 0, twice: the second lands on the
     // contract the first created, and loses the gas forwarded to it.
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const creator = address(12)
-    const result = await new qrl.QRLEVM({ stateManager }).runCode({
+    const result = await new qrl.EVM({ stateManager }).runCode({
       to: creator,
       gasLimit: 200_000n,
       code: hexToBytes('0x6000600060006000f5506000600060006000f560005260406000f3'),
@@ -245,7 +245,7 @@ describe('QRLEVM create opcodes', () => {
     // The gas go-qrl uses.
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(result.gasUsed, 197891n)
-    assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), 0n)
+    assert.strictEqual(qrl.Uint512.fromBytes(result.returnValue).toBigInt(), 0n)
     assert.strictEqual(await stateManager.getNonce(creator), 2n)
   })
 
@@ -256,9 +256,9 @@ describe('QRLEVM create opcodes', () => {
       ['6960ef60005360016000f3600052600a60366000f060005260406000f3', 100_000n, 98950n],
       ['656160016000f36000526006603a6000f060005260406000f3', 200_000n, 197388n],
     ] as const) {
-      const stateManager = new stateQrl.QRLStateManager()
+      const stateManager = new stateQrl.StateManager()
       const creator = address(13)
-      const result = await new qrl.QRLEVM({ stateManager }).runCode({
+      const result = await new qrl.EVM({ stateManager }).runCode({
         to: creator,
         gasLimit,
         code: hexToBytes(`0x${code}`),
@@ -266,9 +266,9 @@ describe('QRLEVM create opcodes', () => {
 
       assert.isUndefined(result.exceptionError, code)
       assert.strictEqual(result.gasUsed, gasUsed, code)
-      assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), 0n, code)
+      assert.strictEqual(qrl.Uint512.fromBytes(result.returnValue).toBigInt(), 0n, code)
       assert.strictEqual(
-        await stateManager.getNonce(utilQrl.createQRLContractAddress(creator, 0n)),
+        await stateManager.getNonce(utilQrl.createContractAddress(creator, 0n)),
         0n,
         code,
       )
@@ -277,7 +277,7 @@ describe('QRLEVM create opcodes', () => {
 
   it('warms the address of the contract it creates as go-qrl does', async () => {
     const creator = address(10)
-    const created = bytesToHex(utilQrl.createQRLContractAddress(creator, 0n).toBytes()).slice(2)
+    const created = bytesToHex(utilQrl.createContractAddress(creator, 0n).toBytes()).slice(2)
 
     // The gas of each case is go-qrl's.
     for (const [code, gasUsed] of [
@@ -290,7 +290,7 @@ describe('QRLEVM create opcodes', () => {
       // contract would have had: it is warm although nothing was created.
       [`6460006000fd6000526005603b6000f0509f${created}3160005260406000f3`, 32146n],
     ] as const) {
-      const result = await new qrl.QRLEVM().runCode({
+      const result = await new qrl.EVM().runCode({
         to: creator,
         gasLimit: 10_000_000n,
         code: hexToBytes(`0x${code}`),
@@ -304,19 +304,19 @@ describe('QRLEVM create opcodes', () => {
   it('fails the frame on init code over the size limit as go-qrl does', async () => {
     // CREATE and CREATE2 of 49153 bytes of memory, one byte over the limit.
     for (const code of ['61c00160006000f0', '600061c00160006000f5']) {
-      const result = await new qrl.QRLEVM().runCode({
+      const result = await new qrl.EVM().runCode({
         to: address(9),
         gasLimit: 10_000_000n,
         code: hexToBytes(`0x${code}60005260406000f3`),
       })
 
-      assert.instanceOf(result.exceptionError, qrl.QRLVMError)
+      assert.instanceOf(result.exceptionError, qrl.VMError)
       assert.strictEqual(result.gasUsed, 10_000_000n)
       assert.strictEqual(result.returnValue.length, 0)
     }
 
     // CREATE of exactly 49152 bytes, which go-qrl runs for 37013 gas.
-    const atLimit = await new qrl.QRLEVM().runCode({
+    const atLimit = await new qrl.EVM().runCode({
       to: address(9),
       gasLimit: 10_000_000n,
       code: hexToBytes('0x61c00060006000f060005260406000f3'),
@@ -336,7 +336,7 @@ describe('QRLEVM create opcodes', () => {
       [tenWords, 32194n],
       [oneWord, 32041n],
     ] as const) {
-      const result = await new qrl.QRLEVM().runCode({
+      const result = await new qrl.EVM().runCode({
         to: address(8),
         gasLimit: 10_000_000n,
         code: hexToBytes(`0x${code}`),

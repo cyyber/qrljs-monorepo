@@ -1,83 +1,83 @@
 import { keccak_256, keccak_512 } from '@noble/hashes/sha3.js'
 import type { qrl as stateQrl } from '@theqrl/statemanager'
 import { qrl } from '@theqrl/util'
-import type { QRLTraceListener } from './trace.ts'
+import type { TraceListener } from './trace.ts'
 
-import { QRLAccessList } from './accessList.ts'
-import { QRLVMError, QRLVMRevert } from './errors.ts'
+import { AccessList } from './accessList.ts'
+import { VMError, VMRevert } from './errors.ts'
 import {
-  QRL_CALL_CREATE_DEPTH,
-  QRL_GAS,
-  QRL_MAX_CODE_SIZE,
-  QRL_MAX_INIT_CODE_SIZE,
-  qrlBaseGas,
-  qrlChildCallGas,
-  qrlCodeDepositGas,
-  qrlDynamicGas,
-  qrlSLoadDynamicGas,
-  qrlSStoreDynamicGas,
+  CALL_CREATE_DEPTH,
+  GAS,
+  MAX_CODE_SIZE,
+  MAX_INIT_CODE_SIZE,
+  baseGas,
+  childCallGas,
+  codeDepositGas,
+  dynamicGas,
+  sLoadDynamicGas,
+  sStoreDynamicGas,
 } from './gas.ts'
-import { QRLMemory } from './memory.ts'
-import { type QRLExecutionContext, QRLMessage } from './message.ts'
-import { isQRLPrecompile, runQRLPrecompile } from './precompiles.ts'
-import { type QRLExecutionLog, type QRLExecutionResult } from './result.ts'
-import { QRLStack } from './stack.ts'
-import { QRLTransientStorage } from './transientStorage.ts'
-import { QRLUint512 } from './uint512.ts'
+import { Memory } from './memory.ts'
+import { type ExecutionContext, Message } from './message.ts'
+import { isPrecompile, runPrecompile } from './precompiles.ts'
+import { type ExecutionLog, type ExecutionResult } from './result.ts'
+import { Stack } from './stack.ts'
+import { TransientStorage } from './transientStorage.ts'
+import { Uint512 } from './uint512.ts'
 
-export interface QRLWarmStorageAccess {
-  address: qrl.QRLAddress
+export interface WarmStorageAccess {
+  address: qrl.Address
   key: Uint8Array
 }
 
-export interface QRLInterpreterOptions {
-  stateManager: stateQrl.QRLStateManager
-  context: QRLExecutionContext
-  warmedAccounts?: Iterable<qrl.QRLAddress>
-  warmedStorage?: Iterable<QRLWarmStorageAccess>
+export interface InterpreterOptions {
+  stateManager: stateQrl.StateManager
+  context: ExecutionContext
+  warmedAccounts?: Iterable<qrl.Address>
+  warmedStorage?: Iterable<WarmStorageAccess>
   allowUnlimitedContractSize?: boolean
-  traceListener?: QRLTraceListener
+  traceListener?: TraceListener
 }
 
-interface QRLNestedCallOptions {
+interface NestedCallOptions {
   kind: 'call' | 'staticcall' | 'delegatecall'
-  target: qrl.QRLAddress
+  target: qrl.Address
   gasLimit: bigint
   value: bigint
   input: Uint8Array
   isStatic: boolean
-  message: QRLMessage
+  message: Message
 }
 
-interface QRLNestedCreateOptions {
+interface NestedCreateOptions {
   kind: 'create' | 'create2'
   value: bigint
   initCode: Uint8Array
   gasLimit: bigint
   salt?: Uint8Array
-  message: QRLMessage
+  message: Message
 }
 
-interface QRLNestedCreateResult {
-  address: qrl.QRLAddress
-  result: QRLExecutionResult
+interface NestedCreateResult {
+  address: qrl.Address
+  result: ExecutionResult
 }
 
-interface QRLGasState {
-  accessList: QRLAccessList
+interface GasState {
+  accessList: AccessList
   originalStorage: Map<string, Uint8Array>
-  transientStorage: QRLTransientStorage
+  transientStorage: TransientStorage
   gasRefund: bigint
 }
 
-export class QRLInterpreter {
-  private readonly stateManager: stateQrl.QRLStateManager
-  private readonly context: QRLExecutionContext
-  private readonly gasState: QRLGasState
+export class Interpreter {
+  private readonly stateManager: stateQrl.StateManager
+  private readonly context: ExecutionContext
+  private readonly gasState: GasState
   private readonly allowUnlimitedContractSize?: boolean
-  private readonly traceListener?: QRLTraceListener
+  private readonly traceListener?: TraceListener
 
-  public constructor(options: QRLInterpreterOptions & { gasState?: QRLGasState }) {
+  public constructor(options: InterpreterOptions & { gasState?: GasState }) {
     this.stateManager = options.stateManager
     this.context = options.context
     this.gasState = options.gasState ?? createGasState(options)
@@ -85,10 +85,10 @@ export class QRLInterpreter {
     this.traceListener = options.traceListener
   }
 
-  public async run(message: QRLMessage): Promise<QRLExecutionResult> {
-    const stack = new QRLStack()
-    const memory = new QRLMemory()
-    const logs: QRLExecutionLog[] = []
+  public async run(message: Message): Promise<ExecutionResult> {
+    const stack = new Stack()
+    const memory = new Memory()
+    const logs: ExecutionLog[] = []
     let returnData: Uint8Array<ArrayBufferLike> = new Uint8Array(message.returnData)
     const code = message.code
     const jumpdests = collectJumpdests(code)
@@ -118,11 +118,11 @@ export class QRLInterpreter {
             // Tracing must never affect execution.
           }
         }
-        gasUsed = consumeGas(gasUsed, message.gasLimit, qrlBaseGas(opcode))
+        gasUsed = consumeGas(gasUsed, message.gasLimit, baseGas(opcode))
 
         if (opcode >= 0x60 && opcode <= 0x9f) {
           const size = opcode - 0x5f
-          stack.push(QRLUint512.fromBytes(readPadded(code, pc, size)))
+          stack.push(Uint512.fromBytes(readPadded(code, pc, size)))
           pc += size
           continue
         }
@@ -206,7 +206,7 @@ export class QRLInterpreter {
             binary(stack, (a, b) => a.eq(b))
             break
           case 0x15:
-            stack.push(stack.pop().isZero() ? QRLUint512.one() : QRLUint512.zero())
+            stack.push(stack.pop().isZero() ? Uint512.one() : Uint512.zero())
             break
           case 0x16:
             binary(stack, (a, b) => a.and(b))
@@ -244,7 +244,7 @@ export class QRLInterpreter {
               hashSizeBytes: size,
               memoryTargetBytes: memoryTarget(offset, size),
             })
-            stack.push(QRLUint512.fromBytes(keccak_256(memory.getCopy(offset, size))))
+            stack.push(Uint512.fromBytes(keccak_256(memory.getCopy(offset, size))))
             break
           }
           case 0x21: {
@@ -254,16 +254,16 @@ export class QRLInterpreter {
               memoryTargetBytes: memoryTarget(offset, size),
             })
             // The 64-byte hash fills the whole word.
-            stack.push(QRLUint512.fromBytes(keccak_512(memory.getCopy(offset, size))))
+            stack.push(Uint512.fromBytes(keccak_512(memory.getCopy(offset, size))))
             break
           }
           case 0x30:
             pushAddress(stack, this.context.address)
             break
           case 0x31: {
-            const address = qrl.QRLAddress.fromBytes(stack.pop().toBytes64())
+            const address = qrl.Address.fromBytes(stack.pop().toBytes64())
             gasUsed = this.chargeAccountAccess(gasUsed, message.gasLimit, address)
-            stack.push(QRLUint512.fromBigInt(await this.stateManager.getBalance(address)))
+            stack.push(Uint512.fromBigInt(await this.stateManager.getBalance(address)))
             break
           }
           case 0x32:
@@ -273,15 +273,15 @@ export class QRLInterpreter {
             pushAddress(stack, message.caller)
             break
           case 0x34:
-            stack.push(QRLUint512.fromBigInt(message.value))
+            stack.push(Uint512.fromBigInt(message.value))
             break
           case 0x35: {
             const offset = toDataOffset(stack.pop())
-            stack.push(QRLUint512.fromBytes(readPadded(message.data, offset, 64)))
+            stack.push(Uint512.fromBytes(readPadded(message.data, offset, 64)))
             break
           }
           case 0x36:
-            stack.push(QRLUint512.fromBigInt(BigInt(message.data.length)))
+            stack.push(Uint512.fromBigInt(BigInt(message.data.length)))
             break
           case 0x37: {
             const memOffsetWord = stack.pop()
@@ -295,7 +295,7 @@ export class QRLInterpreter {
             break
           }
           case 0x38:
-            stack.push(QRLUint512.fromBigInt(BigInt(code.length)))
+            stack.push(Uint512.fromBigInt(BigInt(code.length)))
             break
           case 0x39: {
             const memOffsetWord = stack.pop()
@@ -309,16 +309,16 @@ export class QRLInterpreter {
             break
           }
           case 0x3a:
-            stack.push(QRLUint512.fromBigInt(this.context.gasPrice))
+            stack.push(Uint512.fromBigInt(this.context.gasPrice))
             break
           case 0x3b: {
-            const address = qrl.QRLAddress.fromBytes(stack.pop().toBytes64())
+            const address = qrl.Address.fromBytes(stack.pop().toBytes64())
             gasUsed = this.chargeAccountAccess(gasUsed, message.gasLimit, address)
-            stack.push(QRLUint512.fromBigInt(BigInt(await this.stateManager.getCodeSize(address))))
+            stack.push(Uint512.fromBigInt(BigInt(await this.stateManager.getCodeSize(address))))
             break
           }
           case 0x3c: {
-            const address = qrl.QRLAddress.fromBytes(stack.pop().toBytes64())
+            const address = qrl.Address.fromBytes(stack.pop().toBytes64())
             const memOffsetWord = stack.pop()
             const codeOffset = toDataOffset(stack.pop())
             const { offset: memOffset, size } = toMemoryRange(memOffsetWord, stack.pop())
@@ -335,7 +335,7 @@ export class QRLInterpreter {
             break
           }
           case 0x3d:
-            stack.push(QRLUint512.fromBigInt(BigInt(returnData.length)))
+            stack.push(Uint512.fromBigInt(BigInt(returnData.length)))
             break
           case 0x3e: {
             const memOffsetWord = stack.pop()
@@ -350,14 +350,14 @@ export class QRLInterpreter {
             break
           }
           case 0x3f: {
-            const address = qrl.QRLAddress.fromBytes(stack.pop().toBytes64())
+            const address = qrl.Address.fromBytes(stack.pop().toBytes64())
             gasUsed = this.chargeAccountAccess(gasUsed, message.gasLimit, address)
             const account = await this.stateManager.getAccount(address)
             // The 64-byte Keccak-512 code hash, or zero for an empty account.
             stack.push(
               account === undefined || account.isEmpty()
-                ? QRLUint512.zero()
-                : QRLUint512.fromBytes(account.codeHash),
+                ? Uint512.zero()
+                : Uint512.fromBytes(account.codeHash),
             )
             break
           }
@@ -371,32 +371,32 @@ export class QRLInterpreter {
                 ? this.context.blockHashes.get(blockNumber)
                 : undefined
             // A block hash is 64 bytes: it fills the whole word.
-            stack.push(hash === undefined ? QRLUint512.zero() : QRLUint512.fromBytes(hash))
+            stack.push(hash === undefined ? Uint512.zero() : Uint512.fromBytes(hash))
             break
           }
           case 0x41:
             pushAddress(stack, this.context.coinbase)
             break
           case 0x42:
-            stack.push(QRLUint512.fromBigInt(this.context.timestamp))
+            stack.push(Uint512.fromBigInt(this.context.timestamp))
             break
           case 0x43:
-            stack.push(QRLUint512.fromBigInt(this.context.blockNumber))
+            stack.push(Uint512.fromBigInt(this.context.blockNumber))
             break
           case 0x44:
-            stack.push(QRLUint512.fromBigInt(this.context.prevRandao))
+            stack.push(Uint512.fromBigInt(this.context.prevRandao))
             break
           case 0x45:
-            stack.push(QRLUint512.fromBigInt(this.context.gasLimit))
+            stack.push(Uint512.fromBigInt(this.context.gasLimit))
             break
           case 0x46:
-            stack.push(QRLUint512.fromBigInt(this.context.chainId))
+            stack.push(Uint512.fromBigInt(this.context.chainId))
             break
           case 0x47:
-            stack.push(QRLUint512.fromBigInt(await this.stateManager.getBalance(message.to)))
+            stack.push(Uint512.fromBigInt(await this.stateManager.getBalance(message.to)))
             break
           case 0x48:
-            stack.push(QRLUint512.fromBigInt(this.context.baseFee))
+            stack.push(Uint512.fromBigInt(this.context.baseFee))
             break
           case 0x50:
             stack.pop()
@@ -430,23 +430,21 @@ export class QRLInterpreter {
           case 0x54: {
             const key = stack.peek().toBytes64()
             const warmAccess = this.gasState.accessList.hasSlot(message.to, key)
-            gasUsed = consumeGas(gasUsed, message.gasLimit, qrlSLoadDynamicGas(warmAccess))
+            gasUsed = consumeGas(gasUsed, message.gasLimit, sLoadDynamicGas(warmAccess))
             this.gasState.accessList.addSlot(message.to, key)
-            stack.replaceTop(
-              QRLUint512.fromBytes(await this.stateManager.getStorage(message.to, key)),
-            )
+            stack.replaceTop(Uint512.fromBytes(await this.stateManager.getStorage(message.to, key)))
             break
           }
           case 0x55: {
             if (message.isStatic) {
-              throw new QRLVMError('QRL static execution cannot write storage')
+              throw new VMError('QRL static execution cannot write storage')
             }
             const key = stack.pop().toBytes64()
             const value = stack.pop().toBytes64()
             const warmAccess = this.gasState.accessList.hasSlot(message.to, key)
             const current = await this.stateManager.getStorage(message.to, key)
             const original = await this.getOriginalStorage(message.to, key, current)
-            const { gasCost, refundDelta } = qrlSStoreDynamicGas({
+            const { gasCost, refundDelta } = sStoreDynamicGas({
               gasRemaining: gasRemaining(message.gasLimit, gasUsed),
               currentEqualsValue: equalBytes(current, value),
               originalEqualsCurrent: equalBytes(original, current),
@@ -480,26 +478,24 @@ export class QRLInterpreter {
             break
           }
           case 0x58:
-            stack.push(QRLUint512.fromBigInt(BigInt(opcodePc)))
+            stack.push(Uint512.fromBigInt(BigInt(opcodePc)))
             break
           case 0x59:
-            stack.push(QRLUint512.fromBigInt(BigInt(memory.length())))
+            stack.push(Uint512.fromBigInt(BigInt(memory.length())))
             break
           case 0x5a:
-            stack.push(QRLUint512.fromBigInt(message.gasLimit - gasUsed))
+            stack.push(Uint512.fromBigInt(message.gasLimit - gasUsed))
             break
           case 0x5b:
             break
           case 0x5c: {
             const key = stack.peek().toBytes64()
-            stack.replaceTop(
-              QRLUint512.fromBytes(this.gasState.transientStorage.get(message.to, key)),
-            )
+            stack.replaceTop(Uint512.fromBytes(this.gasState.transientStorage.get(message.to, key)))
             break
           }
           case 0x5d: {
             if (message.isStatic) {
-              throw new QRLVMError('QRL static execution cannot write transient storage')
+              throw new VMError('QRL static execution cannot write transient storage')
             }
             const key = stack.pop().toBytes64()
             const value = stack.pop().toBytes64()
@@ -525,7 +521,7 @@ export class QRLInterpreter {
             break
           }
           case 0x5f:
-            stack.push(QRLUint512.zero())
+            stack.push(Uint512.zero())
             break
           case 0xc0:
           case 0xc1:
@@ -553,7 +549,7 @@ export class QRLInterpreter {
               initCodeSizeBytes: args.size,
               memoryTargetBytes: memoryTarget(args.offset, args.size),
             })
-            const childGasLimit = qrlChildCallGas(
+            const childGasLimit = childCallGas(
               gasRemaining(message.gasLimit, gasUsed),
               0n,
               message.gasLimit,
@@ -571,14 +567,14 @@ export class QRLInterpreter {
               pushAddress(stack, create.address)
             } else {
               returnData = create.result.returnValue
-              stack.push(QRLUint512.zero())
+              stack.push(Uint512.zero())
             }
             break
           }
           case 0xf1: {
             const args = popCallArgs(stack)
             const warmAccess = this.isWarmAccount(args.target)
-            const callGasCost = qrlDynamicGas(opcode, {
+            const callGasCost = dynamicGas(opcode, {
               memoryCurrentBytes: memory.length(),
               callInputOffset: args.inOffset,
               callInputSizeBytes: args.inSize,
@@ -588,14 +584,14 @@ export class QRLInterpreter {
               createsAccount: args.value !== 0n && (await this.isEmptyAccount(args.target)),
               warmAccess,
             })
-            const forwardedGas = qrlChildCallGas(
+            const forwardedGas = childCallGas(
               gasRemaining(message.gasLimit, gasUsed),
               callGasCost,
               args.gasLimit,
             )
             // A transfer of value gives the callee a stipend on top of the gas
             // the caller forwards and pays for.
-            const stipend = args.value !== 0n ? QRL_GAS.callStipend : 0n
+            const stipend = args.value !== 0n ? GAS.callStipend : 0n
             gasUsed = consumeGas(gasUsed, message.gasLimit, callGasCost)
             expandCallMemory(memory, args)
             this.markWarmAccount(args.target)
@@ -614,13 +610,13 @@ export class QRLInterpreter {
             if (result.exceptionError === undefined) {
               logs.push(...(result.logs ?? []).map(copyExecutionLog))
             }
-            stack.push(result.exceptionError === undefined ? QRLUint512.one() : QRLUint512.zero())
+            stack.push(result.exceptionError === undefined ? Uint512.one() : Uint512.zero())
             break
           }
           case 0xf4: {
             const args = popStaticCallArgs(stack)
             const warmAccess = this.isWarmAccount(args.target)
-            const callGasCost = qrlDynamicGas(opcode, {
+            const callGasCost = dynamicGas(opcode, {
               memoryCurrentBytes: memory.length(),
               callInputOffset: args.inOffset,
               callInputSizeBytes: args.inSize,
@@ -628,7 +624,7 @@ export class QRLInterpreter {
               callOutputSizeBytes: args.outSize,
               warmAccess,
             })
-            const childGasLimit = qrlChildCallGas(
+            const childGasLimit = childCallGas(
               gasRemaining(message.gasLimit, gasUsed),
               callGasCost,
               args.gasLimit,
@@ -650,7 +646,7 @@ export class QRLInterpreter {
             if (result.exceptionError === undefined) {
               logs.push(...(result.logs ?? []).map(copyExecutionLog))
             }
-            stack.push(result.exceptionError === undefined ? QRLUint512.one() : QRLUint512.zero())
+            stack.push(result.exceptionError === undefined ? Uint512.one() : Uint512.zero())
             break
           }
           case 0xf5: {
@@ -660,7 +656,7 @@ export class QRLInterpreter {
               initCodeSizeBytes: args.size,
               memoryTargetBytes: memoryTarget(args.offset, args.size),
             })
-            const childGasLimit = qrlChildCallGas(
+            const childGasLimit = childCallGas(
               gasRemaining(message.gasLimit, gasUsed),
               0n,
               message.gasLimit,
@@ -679,14 +675,14 @@ export class QRLInterpreter {
               pushAddress(stack, create.address)
             } else {
               returnData = create.result.returnValue
-              stack.push(QRLUint512.zero())
+              stack.push(Uint512.zero())
             }
             break
           }
           case 0xfa: {
             const args = popStaticCallArgs(stack)
             const warmAccess = this.isWarmAccount(args.target)
-            const callGasCost = qrlDynamicGas(opcode, {
+            const callGasCost = dynamicGas(opcode, {
               memoryCurrentBytes: memory.length(),
               callInputOffset: args.inOffset,
               callInputSizeBytes: args.inSize,
@@ -694,7 +690,7 @@ export class QRLInterpreter {
               callOutputSizeBytes: args.outSize,
               warmAccess,
             })
-            const childGasLimit = qrlChildCallGas(
+            const childGasLimit = childCallGas(
               gasRemaining(message.gasLimit, gasUsed),
               callGasCost,
               args.gasLimit,
@@ -716,7 +712,7 @@ export class QRLInterpreter {
             if (result.exceptionError === undefined) {
               logs.push(...(result.logs ?? []).map(copyExecutionLog))
             }
-            stack.push(result.exceptionError === undefined ? QRLUint512.one() : QRLUint512.zero())
+            stack.push(result.exceptionError === undefined ? Uint512.one() : Uint512.zero())
             break
           }
           case 0xf3: {
@@ -740,12 +736,12 @@ export class QRLInterpreter {
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               memoryTargetBytes: memoryTarget(offset, size),
             })
-            throw new QRLVMRevert(memory.getCopy(offset, size))
+            throw new VMRevert(memory.getCopy(offset, size))
           }
           case 0xfe:
-            throw new QRLVMError('QRL invalid opcode')
+            throw new VMError('QRL invalid opcode')
           default:
-            throw new QRLVMError(`Unsupported QRL opcode=0x${opcode.toString(16).padStart(2, '0')}`)
+            throw new VMError(`Unsupported QRL opcode=0x${opcode.toString(16).padStart(2, '0')}`)
         }
       }
 
@@ -764,8 +760,8 @@ export class QRLInterpreter {
       this.gasState.transientStorage.revertTo(transientSnapshot)
       this.gasState.accessList.revertTo(accessSnapshot)
       const exceptionError =
-        error instanceof QRLVMError ? error : new QRLVMError((error as Error).message)
-      const reverted = error instanceof QRLVMRevert
+        error instanceof VMError ? error : new VMError((error as Error).message)
+      const reverted = error instanceof VMRevert
       return {
         returnValue: reverted ? error.returnValue : new Uint8Array(0),
         gasUsed: reverted ? gasUsed : message.gasLimit,
@@ -777,24 +773,24 @@ export class QRLInterpreter {
     }
   }
 
-  private chargeAccountAccess(gasUsed: bigint, gasLimit: bigint, address: qrl.QRLAddress): bigint {
+  private chargeAccountAccess(gasUsed: bigint, gasLimit: bigint, address: qrl.Address): bigint {
     const warmAccess = this.isWarmAccount(address)
     this.markWarmAccount(address)
     if (warmAccess) {
       return gasUsed
     }
-    return consumeGas(gasUsed, gasLimit, QRL_GAS.coldAccountAccess - QRL_GAS.warmStorageRead)
+    return consumeGas(gasUsed, gasLimit, GAS.coldAccountAccess - GAS.warmStorageRead)
   }
 
-  private isWarmAccount(address: qrl.QRLAddress): boolean {
+  private isWarmAccount(address: qrl.Address): boolean {
     return this.gasState.accessList.hasAccount(address)
   }
 
-  private markWarmAccount(address: qrl.QRLAddress): void {
+  private markWarmAccount(address: qrl.Address): void {
     this.gasState.accessList.addAccount(address)
   }
 
-  private async isEmptyAccount(address: qrl.QRLAddress): Promise<boolean> {
+  private async isEmptyAccount(address: qrl.Address): Promise<boolean> {
     return (
       (await this.stateManager.getNonce(address)) === 0n &&
       (await this.stateManager.getBalance(address)) === 0n &&
@@ -803,7 +799,7 @@ export class QRLInterpreter {
   }
 
   private async getOriginalStorage(
-    address: qrl.QRLAddress,
+    address: qrl.Address,
     key: Uint8Array,
     current: Uint8Array,
   ): Promise<Uint8Array> {
@@ -817,7 +813,7 @@ export class QRLInterpreter {
     return new Uint8Array(original)
   }
 
-  private async runNestedCreate(options: QRLNestedCreateOptions): Promise<QRLNestedCreateResult> {
+  private async runNestedCreate(options: NestedCreateOptions): Promise<NestedCreateResult> {
     const listener = this.traceListener
     if (listener?.enterFrame !== undefined) {
       try {
@@ -833,7 +829,7 @@ export class QRLInterpreter {
         // Tracing must never affect execution.
       }
     }
-    let nested: QRLNestedCreateResult
+    let nested: NestedCreateResult
     try {
       nested = await this.runNestedCreateInner(options)
     } catch (error) {
@@ -845,7 +841,7 @@ export class QRLInterpreter {
             returnValue: new Uint8Array(0),
             gasUsed: options.gasLimit,
             exceptionError:
-              error instanceof QRLVMError ? error : new QRLVMError((error as Error).message),
+              error instanceof VMError ? error : new VMError((error as Error).message),
           })
         } catch {
           // Tracing must never affect execution.
@@ -868,16 +864,14 @@ export class QRLInterpreter {
     return nested
   }
 
-  private async runNestedCreateInner(
-    options: QRLNestedCreateOptions,
-  ): Promise<QRLNestedCreateResult> {
+  private async runNestedCreateInner(options: NestedCreateOptions): Promise<NestedCreateResult> {
     // A static frame fails on the attempt, whatever would become of it.
     if (options.message.isStatic) {
-      throw new QRLVMError('QRL static execution cannot create contracts')
+      throw new VMError('QRL static execution cannot create contracts')
     }
-    if (options.message.depth >= QRL_CALL_CREATE_DEPTH) {
+    if (options.message.depth >= CALL_CREATE_DEPTH) {
       return nestedCreateError(
-        qrl.QRLAddress.zero(),
+        qrl.Address.zero(),
         options.gasLimit,
         'QRL call/create depth exceeded',
       )
@@ -886,9 +880,9 @@ export class QRLInterpreter {
     const creator = options.message.to
     const address =
       options.kind === 'create'
-        ? qrl.createQRLContractAddress(creator, await this.stateManager.getNonce(creator))
-        : qrl.createQRLContractAddress2(creator, options.salt!, keccak_512(options.initCode))
-    const context: QRLExecutionContext = {
+        ? qrl.createContractAddress(creator, await this.stateManager.getNonce(creator))
+        : qrl.createContractAddress2(creator, options.salt!, keccak_512(options.initCode))
+    const context: ExecutionContext = {
       ...this.context,
       caller: creator,
       address,
@@ -920,14 +914,14 @@ export class QRLInterpreter {
         await this.stateManager.addBalance(address, options.value)
       }
 
-      const result = await new QRLInterpreter({
+      const result = await new Interpreter({
         stateManager: this.stateManager,
         context,
         gasState: this.gasState,
         allowUnlimitedContractSize: this.allowUnlimitedContractSize,
         traceListener: this.traceListener,
       }).run(
-        new QRLMessage({
+        new Message({
           caller: creator,
           to: address,
           value: options.value,
@@ -957,7 +951,7 @@ export class QRLInterpreter {
 
       // A creation that cannot pay for storing its code fails and loses its
       // gas.
-      const depositGas = qrlCodeDepositGas(result.returnValue.length)
+      const depositGas = codeDepositGas(result.returnValue.length)
       if (result.gasRemaining < depositGas) {
         await this.stateManager.revert()
         this.gasState.gasRefund = gasRefundSnapshot
@@ -992,14 +986,13 @@ export class QRLInterpreter {
           gasUsed: options.gasLimit,
           gasRemaining: 0n,
           gasRefund: 0n,
-          exceptionError:
-            error instanceof QRLVMError ? error : new QRLVMError((error as Error).message),
+          exceptionError: error instanceof VMError ? error : new VMError((error as Error).message),
         },
       }
     }
   }
 
-  private async runNestedCall(options: QRLNestedCallOptions): Promise<QRLExecutionResult> {
+  private async runNestedCall(options: NestedCallOptions): Promise<ExecutionResult> {
     const listener = this.traceListener
     if (listener?.enterFrame !== undefined) {
       try {
@@ -1016,7 +1009,7 @@ export class QRLInterpreter {
         // Tracing must never affect execution.
       }
     }
-    let result: QRLExecutionResult
+    let result: ExecutionResult
     try {
       result = await this.runNestedCallInner(options)
     } catch (error) {
@@ -1028,7 +1021,7 @@ export class QRLInterpreter {
             returnValue: new Uint8Array(0),
             gasUsed: options.gasLimit,
             exceptionError:
-              error instanceof QRLVMError ? error : new QRLVMError((error as Error).message),
+              error instanceof VMError ? error : new VMError((error as Error).message),
           })
         } catch {
           // Tracing must never affect execution.
@@ -1050,12 +1043,12 @@ export class QRLInterpreter {
     return result
   }
 
-  private async runNestedCallInner(options: QRLNestedCallOptions): Promise<QRLExecutionResult> {
+  private async runNestedCallInner(options: NestedCallOptions): Promise<ExecutionResult> {
     // A static frame fails on the attempt, whatever would become of it.
     if (options.kind === 'call' && options.isStatic && options.value !== 0n) {
-      throw new QRLVMError('QRL static execution cannot transfer value')
+      throw new VMError('QRL static execution cannot transfer value')
     }
-    if (options.message.depth >= QRL_CALL_CREATE_DEPTH) {
+    if (options.message.depth >= CALL_CREATE_DEPTH) {
       return nestedCallError(
         options.gasLimit,
         'QRL call/create depth exceeded',
@@ -1078,7 +1071,7 @@ export class QRLInterpreter {
     const isDelegateCall = options.kind === 'delegatecall'
     const address = isDelegateCall ? options.message.to : options.target
     const caller = isDelegateCall ? options.message.caller : options.message.to
-    const context: QRLExecutionContext = {
+    const context: ExecutionContext = {
       ...this.context,
       caller,
       address,
@@ -1097,7 +1090,7 @@ export class QRLInterpreter {
         await this.stateManager.touchAccount(options.target)
       }
 
-      if (isQRLPrecompile(options.target)) {
+      if (isPrecompile(options.target)) {
         if (this.traceListener?.precompile !== undefined) {
           try {
             this.traceListener.precompile({
@@ -1108,7 +1101,7 @@ export class QRLInterpreter {
             // Tracing must never affect execution.
           }
         }
-        const result = runQRLPrecompile(
+        const result = runPrecompile(
           options.target,
           options.input,
           options.gasLimit,
@@ -1127,14 +1120,14 @@ export class QRLInterpreter {
       }
 
       const code = await this.stateManager.getCode(options.target)
-      const result = await new QRLInterpreter({
+      const result = await new Interpreter({
         stateManager: this.stateManager,
         context,
         gasState: this.gasState,
         allowUnlimitedContractSize: this.allowUnlimitedContractSize,
         traceListener: this.traceListener,
       }).run(
-        new QRLMessage({
+        new Message({
           caller,
           to: address,
           value: options.value,
@@ -1166,15 +1159,14 @@ export class QRLInterpreter {
         gasUsed: options.gasLimit,
         gasRemaining: 0n,
         gasRefund: 0n,
-        exceptionError:
-          error instanceof QRLVMError ? error : new QRLVMError((error as Error).message),
+        exceptionError: error instanceof VMError ? error : new VMError((error as Error).message),
       }
     }
   }
 }
 
-function createGasState(options: QRLInterpreterOptions): QRLGasState {
-  const accessList = new QRLAccessList()
+function createGasState(options: InterpreterOptions): GasState {
+  const accessList = new AccessList()
   for (const address of options.warmedAccounts ?? []) {
     accessList.addAccount(address)
   }
@@ -1185,26 +1177,26 @@ function createGasState(options: QRLInterpreterOptions): QRLGasState {
   return {
     accessList,
     originalStorage: new Map(),
-    transientStorage: new QRLTransientStorage(),
+    transientStorage: new TransientStorage(),
     gasRefund: 0n,
   }
 }
 
-function nestedCallError(gasLimit: bigint, message: string, gasRefund: bigint): QRLExecutionResult {
+function nestedCallError(gasLimit: bigint, message: string, gasRefund: bigint): ExecutionResult {
   return {
     returnValue: new Uint8Array(0),
     gasUsed: 0n,
     gasRemaining: gasLimit,
     gasRefund,
-    exceptionError: new QRLVMError(message),
+    exceptionError: new VMError(message),
   }
 }
 
 function nestedCreateError(
-  address: qrl.QRLAddress,
+  address: qrl.Address,
   gasLimit: bigint,
   message: string,
-): QRLNestedCreateResult {
+): NestedCreateResult {
   return {
     address,
     result: {
@@ -1212,7 +1204,7 @@ function nestedCreateError(
       gasUsed: 0n,
       gasRemaining: gasLimit,
       gasRefund: 0n,
-      exceptionError: new QRLVMError(message),
+      exceptionError: new VMError(message),
     },
   }
 }
@@ -1220,10 +1212,10 @@ function nestedCreateError(
 // A creation that fails for another reason than a revert of its init code
 // loses the gas it was given.
 function nestedCreateFailure(
-  address: qrl.QRLAddress,
+  address: qrl.Address,
   gasLimit: bigint,
   message: string,
-): QRLNestedCreateResult {
+): NestedCreateResult {
   return {
     address,
     result: {
@@ -1231,19 +1223,19 @@ function nestedCreateFailure(
       gasUsed: gasLimit,
       gasRemaining: 0n,
       gasRefund: 0n,
-      exceptionError: new QRLVMError(message),
+      exceptionError: new VMError(message),
     },
   }
 }
 
 function success(
-  stack: QRLStack,
+  stack: Stack,
   gasLimit: bigint,
   gasUsed: bigint,
   gasRefund: bigint,
   returnValue = new Uint8Array(0),
-  logs: readonly QRLExecutionLog[] = [],
-): QRLExecutionResult {
+  logs: readonly ExecutionLog[] = [],
+): ExecutionResult {
   return {
     returnValue,
     gasUsed,
@@ -1255,10 +1247,10 @@ function success(
 }
 
 function isValidDeployedCode(code: Uint8Array): boolean {
-  return code.length <= QRL_MAX_CODE_SIZE && code[0] !== 0xef
+  return code.length <= MAX_CODE_SIZE && code[0] !== 0xef
 }
 
-function storageAccessKey(address: qrl.QRLAddress, key: Uint8Array): string {
+function storageAccessKey(address: qrl.Address, key: Uint8Array): string {
   return address.toHex() + ':' + bytesToHex(key)
 }
 
@@ -1286,13 +1278,13 @@ function chargeDynamicGas(
   gasUsed: bigint,
   gasLimit: bigint,
   opcode: number,
-  memory: QRLMemory,
-  options: Parameters<typeof qrlDynamicGas>[1],
+  memory: Memory,
+  options: Parameters<typeof dynamicGas>[1],
 ): bigint {
   return consumeGas(
     gasUsed,
     gasLimit,
-    qrlDynamicGas(opcode, {
+    dynamicGas(opcode, {
       ...options,
       memoryCurrentBytes: memory.length(),
     }),
@@ -1302,7 +1294,7 @@ function chargeDynamicGas(
 function consumeGas(gasUsed: bigint, gasLimit: bigint, gasCost: bigint): bigint {
   const nextGasUsed = gasUsed + gasCost
   if (nextGasUsed > gasLimit) {
-    throw new QRLVMError('QRL out of gas')
+    throw new VMError('QRL out of gas')
   }
   return nextGasUsed
 }
@@ -1318,22 +1310,19 @@ function memoryTarget(offset: number, size: number): bigint {
   return BigInt(offset) + BigInt(size)
 }
 
-function exponentByteLength(exponent: QRLUint512): number {
+function exponentByteLength(exponent: Uint512): number {
   const bytes = exponent.toBytes64()
   const firstNonZero = bytes.findIndex((byte) => byte !== 0)
   return firstNonZero === -1 ? 0 : bytes.length - firstNonZero
 }
 
-function binary(stack: QRLStack, op: (a: QRLUint512, b: QRLUint512) => QRLUint512): void {
+function binary(stack: Stack, op: (a: Uint512, b: Uint512) => Uint512): void {
   const a = stack.pop()
   const b = stack.pop()
   stack.push(op(a, b))
 }
 
-function ternary(
-  stack: QRLStack,
-  op: (a: QRLUint512, b: QRLUint512, c: QRLUint512) => QRLUint512,
-): void {
+function ternary(stack: Stack, op: (a: Uint512, b: Uint512, c: Uint512) => Uint512): void {
   const a = stack.pop()
   const b = stack.pop()
   const c = stack.pop()
@@ -1342,12 +1331,12 @@ function ternary(
 
 // Init code over the limit fails the creating frame, not only the creation.
 function assertInitCodeSize(size: number): void {
-  if (size > QRL_MAX_INIT_CODE_SIZE) {
-    throw new QRLVMError('QRL init code size exceeds limit')
+  if (size > MAX_INIT_CODE_SIZE) {
+    throw new VMError('QRL init code size exceeds limit')
   }
 }
 
-function popCreateArgs(stack: QRLStack): {
+function popCreateArgs(stack: Stack): {
   value: bigint
   offset: number
   size: number
@@ -1358,7 +1347,7 @@ function popCreateArgs(stack: QRLStack): {
   }
 }
 
-function popCreate2Args(stack: QRLStack): {
+function popCreate2Args(stack: Stack): {
   value: bigint
   offset: number
   size: number
@@ -1371,9 +1360,9 @@ function popCreate2Args(stack: QRLStack): {
   }
 }
 
-function popCallArgs(stack: QRLStack): {
+function popCallArgs(stack: Stack): {
   gasLimit: bigint
-  target: qrl.QRLAddress
+  target: qrl.Address
   value: bigint
   inOffset: number
   inSize: number
@@ -1381,7 +1370,7 @@ function popCallArgs(stack: QRLStack): {
   outSize: number
 } {
   const gasLimit = stack.pop().toBigInt()
-  const target = qrl.QRLAddress.fromBytes(stack.pop().toBytes64())
+  const target = qrl.Address.fromBytes(stack.pop().toBytes64())
   const value = stack.pop().toBigInt()
   const input = toMemoryRange(stack.pop(), stack.pop())
   const output = toMemoryRange(stack.pop(), stack.pop())
@@ -1396,16 +1385,16 @@ function popCallArgs(stack: QRLStack): {
   }
 }
 
-function popStaticCallArgs(stack: QRLStack): {
+function popStaticCallArgs(stack: Stack): {
   gasLimit: bigint
-  target: qrl.QRLAddress
+  target: qrl.Address
   inOffset: number
   inSize: number
   outOffset: number
   outSize: number
 } {
   const gasLimit = stack.pop().toBigInt()
-  const target = qrl.QRLAddress.fromBytes(stack.pop().toBytes64())
+  const target = qrl.Address.fromBytes(stack.pop().toBytes64())
   const input = toMemoryRange(stack.pop(), stack.pop())
   const output = toMemoryRange(stack.pop(), stack.pop())
   return {
@@ -1421,7 +1410,7 @@ function popStaticCallArgs(stack: QRLStack): {
 // The output region is part of memory even when the callee returns less
 // than fills it.
 function expandCallMemory(
-  memory: QRLMemory,
+  memory: Memory,
   args: { inOffset: number; inSize: number; outOffset: number; outSize: number },
 ): void {
   const input = memoryTarget(args.inOffset, args.inSize)
@@ -1430,10 +1419,10 @@ function expandCallMemory(
 }
 
 function copyCallReturnData(
-  memory: QRLMemory,
+  memory: Memory,
   outOffset: number,
   outSize: number,
-  result: QRLExecutionResult,
+  result: ExecutionResult,
 ): Uint8Array {
   const returnData = new Uint8Array(result.returnValue)
   const copySize = Math.min(outSize, returnData.length)
@@ -1444,13 +1433,13 @@ function copyCallReturnData(
 }
 
 function popLog(
-  stack: QRLStack,
+  stack: Stack,
   topicCount: number,
-  address: qrl.QRLAddress,
+  address: qrl.Address,
   isStatic: boolean,
-): QRLExecutionLog & { offset: number; dataSize: number } {
+): ExecutionLog & { offset: number; dataSize: number } {
   if (isStatic) {
-    throw new QRLVMError('QRL static execution cannot emit logs')
+    throw new VMError('QRL static execution cannot emit logs')
   }
   const { offset, size: dataSize } = toMemoryRange(stack.pop(), stack.pop())
   const topics: Uint8Array[] = []
@@ -1458,7 +1447,7 @@ function popLog(
     topics.push(stack.pop().toBytes64())
   }
   return {
-    address: qrl.QRLAddress.fromBytes(address.toBytes()),
+    address: qrl.Address.fromBytes(address.toBytes()),
     topics,
     data: new Uint8Array(0),
     offset,
@@ -1466,29 +1455,29 @@ function popLog(
   }
 }
 
-function copyExecutionLog(log: QRLExecutionLog): QRLExecutionLog {
+function copyExecutionLog(log: ExecutionLog): ExecutionLog {
   return {
-    address: qrl.QRLAddress.fromBytes(log.address.toBytes()),
+    address: qrl.Address.fromBytes(log.address.toBytes()),
     topics: log.topics.map((topic) => new Uint8Array(topic)),
     data: new Uint8Array(log.data),
   }
 }
 
-function pushAddress(stack: QRLStack, address: qrl.QRLAddress): void {
-  stack.push(QRLUint512.fromBytes(address.toBytes()))
+function pushAddress(stack: Stack, address: qrl.Address): void {
+  stack.push(Uint512.fromBytes(address.toBytes()))
 }
 
-function toSafeNumber(value: QRLUint512): number {
+function toSafeNumber(value: Uint512): number {
   const bigint = value.toBigInt()
   if (bigint > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new QRLVMError(`QRL value exceeds safe JS integer=${bigint.toString()}`)
+    throw new VMError(`QRL value exceeds safe JS integer=${bigint.toString()}`)
   }
   return Number(bigint)
 }
 
 // A range of memory, from its offset and size on the stack. An empty range
 // touches no memory, so its offset can be any word.
-function toMemoryRange(offset: QRLUint512, size: QRLUint512): { offset: number; size: number } {
+function toMemoryRange(offset: Uint512, size: Uint512): { offset: number; size: number } {
   const sizeBytes = toSafeNumber(size)
   if (sizeBytes === 0) {
     return { offset: 0, size: 0 }
@@ -1498,7 +1487,7 @@ function toMemoryRange(offset: QRLUint512, size: QRLUint512): { offset: number; 
 
 // An offset into call data or code, which read as zeros past their end
 // however far the offset lies beyond it.
-function toDataOffset(value: QRLUint512): number {
+function toDataOffset(value: Uint512): number {
   const offset = value.toBigInt()
   return offset > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(offset)
 }
@@ -1517,7 +1506,7 @@ function readReturnData(
   size: number,
 ): Uint8Array {
   if (offset + size > source.length) {
-    throw new QRLVMError(
+    throw new VMError(
       `QRL return data copy out of bounds offset=${offset} size=${size} length=${source.length}`,
     )
   }
@@ -1539,6 +1528,6 @@ function collectJumpdests(code: Uint8Array): Set<number> {
 
 function assertJumpdest(jumpdests: Set<number>, dest: number): void {
   if (!jumpdests.has(dest)) {
-    throw new QRLVMError(`Invalid QRL jump destination=${dest}`)
+    throw new VMError(`Invalid QRL jump destination=${dest}`)
   }
 }

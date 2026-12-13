@@ -1,19 +1,19 @@
 import { qrl as blockQrl } from '@theqrl/block'
 import { bytesToHex, equalsBytes } from '@theqrl/util'
 
-import { qrlBlockchainError } from './errors.ts'
+import { blockchainError } from './errors.ts'
 
 /** The number of blocks before a block that BLOCKHASH answers for. */
-export const QRL_BLOCK_HASH_WINDOW = 256
+export const BLOCK_HASH_WINDOW = 256
 
-export interface QRLBlockchainOptions {
+export interface BlockchainOptions {
   /** The block the chain starts with. */
-  genesisBlock: blockQrl.QRLBlock
+  genesisBlock: blockQrl.Block
   /** Whether a block is checked by the rules of go-qrl when it is put. It is, unless this is false. */
   validateBlocks?: boolean
 }
 
-export interface QRLPutBlockOptions {
+export interface PutBlockOptions {
   /** Whether the block becomes the head of the chain. It does, unless this is false. */
   setHead?: boolean
 }
@@ -26,17 +26,17 @@ export interface QRLPutBlockOptions {
  * The blockchain runs no block. Whether the transactions of a block give the
  * result its header has is for the VM to say.
  */
-export class QRLBlockchain {
-  public readonly genesisBlock: blockQrl.QRLBlock
+export class Blockchain {
+  public readonly genesisBlock: blockQrl.Block
 
   private readonly validateBlocks: boolean
   /** The blocks of the chain and of its side chains, by their hash. */
-  private readonly blocks = new Map<string, blockQrl.QRLBlock>()
+  private readonly blocks = new Map<string, blockQrl.Block>()
   /** The hashes of the canonical chain, by the number of their block. */
   private readonly canonical = new Map<bigint, string>()
-  private head: blockQrl.QRLBlock
+  private head: blockQrl.Block
 
-  public constructor(options: QRLBlockchainOptions) {
+  public constructor(options: BlockchainOptions) {
     this.genesisBlock = options.genesisBlock
     this.validateBlocks = options.validateBlocks ?? true
     this.head = this.genesisBlock
@@ -46,8 +46,8 @@ export class QRLBlockchain {
   }
 
   /** A blockchain with the same blocks and the same head, which is changed without this one. */
-  public shallowCopy(): QRLBlockchain {
-    const copy = new QRLBlockchain({
+  public shallowCopy(): Blockchain {
+    const copy = new Blockchain({
       genesisBlock: this.genesisBlock,
       validateBlocks: this.validateBlocks,
     })
@@ -62,12 +62,12 @@ export class QRLBlockchain {
   }
 
   /** The block with a hash, or the block of the canonical chain with a number. */
-  public async getBlock(blockId: Uint8Array | bigint | number): Promise<blockQrl.QRLBlock> {
+  public async getBlock(blockId: Uint8Array | bigint | number): Promise<blockQrl.Block> {
     const hash =
       blockId instanceof Uint8Array ? hashKey(blockId) : this.canonical.get(BigInt(blockId))
     const block = hash === undefined ? undefined : this.blocks.get(hash)
     if (block === undefined) {
-      throw qrlBlockchainError(
+      throw blockchainError(
         'BLOCK_NOT_FOUND',
         `QRL blockchain has no block ${blockId instanceof Uint8Array ? bytesToHex(blockId) : blockId}`,
       )
@@ -81,16 +81,16 @@ export class QRLBlockchain {
   }
 
   /** The head of the canonical chain. */
-  public async getCanonicalHeadBlock(): Promise<blockQrl.QRLBlock> {
+  public async getCanonicalHeadBlock(): Promise<blockQrl.Block> {
     return this.head
   }
 
-  public async getCanonicalHeadHeader(): Promise<blockQrl.QRLBlockHeader> {
+  public async getCanonicalHeadHeader(): Promise<blockQrl.BlockHeader> {
     return this.head.header
   }
 
   /** The header of the block of the canonical chain with a number. */
-  public async getCanonicalHeader(number: bigint): Promise<blockQrl.QRLBlockHeader> {
+  public async getCanonicalHeader(number: bigint): Promise<blockQrl.BlockHeader> {
     return (await this.getBlock(number)).header
   }
 
@@ -106,8 +106,8 @@ export class QRLBlockchain {
    * those of the canonical chain. The parent hash is taken from the header.
    */
   public async getAncestorHashes(
-    header: blockQrl.QRLBlockHeader,
-    count = QRL_BLOCK_HASH_WINDOW,
+    header: blockQrl.BlockHeader,
+    count = BLOCK_HASH_WINDOW,
   ): Promise<Map<bigint, Uint8Array>> {
     const hashes = new Map<bigint, Uint8Array>()
     let hash = header.parentHash
@@ -126,12 +126,12 @@ export class QRLBlockchain {
    * Checks a header as go-qrl does: against its parent, which the chain or
    * one of its side chains must have.
    */
-  public async validateHeader(header: blockQrl.QRLBlockHeader): Promise<void> {
+  public async validateHeader(header: blockQrl.BlockHeader): Promise<void> {
     header.validate(this.parentOf(header).header)
   }
 
   /** Checks the header of a block against its parent, and its body against the header. */
-  public async validateBlock(block: blockQrl.QRLBlock): Promise<void> {
+  public async validateBlock(block: blockQrl.Block): Promise<void> {
     await this.validateHeader(block.header)
     await block.validateData()
   }
@@ -145,19 +145,19 @@ export class QRLBlockchain {
    * A block the chain has is not checked again. On the canonical chain it is
    * left where it is, and on a side chain it becomes the head.
    */
-  public async putBlock(block: blockQrl.QRLBlock, options: QRLPutBlockOptions = {}): Promise<void> {
+  public async putBlock(block: blockQrl.Block, options: PutBlockOptions = {}): Promise<void> {
     const hash = hashKey(block.hash())
     if (this.validateBlocks) {
       await this.validateHeader(block.header)
-      if (block.size() > blockQrl.QRL_MAX_BLOCK_SIZE) {
-        throw blockQrl.qrlBlockValidationError(
+      if (block.size() > blockQrl.MAX_BLOCK_SIZE) {
+        throw blockQrl.blockValidationError(
           'BLOCK_OVERSIZED',
           'QRL block is above the largest size',
         )
       }
     } else if (block.header.number !== this.parentOf(block.header).header.number + 1n) {
       // Without this the blocks could not be told apart by their number.
-      throw blockQrl.qrlBlockValidationError(
+      throw blockQrl.blockValidationError(
         'INVALID_NUMBER',
         'QRL header number is not the one after that of its parent',
       )
@@ -185,7 +185,7 @@ export class QRLBlockchain {
    * as go-qrl takes a chain of blocks. The blocks before one that is refused
    * stay in the chain.
    */
-  public async putBlocks(blocks: readonly blockQrl.QRLBlock[]): Promise<void> {
+  public async putBlocks(blocks: readonly blockQrl.Block[]): Promise<void> {
     for (let i = 1; i < blocks.length; i++) {
       const { header } = blocks[i]
       const previous = blocks[i - 1]
@@ -193,7 +193,7 @@ export class QRLBlockchain {
         header.number !== previous.header.number + 1n ||
         !equalsBytes(header.parentHash, previous.hash())
       ) {
-        throw qrlBlockchainError(
+        throw blockchainError(
           'NON_CONTIGUOUS_INSERT',
           `QRL blocks are not a chain: block ${i} does not come after block ${i - 1}`,
         )
@@ -235,10 +235,10 @@ export class QRLBlockchain {
     this.head = head
   }
 
-  private parentOf(header: blockQrl.QRLBlockHeader): blockQrl.QRLBlock {
+  private parentOf(header: blockQrl.BlockHeader): blockQrl.Block {
     const parent = this.blocks.get(hashKey(header.parentHash))
     if (parent === undefined) {
-      throw blockQrl.qrlBlockValidationError(
+      throw blockQrl.blockValidationError(
         'UNKNOWN_ANCESTOR',
         'QRL header has a parent the chain does not have',
       )
@@ -247,14 +247,14 @@ export class QRLBlockchain {
   }
 
   // The canonical chain becomes the block and the blocks before it.
-  private setHead(block: blockQrl.QRLBlock): void {
-    const added: blockQrl.QRLBlock[] = []
+  private setHead(block: blockQrl.Block): void {
+    const added: blockQrl.Block[] = []
     let cursor = block
     while (this.canonical.get(cursor.header.number) !== hashKey(cursor.hash())) {
       added.push(cursor)
       const parent = this.blocks.get(hashKey(cursor.header.parentHash))
       if (parent === undefined) {
-        throw qrlBlockchainError(
+        throw blockchainError(
           'INVALID_NEW_CHAIN',
           'QRL blockchain does not have all the blocks before the new head',
         )

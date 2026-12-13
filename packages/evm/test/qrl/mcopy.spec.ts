@@ -147,7 +147,7 @@ const CASES: MCopyCase[] = [
 describe('QRL MCOPY', () => {
   for (const testCase of CASES) {
     it(testCase.name, async () => {
-      const evm = new qrl.QRLEVM()
+      const evm = new qrl.EVM()
       const setup = [...storeMemory(testCase.pre), ...pushArgs(testCase)]
       // MSIZE PUSH0 RETURN: return the whole memory.
       const returnMemory = [0x59, 0x5f, 0xf3]
@@ -156,7 +156,7 @@ describe('QRL MCOPY', () => {
       })
 
       if (testCase.want === undefined) {
-        assert.instanceOf(result.exceptionError, qrl.QRLVMError)
+        assert.instanceOf(result.exceptionError, qrl.VMError)
         return
       }
 
@@ -173,14 +173,14 @@ describe('QRL MCOPY', () => {
   }
 
   it('runs out of gas when the copy gas exceeds the limit', async () => {
-    const evm = new qrl.QRLEVM()
+    const evm = new qrl.EVM()
     const result = await evm.runCode({
       gasLimit: 20n,
       // PUSH1 0x41 PUSH0 PUSH0 MCOPY: 5 + 2 + 2 + 3 gas, then 12 dynamic gas.
       code: new Uint8Array([0x60, 0x41, 0x5f, 0x5f, 0x5e, 0x00]),
     })
 
-    assert.instanceOf(result.exceptionError, qrl.QRLVMError)
+    assert.instanceOf(result.exceptionError, qrl.VMError)
     assert.strictEqual(result.gasUsed, 20n)
   })
 })

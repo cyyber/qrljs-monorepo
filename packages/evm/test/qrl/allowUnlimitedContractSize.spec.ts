@@ -4,10 +4,10 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-const OVERSIZED = 24_577 // one byte above QRL_MAX_CODE_SIZE
+const OVERSIZED = 24_577 // one byte above MAX_CODE_SIZE
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
 // Init code returning `size` zeroed bytes as the deployed code:
@@ -46,7 +46,7 @@ function nestedCreateCode(initCode: number[]): number[] {
 
 describe('QRL allowUnlimitedContractSize', () => {
   it('fails a nested CREATE of oversized code by default', async () => {
-    const evm = new qrl.QRLEVM({ stateManager: new stateQrl.QRLStateManager() })
+    const evm = new qrl.EVM({ stateManager: new stateQrl.StateManager() })
 
     const result = await evm.runCode({
       to: address(1),
@@ -60,8 +60,8 @@ describe('QRL allowUnlimitedContractSize', () => {
   })
 
   it('deploys oversized code through a nested CREATE when enabled', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
-    const evm = new qrl.QRLEVM({
+    const stateManager = new stateQrl.StateManager()
+    const evm = new qrl.EVM({
       stateManager,
       allowUnlimitedContractSize: true,
     })

@@ -1,23 +1,21 @@
 import type { qrl } from '@theqrl/util'
 
-import { QRLDynamicFeeTransaction } from './dynamicFee.ts'
+import { DynamicFeeTransaction } from './dynamicFee.ts'
 
-import type { QRLDynamicFeeTxData } from './types.ts'
+import type { DynamicFeeTxData } from './types.ts'
 
-export function createQRLDynamicFeeTransaction(
-  data: QRLDynamicFeeTxData,
-): QRLDynamicFeeTransaction {
-  return new QRLDynamicFeeTransaction(data)
+export function createDynamicFeeTransaction(data: DynamicFeeTxData): DynamicFeeTransaction {
+  return new DynamicFeeTransaction(data)
 }
 
-export function createQRLContractCreationTransaction(
-  data: Omit<QRLDynamicFeeTxData, 'to'>,
-): QRLDynamicFeeTransaction {
-  return new QRLDynamicFeeTransaction(data)
+export function createContractCreationTransaction(
+  data: Omit<DynamicFeeTxData, 'to'>,
+): DynamicFeeTransaction {
+  return new DynamicFeeTransaction(data)
 }
 
-export function createQRLContractCallTransaction(
-  data: QRLDynamicFeeTxData & { to: qrl.QRLAddress | Uint8Array | string },
-): QRLDynamicFeeTransaction {
-  return new QRLDynamicFeeTransaction(data)
+export function createContractCallTransaction(
+  data: DynamicFeeTxData & { to: qrl.Address | Uint8Array | string },
+): DynamicFeeTransaction {
+  return new DynamicFeeTransaction(data)
 }

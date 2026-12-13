@@ -1,44 +1,44 @@
 import { RLP } from '@theqrl/rlp'
 import { bytesToBigInt, qrl } from '@theqrl/util'
 
-import { qrlBlockError } from './errors.ts'
+import { blockError } from './errors.ts'
 import { bigintToRLP, quantity } from './utils.ts'
 
 import type { Input } from '@theqrl/rlp'
-import type { QRLJSONHex } from './utils.ts'
+import type { JSONHex } from './utils.ts'
 
 const MAX_UINT64 = (1n << 64n) - 1n
 const ADDRESS_BYTES = 64
 
 /** What a unit of the amount of a withdrawal is worth: go-qrl counts it in Shor. */
-export const QRL_WITHDRAWAL_AMOUNT_UNIT = 1_000_000_000n
+export const WITHDRAWAL_AMOUNT_UNIT = 1_000_000_000n
 
-export interface QRLWithdrawalData {
+export interface WithdrawalData {
   /** The number of the withdrawal, counted by the consensus layer. */
   index: bigint
   /** The validator the withdrawal is of. */
   validatorIndex: bigint
   /** The account the withdrawal is paid to. */
-  address: qrl.QRLAddress
+  address: qrl.Address
   /** What is withdrawn, in Shor. */
   amount: bigint
 }
 
-export interface QRLWithdrawalJSON {
-  index: QRLJSONHex
-  validatorIndex: QRLJSONHex
+export interface WithdrawalJSON {
+  index: JSONHex
+  validatorIndex: JSONHex
   address: string
-  amount: QRLJSONHex
+  amount: JSONHex
 }
 
 /** A withdrawal of a validator, as the consensus layer puts it in a block. */
-export class QRLWithdrawal {
+export class Withdrawal {
   public readonly index: bigint
   public readonly validatorIndex: bigint
-  public readonly address: qrl.QRLAddress
+  public readonly address: qrl.Address
   public readonly amount: bigint
 
-  public constructor(data: QRLWithdrawalData) {
+  public constructor(data: WithdrawalData) {
     this.index = data.index
     this.validatorIndex = data.validatorIndex
     this.address = data.address
@@ -51,7 +51,7 @@ export class QRLWithdrawal {
       ['amount', this.amount],
     ] as const) {
       if (typeof value !== 'bigint' || value < 0n || value > MAX_UINT64) {
-        throw qrlBlockError(`QRL withdrawal ${name} must be an integer of 64 bits`)
+        throw blockError(`QRL withdrawal ${name} must be an integer of 64 bits`)
       }
     }
 
@@ -60,7 +60,7 @@ export class QRLWithdrawal {
 
   /** What the withdrawal adds to the balance of its account. */
   public value(): bigint {
-    return this.amount * QRL_WITHDRAWAL_AMOUNT_UNIT
+    return this.amount * WITHDRAWAL_AMOUNT_UNIT
   }
 
   public raw(): Input[] {
@@ -77,27 +77,27 @@ export class QRLWithdrawal {
   }
 
   /** Reads a withdrawal from its decoded RLP, taking what go-qrl takes. */
-  public static fromRaw(values: unknown): QRLWithdrawal {
+  public static fromRaw(values: unknown): Withdrawal {
     if (!Array.isArray(values) || values.length !== 4) {
-      throw qrlBlockError('Invalid QRL withdrawal: expected a list of 4 fields')
+      throw blockError('Invalid QRL withdrawal: expected a list of 4 fields')
     }
     const [index, validatorIndex, address, amount] = values as unknown[]
     if (!(address instanceof Uint8Array) || address.length !== ADDRESS_BYTES) {
-      throw qrlBlockError('Invalid QRL withdrawal address')
+      throw blockError('Invalid QRL withdrawal address')
     }
-    return new QRLWithdrawal({
+    return new Withdrawal({
       index: integer('index', index),
       validatorIndex: integer('validatorIndex', validatorIndex),
-      address: qrl.QRLAddress.fromBytes(address),
+      address: qrl.Address.fromBytes(address),
       amount: integer('amount', amount),
     })
   }
 
-  public static fromSerialized(serialized: Uint8Array): QRLWithdrawal {
-    return QRLWithdrawal.fromRaw(RLP.decode(serialized))
+  public static fromSerialized(serialized: Uint8Array): Withdrawal {
+    return Withdrawal.fromRaw(RLP.decode(serialized))
   }
 
-  public toJSON(): QRLWithdrawalJSON {
+  public toJSON(): WithdrawalJSON {
     return {
       index: quantity(this.index),
       validatorIndex: quantity(this.validatorIndex),
@@ -110,13 +110,13 @@ export class QRLWithdrawal {
 // go-qrl takes an integer in its shortest form only, and these in 64 bits.
 function integer(name: string, value: unknown): bigint {
   if (!(value instanceof Uint8Array)) {
-    throw qrlBlockError(`Invalid QRL withdrawal ${name}`)
+    throw blockError(`Invalid QRL withdrawal ${name}`)
   }
   if (value[0] === 0) {
-    throw qrlBlockError(`QRL withdrawal ${name} has leading zero bytes`)
+    throw blockError(`QRL withdrawal ${name} has leading zero bytes`)
   }
   if (value.length > 8) {
-    throw qrlBlockError(`QRL withdrawal ${name} is above 64 bits`)
+    throw blockError(`QRL withdrawal ${name} is above 64 bits`)
   }
   return bytesToBigInt(value)
 }

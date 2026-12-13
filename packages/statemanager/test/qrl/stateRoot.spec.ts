@@ -5,7 +5,7 @@ import { qrl as stateQrl } from '../../src/index.ts'
 
 interface StateRootCase {
   name: string
-  alloc: stateQrl.QRLGenesisState
+  alloc: stateQrl.GenesisState
   stateRoot: string
 }
 
@@ -94,7 +94,7 @@ const CASES: StateRootCase[] = [
 describe('QRL state root', () => {
   for (const testCase of CASES) {
     it(`matches go-qrl for ${testCase.name}`, async () => {
-      const state = new stateQrl.QRLStateManager({ genesis: testCase.alloc })
+      const state = new stateQrl.StateManager({ genesis: testCase.alloc })
 
       assert.strictEqual(bytesToHex(await state.getStateRoot()), testCase.stateRoot)
     })
@@ -103,11 +103,11 @@ describe('QRL state root', () => {
   it('leaves a slot that holds zero out of the storage trie', async () => {
     const [{ alloc }] = CASES
     const [address] = Object.keys(alloc)
-    const state = new stateQrl.QRLStateManager({ genesis: alloc })
+    const state = new stateQrl.StateManager({ genesis: alloc })
     const stateRoot = bytesToHex(await state.getStateRoot())
 
     await state.putStorage(
-      utilQrl.QRLAddress.fromString(address),
+      utilQrl.Address.fromString(address),
       new Uint8Array(64).fill(1),
       new Uint8Array(64),
     )

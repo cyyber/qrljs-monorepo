@@ -1,29 +1,29 @@
 import { QRLJSErrorWithoutCode, qrl } from '@theqrl/util'
 
-import { QRL_ACCESS_LIST_STORAGE_KEY_BYTES } from './constants.ts'
+import { ACCESS_LIST_STORAGE_KEY_BYTES } from './constants.ts'
 
-export interface QRLAccessTuple {
-  address: qrl.QRLAddress
+export interface AccessTuple {
+  address: qrl.Address
   storageKeys: Uint8Array[]
 }
 
-export type QRLAccessList = QRLAccessTuple[]
+export type AccessList = AccessTuple[]
 
-export function copyQRLAccessList(accessList: QRLAccessList): QRLAccessList {
+export function copyAccessList(accessList: AccessList): AccessList {
   return accessList.map((tuple) => ({
-    address: qrl.QRLAddress.fromBytes(tuple.address.toBytes()),
+    address: qrl.Address.fromBytes(tuple.address.toBytes()),
     storageKeys: tuple.storageKeys.map(copyStorageKey),
   }))
 }
 
-export function accessListToBytes(accessList: QRLAccessList): [Uint8Array, Uint8Array[]][] {
+export function accessListToBytes(accessList: AccessList): [Uint8Array, Uint8Array[]][] {
   return accessList.map((tuple) => [
     tuple.address.toBytes(),
     tuple.storageKeys.map((key) => new Uint8Array(key)),
   ])
 }
 
-export function accessListFromBytes(values: unknown[]): QRLAccessList {
+export function accessListFromBytes(values: unknown[]): AccessList {
   return values.map((tuple) => {
     if (!Array.isArray(tuple) || tuple.length !== 2 || !(tuple[0] instanceof Uint8Array)) {
       throw QRLJSErrorWithoutCode('Invalid QRL access tuple')
@@ -33,7 +33,7 @@ export function accessListFromBytes(values: unknown[]): QRLAccessList {
       throw QRLJSErrorWithoutCode('Invalid QRL access tuple storage keys')
     }
     return {
-      address: qrl.QRLAddress.fromBytes(tuple[0]),
+      address: qrl.Address.fromBytes(tuple[0]),
       storageKeys: storageKeys.map(copyStorageKey),
     }
   })
@@ -44,7 +44,7 @@ function copyStorageKey(key: unknown): Uint8Array {
   if (!(key instanceof Uint8Array)) {
     throw QRLJSErrorWithoutCode('Invalid QRL access tuple storage key')
   }
-  if (key.length !== QRL_ACCESS_LIST_STORAGE_KEY_BYTES) {
+  if (key.length !== ACCESS_LIST_STORAGE_KEY_BYTES) {
     throw QRLJSErrorWithoutCode(`Invalid QRL access tuple storage key length=${key.length}`)
   }
   return new Uint8Array(key)

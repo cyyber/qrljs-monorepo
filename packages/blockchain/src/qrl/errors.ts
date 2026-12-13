@@ -1,14 +1,14 @@
 /** What a QRL blockchain refuses to do, with the reason as its code. */
-export class QRLBlockchainError extends Error {
+export class BlockchainError extends Error {
   public readonly code: string
 
   public constructor(code: string, message: string) {
     super(message)
-    this.name = 'QRLBlockchainError'
+    this.name = 'BlockchainError'
     this.code = code
   }
 }
 
-export function qrlBlockchainError(code: string, message: string): QRLBlockchainError {
-  return new QRLBlockchainError(code, message)
+export function blockchainError(code: string, message: string): BlockchainError {
+  return new BlockchainError(code, message)
 }

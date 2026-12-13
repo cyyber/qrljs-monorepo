@@ -4,29 +4,29 @@ import type { qrl as stateQrl } from '@theqrl/statemanager'
 import type { qrl as txQrl } from '@theqrl/tx'
 import { bytesToHex, equalsBytes, type qrl } from '@theqrl/util'
 
-import { qrlRunBlockError } from './errors.ts'
-import { type QRLRunBlockBlockchain, type QRLRunBlockResult, runQRLBlock } from './runBlock.ts'
+import { runBlockError } from './errors.ts'
+import { type RunBlockBlockchain, type RunBlockResult, runBlock } from './runBlock.ts'
 
 /** What taking blocks into a chain asks of its blockchain. */
-export interface QRLInsertChainBlockchain extends QRLRunBlockBlockchain {
+export interface InsertChainBlockchain extends RunBlockBlockchain {
   hasBlock(hash: Uint8Array): Promise<boolean>
-  getBlock(blockId: Uint8Array | bigint | number): Promise<blockQrl.QRLBlock>
-  getCanonicalHeadHeader(): Promise<blockQrl.QRLBlockHeader>
-  putBlock(block: blockQrl.QRLBlock, options?: { setHead?: boolean }): Promise<void>
+  getBlock(blockId: Uint8Array | bigint | number): Promise<blockQrl.Block>
+  getCanonicalHeadHeader(): Promise<blockQrl.BlockHeader>
+  putBlock(block: blockQrl.Block, options?: { setHead?: boolean }): Promise<void>
   setCanonicalHead(hash: Uint8Array): Promise<void>
   resetCanonicalHead(number: bigint): Promise<void>
 }
 
-export interface QRLChainOptions {
-  blockchain: QRLInsertChainBlockchain
+export interface ChainOptions {
+  blockchain: InsertChainBlockchain
   /** The state of the head of the chain, which keeps the states of the blocks before. */
-  stateManager: stateQrl.QRLStateManager
+  stateManager: stateQrl.StateManager
 }
 
-export interface QRLInsertChainOptions extends QRLChainOptions {
+export interface InsertChainOptions extends ChainOptions {
   /** The blocks to take, each the child of the one before it. */
-  blocks: readonly blockQrl.QRLBlock[]
-  evm?: evmQrl.QRLEVM
+  blocks: readonly blockQrl.Block[]
+  evm?: evmQrl.EVM
   /** The chain the blocks are of. */
   chainId: bigint
   /**
@@ -34,9 +34,9 @@ export interface QRLInsertChainOptions extends QRLChainOptions {
    * blocks. Without them the sender of each transaction is derived from
    * its signature, as go-qrl does.
    */
-  senders?: readonly (readonly qrl.QRLAddress[])[]
+  senders?: readonly (readonly qrl.Address[])[]
   /** Derives the senders in place of the signer of go-qrl for the chain. */
-  signer?: txQrl.QRLSigner
+  signer?: txQrl.Signer
   /**
    * Whether a block that is taken becomes the head of the chain. It does,
    * unless this is false: go-qrl then keeps the block for its consensus
@@ -58,9 +58,9 @@ export interface QRLInsertChainOptions extends QRLChainOptions {
  *
  * Gives the result of each block, and none for a block that was not run.
  */
-export async function insertQRLChain(
-  options: QRLInsertChainOptions,
-): Promise<(QRLRunBlockResult | undefined)[]> {
+export async function insertChain(
+  options: InsertChainOptions,
+): Promise<(RunBlockResult | undefined)[]> {
   const { blocks, blockchain, stateManager } = options
   for (let i = 1; i < blocks.length; i++) {
     const { header } = blocks[i]
@@ -69,28 +69,25 @@ export async function insertQRLChain(
       header.number !== previous.header.number + 1n ||
       !equalsBytes(header.parentHash, previous.hash())
     ) {
-      throw qrlRunBlockError(
+      throw runBlockError(
         'NON_CONTIGUOUS_INSERT',
         `QRL blocks are not a chain: block ${i} does not come after block ${i - 1}`,
       )
     }
   }
   if (options.senders !== undefined && options.senders.length !== blocks.length) {
-    throw qrlRunBlockError(
-      'SENDERS_MISMATCH',
-      'QRL blocks are not given the senders of each of them',
-    )
+    throw runBlockError('SENDERS_MISMATCH', 'QRL blocks are not given the senders of each of them')
   }
 
-  const results: (QRLRunBlockResult | undefined)[] = []
+  const results: (RunBlockResult | undefined)[] = []
   const state = new ChainState(stateManager)
   try {
     for (const [index, block] of blocks.entries()) {
       const { header } = block
       const hash = block.hash()
       await blockchain.validateHeader(header)
-      if (block.size() > blockQrl.QRL_MAX_BLOCK_SIZE) {
-        throw blockQrl.qrlBlockValidationError(
+      if (block.size() > blockQrl.MAX_BLOCK_SIZE) {
+        throw blockQrl.blockValidationError(
           'BLOCK_OVERSIZED',
           'QRL block is above the largest size',
         )
@@ -107,7 +104,7 @@ export async function insertQRLChain(
 
       const parent = await blockchain.getBlock(header.parentHash)
       await state.goTo(parent.header.stateRoot)
-      const result = await runQRLBlock({
+      const result = await runBlock({
         block,
         stateManager,
         evm: options.evm,
@@ -138,14 +135,14 @@ export async function insertQRLChain(
  * does for the block its consensus client has chosen. The state is then
  * that of the block, which has to be kept: the block is not run again.
  */
-export async function setQRLCanonicalHead(
-  options: QRLChainOptions & { hash: Uint8Array },
+export async function setCanonicalHead(
+  options: ChainOptions & { hash: Uint8Array },
 ): Promise<void> {
   const { blockchain } = options
   const state = new ChainState(options.stateManager)
   const block = await blockchain.getBlock(options.hash)
   if (!(await state.has(block.header.stateRoot))) {
-    throw qrlRunBlockError('PRUNED_ANCESTOR', 'QRL state of the block is not kept')
+    throw runBlockError('PRUNED_ANCESTOR', 'QRL state of the block is not kept')
   }
   await blockchain.setCanonicalHead(options.hash)
   await state.goTo(block.header.stateRoot)
@@ -157,8 +154,8 @@ export async function setQRLCanonicalHead(
  * block is not kept. The blocks after the new head are dropped, and the
  * state is that of the new head, if it is kept.
  */
-export async function resetQRLCanonicalHead(
-  options: QRLChainOptions & { number: bigint },
+export async function resetCanonicalHead(
+  options: ChainOptions & { number: bigint },
 ): Promise<void> {
   const { blockchain } = options
   const state = new ChainState(options.stateManager)
@@ -174,11 +171,11 @@ export async function resetQRLCanonicalHead(
 // Keeps track of the state the state manager is in, so that it is not set
 // again to the state it has.
 class ChainState {
-  private readonly stateManager: stateQrl.QRLStateManager
+  private readonly stateManager: stateQrl.StateManager
   private root?: string
   private rootTaken = false
 
-  public constructor(stateManager: stateQrl.QRLStateManager) {
+  public constructor(stateManager: stateQrl.StateManager) {
     this.stateManager = stateManager
   }
 
@@ -192,13 +189,13 @@ class ChainState {
       return
     }
     if (!(await this.has(root))) {
-      throw qrlRunBlockError('PRUNED_ANCESTOR', 'QRL state of the parent of the block is not kept')
+      throw runBlockError('PRUNED_ANCESTOR', 'QRL state of the parent of the block is not kept')
     }
     await this.stateManager.setStateRoot(root)
     this.isAt(root)
   }
 
-  public async goToHeadOf(blockchain: QRLInsertChainBlockchain): Promise<void> {
+  public async goToHeadOf(blockchain: InsertChainBlockchain): Promise<void> {
     const { stateRoot } = await blockchain.getCanonicalHeadHeader()
     if (this.root !== bytesToHex(stateRoot) && (await this.has(stateRoot))) {
       await this.stateManager.setStateRoot(stateRoot)

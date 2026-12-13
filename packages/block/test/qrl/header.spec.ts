@@ -4,17 +4,17 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
 // go-qrl's types.EmptyRootHash.
 const EMPTY_ROOT = `0x${'a088c353acbb4ba1d73c451acd04ce0c09dc20b5991305555c66d143aa763dc6'}${'29084179101f69d2fef68731dd99c81a8357595303d53eace341a141df4cb52e'}`
 
-describe('QRLBlockHeader', () => {
+describe('BlockHeader', () => {
   it('uses deterministic defaults and hash copies', () => {
-    const first = new qrl.QRLBlockHeader()
-    const second = new qrl.QRLBlockHeader()
+    const first = new qrl.BlockHeader()
+    const second = new qrl.BlockHeader()
     const firstHash = first.hash()
 
     firstHash.fill(9)
@@ -34,10 +34,10 @@ describe('QRLBlockHeader', () => {
     // From go-qrl: (*types.Header).Hash() of a header with these fields, and of
     // one with no transactions, receipts or withdrawals and every other field
     // zero.
-    const logsBloom = new Uint8Array(qrl.QRL_LOGS_BLOOM_BYTES)
+    const logsBloom = new Uint8Array(qrl.LOGS_BLOOM_BYTES)
     logsBloom[0] = 0x05
     logsBloom[255] = 0x50
-    const header = new qrl.QRLBlockHeader({
+    const header = new qrl.BlockHeader({
       parentHash: new Uint8Array(64).fill(1),
       coinbase: address(2),
       stateRoot: new Uint8Array(64).fill(3),
@@ -59,13 +59,13 @@ describe('QRLBlockHeader', () => {
       `0x${'9ab39c0f5d50bc36a284f7ed72358ff92a96f5826b771da33ae4f3cc9aacc1a9'}${'d87f46053324914bce61a9b7a385ad191bd9ff0ed1483a195087d0be9408ffff'}`,
     )
     assert.strictEqual(
-      bytesToHex(new qrl.QRLBlockHeader().hash()),
+      bytesToHex(new qrl.BlockHeader().hash()),
       `0x${'7d1d9c3fd49c98e7aea828d3df2b2db9aefcb92fa2a6c88710d81b5da9170981'}${'acae28af0e665c1ebb2b8fb32679d7aa3f4ca84c28d011b2da08c10d210a2a5a'}`,
     )
   })
 
   it('accepts custom local block context', () => {
-    const header = new qrl.QRLBlockHeader({
+    const header = new qrl.BlockHeader({
       parentHash: new Uint8Array(64).fill(1),
       coinbase: address(2),
       number: 3n,
@@ -87,15 +87,15 @@ describe('QRLBlockHeader', () => {
   })
 
   it('validates fixed-width fields', () => {
-    assert.throws(() => new qrl.QRLBlockHeader({ parentHash: new Uint8Array(63) }))
-    assert.throws(() => new qrl.QRLBlockHeader({ parentHash: new Uint8Array(32) }))
-    assert.throws(() => new qrl.QRLBlockHeader({ random: new Uint8Array(32) }))
-    assert.throws(() => new qrl.QRLBlockHeader({ logsBloom: new Uint8Array(255) }))
-    assert.throws(() => new qrl.QRLBlockHeader({ withdrawalsRoot: new Uint8Array(63) }))
+    assert.throws(() => new qrl.BlockHeader({ parentHash: new Uint8Array(63) }))
+    assert.throws(() => new qrl.BlockHeader({ parentHash: new Uint8Array(32) }))
+    assert.throws(() => new qrl.BlockHeader({ random: new Uint8Array(32) }))
+    assert.throws(() => new qrl.BlockHeader({ logsBloom: new Uint8Array(255) }))
+    assert.throws(() => new qrl.BlockHeader({ withdrawalsRoot: new Uint8Array(63) }))
     for (const root of ['stateRoot', 'transactionsRoot', 'receiptsRoot', 'withdrawalsRoot']) {
-      assert.throws(() => new qrl.QRLBlockHeader({ [root]: new Uint8Array(32) }), root)
+      assert.throws(() => new qrl.BlockHeader({ [root]: new Uint8Array(32) }), root)
     }
-    assert.throws(() => new qrl.QRLBlockHeader({ number: -1n }))
+    assert.throws(() => new qrl.BlockHeader({ number: -1n }))
   })
 
   it('gives the base fee of the next block as go-qrl does', () => {
@@ -122,32 +122,32 @@ describe('QRLBlockHeader', () => {
       [5000n, 0n, 100000000000n, 87500000000n],
     ]
     for (const [gasLimit, gasUsed, baseFee, next] of cases) {
-      const header = new qrl.QRLBlockHeader({ gasLimit, gasUsed, baseFee })
+      const header = new qrl.BlockHeader({ gasLimit, gasUsed, baseFee })
       assert.strictEqual(header.calcNextBaseFee(), next, `${gasLimit} ${gasUsed} ${baseFee}`)
     }
     // A base fee is of any size.
     assert.strictEqual(
-      new qrl.QRLBlockHeader({
+      new qrl.BlockHeader({
         gasLimit: 20000000n,
         gasUsed: 13000000n,
         baseFee: (1n << 256n) - 1n,
       }).calcNextBaseFee(),
       120134292583715552751954896946513704397767609090602085190937243408209872001432n,
     )
-    assert.strictEqual(qrl.QRL_INITIAL_BASE_FEE, 100000000000n)
+    assert.strictEqual(qrl.INITIAL_BASE_FEE, 100000000000n)
   })
 
   it('checks a header against its parent in the order of go-qrl', () => {
     // The rules of go-qrl's verifyHeader, each with the limits it has in
     // go-qrl's params, and the first of them for a header that breaks several.
-    const parent = new qrl.QRLBlockHeader({
+    const parent = new qrl.BlockHeader({
       number: 10n,
       timestamp: 1000n,
       gasLimit: 10000000n,
       gasUsed: 10000000n,
       baseFee: 1000n,
     })
-    const child: qrl.QRLBlockHeaderData = {
+    const child: qrl.BlockHeaderData = {
       parentHash: parent.hash(),
       number: 11n,
       timestamp: 1001n,
@@ -156,12 +156,12 @@ describe('QRLBlockHeader', () => {
       baseFee: 1125n,
       extraData: new Uint8Array(32),
     }
-    const refusal = (data: qrl.QRLBlockHeaderData): string => {
+    const refusal = (data: qrl.BlockHeaderData): string => {
       try {
-        new qrl.QRLBlockHeader({ ...child, ...data }).validate(parent)
+        new qrl.BlockHeader({ ...child, ...data }).validate(parent)
       } catch (error) {
-        assert.instanceOf(error, qrl.QRLBlockValidationError)
-        return (error as qrl.QRLBlockValidationError).code
+        assert.instanceOf(error, qrl.BlockValidationError)
+        return (error as qrl.BlockValidationError).code
       }
       return ''
     }
@@ -184,7 +184,7 @@ describe('QRLBlockHeader', () => {
     assert.strictEqual(refusal({ baseFee: 1000n }), 'INVALID_BASE_FEE')
 
     // More than one rule broken: the first of go-qrl's order.
-    const broken: Array<[string, qrl.QRLBlockHeaderData]> = [
+    const broken: Array<[string, qrl.BlockHeaderData]> = [
       ['UNKNOWN_ANCESTOR', { parentHash: new Uint8Array(64) }],
       ['EXTRA_DATA_TOO_LONG', { extraData: new Uint8Array(33) }],
       ['INVALID_TIMESTAMP', { timestamp: 1n }],
@@ -194,7 +194,7 @@ describe('QRLBlockHeader', () => {
       ['INVALID_BASE_FEE', { baseFee: 1n }],
     ]
     for (let first = 0; first < broken.length; first++) {
-      let data: qrl.QRLBlockHeaderData = {}
+      let data: qrl.BlockHeaderData = {}
       for (const [, change] of broken.slice(first)) {
         data = { ...data, ...change }
       }
@@ -207,7 +207,7 @@ describe('QRLBlockHeader', () => {
   })
 
   it('reads a header back from its bytes', () => {
-    const header = new qrl.QRLBlockHeader({
+    const header = new qrl.BlockHeader({
       parentHash: new Uint8Array(64).fill(1),
       coinbase: address(2),
       number: 1n << 70n,
@@ -218,7 +218,7 @@ describe('QRLBlockHeader', () => {
       baseFee: 1n << 300n,
     })
     const serialized = header.serialize()
-    const read = qrl.QRLBlockHeader.fromSerialized(serialized)
+    const read = qrl.BlockHeader.fromSerialized(serialized)
 
     assert.deepEqual(serialized, RLP.encode(header.raw() as never))
     assert.deepEqual(read.serialize(), serialized)
@@ -227,7 +227,7 @@ describe('QRLBlockHeader', () => {
   })
 
   it('reads only what go-qrl reads as a header', () => {
-    const raw = new qrl.QRLBlockHeader({ number: 6n, gasLimit: 7n, baseFee: 13n }).raw()
+    const raw = new qrl.BlockHeader({ number: 6n, gasLimit: 7n, baseFee: 13n }).raw()
     const changed = (index: number, value: unknown): unknown[] => {
       const fields: unknown[] = [...raw]
       fields[index] = value
@@ -255,12 +255,12 @@ describe('QRLBlockHeader', () => {
       changed(9, new Uint8Array(9).fill(1)),
     ]
     for (const values of refused) {
-      assert.throws(() => qrl.QRLBlockHeader.fromRaw(values))
-      assert.throws(() => qrl.QRLBlockHeader.fromSerialized(RLP.encode(values as never)))
+      assert.throws(() => qrl.BlockHeader.fromRaw(values))
+      assert.throws(() => qrl.BlockHeader.fromSerialized(RLP.encode(values as never)))
     }
 
     // The number and the base fee are of any size.
-    const read = qrl.QRLBlockHeader.fromRaw(
+    const read = qrl.BlockHeader.fromRaw(
       changed(6, new Uint8Array(9).fill(1)).map((field, index) =>
         index === 12 ? new Uint8Array(40).fill(1) : field,
       ),
@@ -274,11 +274,11 @@ describe('QRLBlockHeader', () => {
     // 64-bit integers, and the number and the base fee as big ones.
     const max = (1n << 64n) - 1n
     for (const field of ['gasLimit', 'gasUsed', 'timestamp'] as const) {
-      assert.strictEqual(new qrl.QRLBlockHeader({ [field]: max })[field], max)
-      assert.throws(() => new qrl.QRLBlockHeader({ [field]: max + 1n }), field)
+      assert.strictEqual(new qrl.BlockHeader({ [field]: max })[field], max)
+      assert.throws(() => new qrl.BlockHeader({ [field]: max + 1n }), field)
     }
     for (const field of ['number', 'baseFee'] as const) {
-      assert.strictEqual(new qrl.QRLBlockHeader({ [field]: max + 1n })[field], max + 1n)
+      assert.strictEqual(new qrl.BlockHeader({ [field]: max + 1n })[field], max + 1n)
     }
   })
 
@@ -287,11 +287,11 @@ describe('QRLBlockHeader', () => {
     const transactionsRoot = new Uint8Array(64).fill(2)
     const receiptsRoot = new Uint8Array(64).fill(3)
     const stateRoot = new Uint8Array(64).fill(4)
-    const logsBloom = new Uint8Array(qrl.QRL_LOGS_BLOOM_BYTES).fill(5)
+    const logsBloom = new Uint8Array(qrl.LOGS_BLOOM_BYTES).fill(5)
     const random = new Uint8Array(64).fill(6)
     const extraData = new Uint8Array([7, 8])
     const withdrawalsRoot = new Uint8Array(64).fill(9)
-    const header = new qrl.QRLBlockHeader({
+    const header = new qrl.BlockHeader({
       parentHash,
       transactionsRoot,
       receiptsRoot,

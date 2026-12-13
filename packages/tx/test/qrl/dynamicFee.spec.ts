@@ -6,12 +6,12 @@ import { qrl } from '../../src/index.ts'
 
 import type { PrefixedHexString } from '@theqrl/util'
 
-describe('QRLDynamicFeeTransaction', () => {
+describe('DynamicFeeTransaction', () => {
   const ADDRESS =
     'Qd5812f6cf4a0f645aa620cd57319a0ed649dd8f5519a9dde7770ae5b0e49e547985f35eb972a2a07041561aa39c65a3991478f9b1e6749e05277dcf58a9a8b72'
   const ADDRESS_HEX = `0x${ADDRESS.slice(1)}` as PrefixedHexString
 
-  function baseTxData(): qrl.QRLDynamicFeeTxData {
+  function baseTxData(): qrl.DynamicFeeTxData {
     return {
       chainId: 1n,
       nonce: 2n,
@@ -22,13 +22,13 @@ describe('QRLDynamicFeeTransaction', () => {
   }
 
   it('constructs a contract creation transaction', () => {
-    const tx = qrl.createQRLContractCreationTransaction({
+    const tx = qrl.createContractCreationTransaction({
       ...baseTxData(),
       value: 11n,
       data: new Uint8Array([1, 2, 3]),
     })
 
-    assert.strictEqual(tx.type, qrl.QRL_DYNAMIC_FEE_TX_TYPE)
+    assert.strictEqual(tx.type, qrl.DYNAMIC_FEE_TX_TYPE)
     assert.isTrue(tx.isContractCreation())
     assert.strictEqual(tx.to, undefined)
     assert.strictEqual(tx.value, 11n)
@@ -37,7 +37,7 @@ describe('QRLDynamicFeeTransaction', () => {
   })
 
   it('constructs a contract call transaction from a QRL string', () => {
-    const tx = qrl.createQRLContractCallTransaction({
+    const tx = qrl.createContractCallTransaction({
       ...baseTxData(),
       to: ADDRESS,
     })
@@ -46,13 +46,13 @@ describe('QRLDynamicFeeTransaction', () => {
     assert.strictEqual(tx.to?.toHex(), ADDRESS_HEX)
   })
 
-  it('constructs a contract call transaction from QRLAddress and bytes', () => {
-    const address = qrlUtil.QRLAddress.fromString(ADDRESS)
-    const fromAddress = qrl.createQRLContractCallTransaction({
+  it('constructs a contract call transaction from Address and bytes', () => {
+    const address = qrlUtil.Address.fromString(ADDRESS)
+    const fromAddress = qrl.createContractCallTransaction({
       ...baseTxData(),
       to: address,
     })
-    const fromBytes = qrl.createQRLContractCallTransaction({
+    const fromBytes = qrl.createContractCallTransaction({
       ...baseTxData(),
       to: hexToBytes(ADDRESS_HEX),
     })
@@ -62,16 +62,16 @@ describe('QRLDynamicFeeTransaction', () => {
   })
 
   it('rejects invalid transaction fields', () => {
-    assert.throws(() => qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), chainId: -1n }))
-    assert.throws(() => qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), nonce: -1n }))
+    assert.throws(() => qrl.createDynamicFeeTransaction({ ...baseTxData(), chainId: -1n }))
+    assert.throws(() => qrl.createDynamicFeeTransaction({ ...baseTxData(), nonce: -1n }))
     assert.throws(() =>
-      qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), nonce: Number.MAX_SAFE_INTEGER + 1 }),
+      qrl.createDynamicFeeTransaction({ ...baseTxData(), nonce: Number.MAX_SAFE_INTEGER + 1 }),
     )
     assert.throws(() =>
-      qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), descriptor: new Uint8Array(2) }),
+      qrl.createDynamicFeeTransaction({ ...baseTxData(), descriptor: new Uint8Array(2) }),
     )
     assert.throws(() =>
-      qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), to: `q${ADDRESS.slice(1)}` }),
+      qrl.createDynamicFeeTransaction({ ...baseTxData(), to: `q${ADDRESS.slice(1)}` }),
     )
   })
 
@@ -81,7 +81,7 @@ describe('QRLDynamicFeeTransaction', () => {
     const serialized = hexToBytes(
       `0x02f858820539020703825208b840${'aa'.repeat(64)}0b83010203c083010000800506`,
     )
-    const tx = qrl.QRLDynamicFeeTransaction.fromSerialized(serialized)
+    const tx = qrl.DynamicFeeTransaction.fromSerialized(serialized)
     assert.strictEqual(tx.gasTipCap, 7n)
     assert.strictEqual(tx.gasFeeCap, 3n)
     assert.deepEqual(tx.serialize(), serialized)
@@ -90,7 +90,7 @@ describe('QRLDynamicFeeTransaction', () => {
       '0x2fea9e33989a03b9d85124786691068c28fa4bf4b1d88bfd43ead9111d573ce1308a0b852861b309aecc08401a99aab51fdbb87ed20c37a4eaa7924926bedf24',
     )
 
-    const built = qrl.createQRLDynamicFeeTransaction({
+    const built = qrl.createDynamicFeeTransaction({
       ...baseTxData(),
       gasFeeCap: 1n,
       gasTipCap: 2n,
@@ -101,24 +101,24 @@ describe('QRLDynamicFeeTransaction', () => {
 
   it('keeps the nonce and the gas limit within 64 bits as go-qrl does', () => {
     const max = (1n << 64n) - 1n
-    const tx = qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), nonce: max, gasLimit: max })
+    const tx = qrl.createDynamicFeeTransaction({ ...baseTxData(), nonce: max, gasLimit: max })
 
     assert.strictEqual(tx.nonce, max)
     assert.strictEqual(tx.gasLimit, max)
-    assert.strictEqual(qrl.QRLDynamicFeeTransaction.fromSerialized(tx.serialize()).nonce, max)
+    assert.strictEqual(qrl.DynamicFeeTransaction.fromSerialized(tx.serialize()).nonce, max)
     assert.throws(
-      () => qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), nonce: max + 1n }),
+      () => qrl.createDynamicFeeTransaction({ ...baseTxData(), nonce: max + 1n }),
       /nonce does not fit in 64 bits/,
     )
     assert.throws(
-      () => qrl.createQRLDynamicFeeTransaction({ ...baseTxData(), gasLimit: max + 1n }),
+      () => qrl.createDynamicFeeTransaction({ ...baseTxData(), gasLimit: max + 1n }),
       /gasLimit does not fit in 64 bits/,
     )
 
     // The other numbers of a transaction have no such bound.
     const wide = 1n << 300n
     assert.doesNotThrow(() =>
-      qrl.createQRLDynamicFeeTransaction({
+      qrl.createDynamicFeeTransaction({
         ...baseTxData(),
         chainId: wide,
         gasTipCap: wide,
@@ -130,11 +130,9 @@ describe('QRLDynamicFeeTransaction', () => {
 
   it('accepts only 64-byte access list storage keys', () => {
     const withStorageKey = (storageKey: Uint8Array) =>
-      qrl.createQRLDynamicFeeTransaction({
+      qrl.createDynamicFeeTransaction({
         ...baseTxData(),
-        accessList: [
-          { address: qrlUtil.QRLAddress.fromString(ADDRESS), storageKeys: [storageKey] },
-        ],
+        accessList: [{ address: qrlUtil.Address.fromString(ADDRESS), storageKeys: [storageKey] }],
       })
 
     assert.doesNotThrow(() => withStorageKey(new Uint8Array(64)))
@@ -143,17 +141,17 @@ describe('QRLDynamicFeeTransaction', () => {
   })
 
   it('defaults optional fields', () => {
-    const tx = qrl.createQRLDynamicFeeTransaction(baseTxData())
+    const tx = qrl.createDynamicFeeTransaction(baseTxData())
 
     assert.strictEqual(tx.value, 0n)
     assert.deepEqual(tx.data, new Uint8Array(0))
     assert.deepEqual(tx.accessList, [])
-    assert.deepEqual(tx.descriptor, new Uint8Array(qrl.QRL_DESCRIPTOR_BYTES))
+    assert.deepEqual(tx.descriptor, new Uint8Array(qrl.DESCRIPTOR_BYTES))
     assert.deepEqual(tx.extraParams, new Uint8Array(0))
     // As in go-qrl, a transaction that is not signed has a signature and a
     // public key of zeros, of the lengths of ML-DSA-87.
-    assert.deepEqual(tx.signature, new Uint8Array(qrl.QRL_MLDSA87_SIGNATURE_BYTES))
-    assert.deepEqual(tx.publicKey, new Uint8Array(qrl.QRL_MLDSA87_PUBLIC_KEY_BYTES))
+    assert.deepEqual(tx.signature, new Uint8Array(qrl.MLDSA87_SIGNATURE_BYTES))
+    assert.deepEqual(tx.publicKey, new Uint8Array(qrl.MLDSA87_PUBLIC_KEY_BYTES))
   })
 
   it('defensively copies mutable inputs', () => {
@@ -163,7 +161,7 @@ describe('QRLDynamicFeeTransaction', () => {
     const signature = new Uint8Array([5])
     const publicKey = new Uint8Array([6])
     const storageKey = new Uint8Array(64).fill(7)
-    const tx = qrl.createQRLDynamicFeeTransaction({
+    const tx = qrl.createDynamicFeeTransaction({
       ...baseTxData(),
       data,
       descriptor,
@@ -172,7 +170,7 @@ describe('QRLDynamicFeeTransaction', () => {
       publicKey,
       accessList: [
         {
-          address: qrlUtil.QRLAddress.fromString(ADDRESS),
+          address: qrlUtil.Address.fromString(ADDRESS),
           storageKeys: [storageKey],
         },
       ],
@@ -196,14 +194,14 @@ describe('QRLDynamicFeeTransaction', () => {
   it('formats JSON with QRL address, hex quantities, and access list entries', () => {
     const storageKey = new Uint8Array(64)
     storageKey[63] = 0x7b
-    const tx = qrl.createQRLDynamicFeeTransaction({
+    const tx = qrl.createDynamicFeeTransaction({
       ...baseTxData(),
       to: ADDRESS,
       value: 0x2an,
       data: new Uint8Array([0x12, 0x34]),
       accessList: [
         {
-          address: qrlUtil.QRLAddress.fromString(ADDRESS),
+          address: qrlUtil.Address.fromString(ADDRESS),
           storageKeys: [storageKey],
         },
       ],
@@ -213,7 +211,7 @@ describe('QRLDynamicFeeTransaction', () => {
       publicKey: new Uint8Array([7]),
     })
 
-    const checksummedAddress = qrlUtil.QRLAddress.fromString(ADDRESS).toString()
+    const checksummedAddress = qrlUtil.Address.fromString(ADDRESS).toString()
 
     // The names and the forms go-qrl gives the fields of a transaction.
     assert.deepEqual(tx.toJSON(), {
@@ -243,13 +241,13 @@ describe('QRLDynamicFeeTransaction', () => {
   it('returns defensive copies from raw and signingRaw', () => {
     const storageKey = new Uint8Array(64)
     storageKey[0] = 0x07
-    const tx = qrl.createQRLDynamicFeeTransaction({
+    const tx = qrl.createDynamicFeeTransaction({
       ...baseTxData(),
       to: ADDRESS,
       data: new Uint8Array([1, 2, 3]),
       accessList: [
         {
-          address: qrlUtil.QRLAddress.fromString(ADDRESS),
+          address: qrlUtil.Address.fromString(ADDRESS),
           storageKeys: [storageKey],
         },
       ],

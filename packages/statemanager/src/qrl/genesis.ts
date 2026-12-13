@@ -1,17 +1,17 @@
-import type { QRLStateManager } from './stateManager.ts'
+import type { StateManager } from './stateManager.ts'
 
-export interface QRLGenesisAccount {
+export interface GenesisAccount {
   balance?: bigint | string
   nonce?: bigint | number
   code?: Uint8Array | string
   storage?: Record<string, Uint8Array | string>
 }
 
-export type QRLGenesisState = Record<string, QRLGenesisAccount>
+export type GenesisState = Record<string, GenesisAccount>
 
-export async function applyQRLGenesisState(
-  stateManager: QRLStateManager,
-  genesis: QRLGenesisState,
+export async function applyGenesisState(
+  stateManager: StateManager,
+  genesis: GenesisState,
 ): Promise<void> {
   await stateManager.applyGenesisState(genesis)
 }

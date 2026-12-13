@@ -7,7 +7,7 @@ Minimal byte, error, hex, bigint, and QRL 64-byte address utilities used by the 
 ```ts
 import { qrl, hexToBytes, bytesToHex } from '@theqrl/util'
 
-const address = qrl.QRLAddress.zero()
+const address = qrl.Address.zero()
 ```
 
 ## Development

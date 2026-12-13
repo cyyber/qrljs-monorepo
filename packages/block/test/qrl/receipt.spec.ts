@@ -3,12 +3,12 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
-function receipt(data: Partial<qrl.QRLReceiptData> = {}): qrl.QRLReceipt {
-  return new qrl.QRLReceipt({
+function receipt(data: Partial<qrl.ReceiptData> = {}): qrl.Receipt {
+  return new qrl.Receipt({
     txHash: new Uint8Array(64).fill(1),
     from: address(2),
     to: address(3),
@@ -19,7 +19,7 @@ function receipt(data: Partial<qrl.QRLReceiptData> = {}): qrl.QRLReceipt {
   })
 }
 
-describe('QRLReceipt', () => {
+describe('Receipt', () => {
   it('represents successful, failed, and contract creation receipts', () => {
     const success = receipt()
     const failure = receipt({ status: 0 })
@@ -36,12 +36,12 @@ describe('QRLReceipt', () => {
   it('defensively copies byte fields and logs', () => {
     const txHash = new Uint8Array(64).fill(1)
     const blockHash = new Uint8Array(64).fill(2)
-    const log = new qrl.QRLLog({ address: address(3), data: new Uint8Array([4]) })
+    const log = new qrl.Log({ address: address(3), data: new Uint8Array([4]) })
     const value = receipt({ txHash, blockHash, logs: [log] })
 
     txHash.fill(9)
     blockHash.fill(9)
-    assert.throws(() => (value.logs as qrl.QRLLog[]).push(new qrl.QRLLog({ address: address(5) })))
+    assert.throws(() => (value.logs as qrl.Log[]).push(new qrl.Log({ address: address(5) })))
 
     assert.strictEqual(value.txHash[0], 1)
     assert.strictEqual(value.blockHash?.[0], 2)
@@ -50,22 +50,22 @@ describe('QRLReceipt', () => {
   })
 
   it('computes logs bloom from log addresses and topics', () => {
-    const log = new qrl.QRLLog({
+    const log = new qrl.Log({
       address: address(3),
       topics: [new Uint8Array(64).fill(4)],
       data: new Uint8Array([5]),
     })
     const value = receipt({ logs: [log] })
 
-    assert.strictEqual(bytesToHex(value.logsBloom), bytesToHex(qrl.createQRLLogsBloom([log])))
+    assert.strictEqual(bytesToHex(value.logsBloom), bytesToHex(qrl.createLogsBloom([log])))
     assert.notStrictEqual(
       bytesToHex(value.logsBloom),
-      bytesToHex(new Uint8Array(qrl.QRL_LOGS_BLOOM_BYTES)),
+      bytesToHex(new Uint8Array(qrl.LOGS_BLOOM_BYTES)),
     )
   })
 
   it('attaches block inclusion metadata to receipt and logs', () => {
-    const log = new qrl.QRLLog({ address: address(3), data: new Uint8Array([4]) })
+    const log = new qrl.Log({ address: address(3), data: new Uint8Array([4]) })
     const included = receipt({ logs: [log] }).withInclusion({
       blockHash: new Uint8Array(64).fill(6),
       blockNumber: 7n,
@@ -90,21 +90,21 @@ describe('QRLReceipt', () => {
           .filter((bit) => (byte & (1 << bit)) !== 0)
           .map((bit) => index * 8 + bit),
       )
-    const first = new qrl.QRLLog({
+    const first = new qrl.Log({
       address: address(6),
       topics: [new Uint8Array(64).fill(7)],
     })
-    const second = new qrl.QRLLog({
+    const second = new qrl.Log({
       address: address(8),
       topics: [new Uint8Array(64).fill(9), new Uint8Array(64).fill(10)],
     })
 
-    assert.deepEqual(setBits(qrl.createQRLLogsBloom([first])), [8, 748, 796, 1047, 1770, 1955])
+    assert.deepEqual(setBits(qrl.createLogsBloom([first])), [8, 748, 796, 1047, 1770, 1955])
     assert.deepEqual(
-      setBits(qrl.createQRLLogsBloom([first, second])),
+      setBits(qrl.createLogsBloom([first, second])),
       [8, 265, 748, 754, 764, 796, 807, 992, 1003, 1047, 1090, 1097, 1770, 1816, 1955],
     )
-    assert.deepEqual(setBits(qrl.createQRLLogsBloom([])), [])
+    assert.deepEqual(setBits(qrl.createLogsBloom([])), [])
   })
 
   it('validates status, gas values, hashes, and explicit bloom width', () => {
@@ -113,6 +113,6 @@ describe('QRLReceipt', () => {
     assert.throws(() => receipt({ cumulativeGasUsed: -1n }))
     assert.throws(() => receipt({ effectiveGasPrice: -1n }))
     assert.throws(() => receipt({ blockHash: new Uint8Array(31) }))
-    assert.throws(() => receipt({ logsBloom: new Uint8Array(qrl.QRL_LOGS_BLOOM_BYTES - 1) }))
+    assert.throws(() => receipt({ logsBloom: new Uint8Array(qrl.LOGS_BLOOM_BYTES - 1) }))
   })
 })

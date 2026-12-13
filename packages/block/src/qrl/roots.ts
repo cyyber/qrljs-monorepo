@@ -3,32 +3,30 @@ import { RLP } from '@theqrl/rlp'
 import { qrl as txQrl } from '@theqrl/tx'
 import { concatBytes } from '@theqrl/util'
 
-import { type QRLLog } from './log.ts'
-import { type QRLReceipt } from './receipt.ts'
-import { bigintToRLP, qrlEmptyRootHash } from './utils.ts'
-import { type QRLWithdrawal } from './withdrawal.ts'
+import { type Log } from './log.ts'
+import { type Receipt } from './receipt.ts'
+import { bigintToRLP, emptyRootHash } from './utils.ts'
+import { type Withdrawal } from './withdrawal.ts'
 
 import type { Input } from '@theqrl/rlp'
 
-export async function genQRLTransactionsRoot(
-  transactions: readonly txQrl.QRLDynamicFeeTransaction[],
+export async function genTransactionsRoot(
+  transactions: readonly txQrl.DynamicFeeTransaction[],
 ): Promise<Uint8Array> {
-  return genQRLTrieRoot(transactions.map((tx) => tx.serialize()))
+  return genTrieRoot(transactions.map((tx) => tx.serialize()))
 }
 
-export async function genQRLReceiptsRoot(receipts: readonly QRLReceipt[]): Promise<Uint8Array> {
-  return genQRLTrieRoot(receipts.map(encodeQRLReceiptForRoot))
+export async function genReceiptsRoot(receipts: readonly Receipt[]): Promise<Uint8Array> {
+  return genTrieRoot(receipts.map(encodeReceiptForRoot))
 }
 
-export async function genQRLWithdrawalsRoot(
-  withdrawals: readonly QRLWithdrawal[],
-): Promise<Uint8Array> {
-  return genQRLTrieRoot(withdrawals.map((withdrawal) => withdrawal.serialize()))
+export async function genWithdrawalsRoot(withdrawals: readonly Withdrawal[]): Promise<Uint8Array> {
+  return genTrieRoot(withdrawals.map((withdrawal) => withdrawal.serialize()))
 }
 
-async function genQRLTrieRoot(values: readonly Uint8Array[]): Promise<Uint8Array> {
+async function genTrieRoot(values: readonly Uint8Array[]): Promise<Uint8Array> {
   if (values.length === 0) {
-    return qrlEmptyRootHash()
+    return emptyRootHash()
   }
 
   const trie = new MerklePatriciaTrie()
@@ -38,18 +36,18 @@ async function genQRLTrieRoot(values: readonly Uint8Array[]): Promise<Uint8Array
   return trie.root()
 }
 
-function encodeQRLReceiptForRoot(receipt: QRLReceipt): Uint8Array {
+function encodeReceiptForRoot(receipt: Receipt): Uint8Array {
   return concatBytes(
-    new Uint8Array([txQrl.QRL_DYNAMIC_FEE_TX_TYPE]),
+    new Uint8Array([txQrl.DYNAMIC_FEE_TX_TYPE]),
     RLP.encode([
       receipt.status === 1 ? new Uint8Array([1]) : new Uint8Array(0),
       bigintToRLP(receipt.cumulativeGasUsed),
       receipt.logsBloom,
-      receipt.logs.map(encodeQRLLogForRoot),
+      receipt.logs.map(encodeLogForRoot),
     ] satisfies Input),
   )
 }
 
-function encodeQRLLogForRoot(log: QRLLog): Input {
+function encodeLogForRoot(log: Log): Input {
   return [log.address.toBytes(), log.topics.map((topic) => new Uint8Array(topic)), log.data]
 }

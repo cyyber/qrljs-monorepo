@@ -4,15 +4,15 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
-function pushAddress(addr: utilQrl.QRLAddress): number[] {
+function pushAddress(addr: utilQrl.Address): number[] {
   return [0x9f, ...addr.toBytes()]
 }
 
-function callCode(target: utilQrl.QRLAddress, value = 0): number[] {
+function callCode(target: utilQrl.Address, value = 0): number[] {
   return [
     0x60,
     0x40,
@@ -29,24 +29,24 @@ function callCode(target: utilQrl.QRLAddress, value = 0): number[] {
   ]
 }
 
-function staticCallCode(target: utilQrl.QRLAddress): number[] {
+function staticCallCode(target: utilQrl.Address): number[] {
   return [0x60, 0x40, 0x5f, 0x5f, 0x5f, ...pushAddress(target), 0x61, 0x10, 0x00, 0xfa]
 }
 
-function delegateCallCode(target: utilQrl.QRLAddress): number[] {
+function delegateCallCode(target: utilQrl.Address): number[] {
   return [0x60, 0x40, 0x5f, 0x5f, 0x5f, ...pushAddress(target), 0x61, 0x80, 0x00, 0xf4]
 }
 
-describe('QRLEVM call opcodes', () => {
+describe('EVM call opcodes', () => {
   it('executes CALL and exposes child return data', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(1)
     const target = address(2)
     await stateManager.putCode(
       target,
       new Uint8Array([0x60, 0x2a, 0x5f, 0x52, 0x60, 0x40, 0x5f, 0xf3]),
     )
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: caller,
@@ -60,12 +60,12 @@ describe('QRLEVM call opcodes', () => {
   })
 
   it('transfers value on successful CALL and rolls it back on failed CALL', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(3)
     const target = address(4)
     await stateManager.setBalance(caller, 10n)
     await stateManager.putCode(target, new Uint8Array([0x00]))
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const success = await evm.runCode({
       to: caller,
@@ -87,11 +87,11 @@ describe('QRLEVM call opcodes', () => {
   })
 
   it('runs STATICCALL with static restrictions and discards failed child writes', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(5)
     const target = address(6)
     await stateManager.putCode(target, new Uint8Array([0x60, 0x2a, 0x5f, 0x55, 0x00]))
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: caller,
@@ -101,7 +101,7 @@ describe('QRLEVM call opcodes', () => {
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(result.stack?.pop().toBigInt(), 0n)
     assert.isTrue(
-      stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(target, new Uint8Array(64))),
+      stateQrl.isEmptyStorageValue(await stateManager.getStorage(target, new Uint8Array(64))),
     )
   })
 
@@ -115,11 +115,11 @@ describe('QRLEVM call opcodes', () => {
     const stop = 0x00
     const revert = [0x5f, 0x5f, 0xfd]
     const emptyIsLeftBy = async (code: number[], otherCode: number[] = []): Promise<boolean> => {
-      const stateManager = new stateQrl.QRLStateManager()
-      await stateManager.putAccount(empty, new stateQrl.QRLAccount())
+      const stateManager = new stateQrl.StateManager()
+      await stateManager.putAccount(empty, new stateQrl.Account())
       await stateManager.putCode(other, new Uint8Array(otherCode))
       await stateManager.setBalance(address(1), 10n)
-      const evm = new qrl.QRLEVM({ stateManager })
+      const evm = new qrl.EVM({ stateManager })
       await evm.runCode({ to: address(1), code: new Uint8Array(code), gasLimit: 100000n })
       // What go-qrl does when the transaction ends.
       await stateManager.cleanupTouchedAccounts()
@@ -161,11 +161,11 @@ describe('QRLEVM call opcodes', () => {
     // storage it had.
     const slot = new Uint8Array(64).fill(1)
     const value = new Uint8Array(64).fill(2)
-    const stateManager = new stateQrl.QRLStateManager()
-    await stateManager.putAccount(empty, new stateQrl.QRLAccount())
+    const stateManager = new stateQrl.StateManager()
+    await stateManager.putAccount(empty, new stateQrl.Account())
     await stateManager.putStorage(empty, slot, value)
     await stateManager.setBalance(address(1), 10n)
-    await new qrl.QRLEVM({ stateManager }).runCode({
+    await new qrl.EVM({ stateManager }).runCode({
       to: address(1),
       code: new Uint8Array([...callCode(empty), ...callCode(empty, 1), stop]),
       gasLimit: 100000n,
@@ -176,14 +176,14 @@ describe('QRLEVM call opcodes', () => {
   })
 
   it('runs DELEGATECALL against caller storage and address context', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(7)
     const target = address(8)
     await stateManager.putCode(
       target,
       new Uint8Array([0x60, 0x2a, 0x5f, 0x55, 0x30, 0x5f, 0x52, 0x60, 0x40, 0x5f, 0xf3]),
     )
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: caller,
@@ -195,19 +195,19 @@ describe('QRLEVM call opcodes', () => {
     assert.deepEqual([...result.returnValue], [...caller.toBytes()])
     assert.strictEqual((await stateManager.getStorage(caller, new Uint8Array(64)))[63], 0x2a)
     assert.isTrue(
-      stateQrl.isEmptyQRLStorageValue(await stateManager.getStorage(target, new Uint8Array(64))),
+      stateQrl.isEmptyStorageValue(await stateManager.getStorage(target, new Uint8Array(64))),
     )
   })
 
   it('charges dynamic QRL CALL memory, account, and child gas', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(9)
     const target = address(10)
     await stateManager.putCode(
       target,
       new Uint8Array([0x60, 0x2a, 0x5f, 0x52, 0x60, 0x40, 0x5f, 0xf3]),
     )
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: caller,
@@ -221,11 +221,11 @@ describe('QRLEVM call opcodes', () => {
   })
 
   it('charges warm account access for repeated QRL CALL targets', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(11)
     const target = address(12)
     await stateManager.putCode(target, new Uint8Array([0x00]))
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: caller,
@@ -242,22 +242,22 @@ describe('QRLEVM call opcodes', () => {
     // A CALL to an empty account with a 64-byte output region that nothing
     // is written to, then MSIZE is returned: go-qrl reports 64 bytes and
     // 2640 gas.
-    const result = await new qrl.QRLEVM().runCode({
+    const result = await new qrl.EVM().runCode({
       gasLimit: 10_000_000n,
       code: hexToBytes('0x6040600060006000600061123461fffff1505960005260406000f3'),
     })
 
     assert.isUndefined(result.exceptionError)
     assert.strictEqual(result.gasUsed, 2640n)
-    assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), 64n)
+    assert.strictEqual(qrl.Uint512.fromBytes(result.returnValue).toBigInt(), 64n)
   })
 
   it('charges QRL CALL value transfer and new account gas before child execution', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(13)
     const target = address(14)
     await stateManager.setBalance(caller, 10n)
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: caller,
@@ -274,7 +274,7 @@ describe('QRLEVM call opcodes', () => {
   it('returns the unspent value-transfer stipend to the caller as go-qrl does', async () => {
     // A CALL with value 1 and no gas of its own, so that the callee runs on
     // the 2300 gas stipend alone. The gas of each case is go-qrl's.
-    const callee = utilQrl.QRLAddress.fromBytes(hexToBytes(`0x${'00'.repeat(62)}c0de`))
+    const callee = utilQrl.Address.fromBytes(hexToBytes(`0x${'00'.repeat(62)}c0de`))
     const code = hexToBytes('0x6000600060006000600161c0de6000f160005260406000f3')
 
     for (const [calleeCode, gasUsed, succeeded] of [
@@ -283,12 +283,12 @@ describe('QRLEVM call opcodes', () => {
       // An endless loop spends all of it.
       [[0x5b, 0x60, 0x00, 0x56], 11636n, 0n],
     ] as const) {
-      const stateManager = new stateQrl.QRLStateManager()
+      const stateManager = new stateQrl.StateManager()
       const caller = address(17)
       await stateManager.setBalance(caller, 1000n)
       await stateManager.putCode(callee, new Uint8Array(calleeCode))
 
-      const result = await new qrl.QRLEVM({ stateManager }).runCode({
+      const result = await new qrl.EVM({ stateManager }).runCode({
         to: caller,
         gasLimit: 10_000_000n,
         code,
@@ -296,25 +296,25 @@ describe('QRLEVM call opcodes', () => {
 
       assert.isUndefined(result.exceptionError)
       assert.strictEqual(result.gasUsed, gasUsed)
-      assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), succeeded)
+      assert.strictEqual(qrl.Uint512.fromBytes(result.returnValue).toBigInt(), succeeded)
     }
   })
 
   it('returns the gas of a call its caller cannot fund as go-qrl does', async () => {
     // A CALL with value 1 that forwards 65535 gas to an empty account. The gas
     // is go-qrl's, and the same whether the caller has the 1 to send or not.
-    const target = utilQrl.QRLAddress.fromBytes(hexToBytes(`0x${'00'.repeat(62)}1234`))
+    const target = utilQrl.Address.fromBytes(hexToBytes(`0x${'00'.repeat(62)}1234`))
     const code = hexToBytes('0x6000600060006000600161123461fffff160005260406000f3')
 
     for (const [balance, succeeded] of [
       [1000n, 1n],
       [0n, 0n],
     ] as const) {
-      const stateManager = new stateQrl.QRLStateManager()
+      const stateManager = new stateQrl.StateManager()
       const caller = address(18)
       await stateManager.setBalance(caller, balance)
 
-      const result = await new qrl.QRLEVM({ stateManager }).runCode({
+      const result = await new qrl.EVM({ stateManager }).runCode({
         to: caller,
         gasLimit: 10_000_000n,
         code,
@@ -322,7 +322,7 @@ describe('QRLEVM call opcodes', () => {
 
       assert.isUndefined(result.exceptionError)
       assert.strictEqual(result.gasUsed, 34336n)
-      assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), succeeded)
+      assert.strictEqual(qrl.Uint512.fromBytes(result.returnValue).toBigInt(), succeeded)
       assert.strictEqual(await stateManager.getBalance(target), succeeded)
     }
   })
@@ -336,11 +336,11 @@ describe('QRLEVM call opcodes', () => {
     const after = '5060aa60005260406000f3'
 
     for (const attempt of ['6000600060006000600160f66000f1', '600060006000f0']) {
-      const stateManager = new stateQrl.QRLStateManager()
+      const stateManager = new stateQrl.StateManager()
       const contract = address(19)
       await stateManager.putCode(contract, hexToBytes(`0x${descent}${attempt}${after}`))
 
-      const result = await new qrl.QRLEVM({ stateManager }).runCall({
+      const result = await new qrl.EVM({ stateManager }).runCall({
         to: contract,
         gasLimit: 10_000_000_000_000n,
         // The destination of a transaction is warm.
@@ -349,17 +349,17 @@ describe('QRLEVM call opcodes', () => {
 
       // The gas go-qrl uses.
       assert.isUndefined(result.exceptionError)
-      assert.strictEqual(qrl.QRLUint512.fromBytes(result.returnValue).toBigInt(), 0x400n)
+      assert.strictEqual(qrl.Uint512.fromBytes(result.returnValue).toBigInt(), 0x400n)
       assert.strictEqual(result.gasUsed, 1152833n)
     }
   })
 
   it('limits QRL child call gas with the 63/64 rule', async () => {
-    const stateManager = new stateQrl.QRLStateManager()
+    const stateManager = new stateQrl.StateManager()
     const caller = address(15)
     const target = address(16)
     await stateManager.putCode(target, new Uint8Array([0x5a, 0x00]))
-    const evm = new qrl.QRLEVM({ stateManager })
+    const evm = new qrl.EVM({ stateManager })
 
     const result = await evm.runCode({
       to: caller,

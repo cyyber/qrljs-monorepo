@@ -6,15 +6,15 @@ import { assert, describe, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
-function address(byte: number): utilQrl.QRLAddress {
-  return utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(byte))
+function address(byte: number): utilQrl.Address {
+  return utilQrl.Address.fromBytes(new Uint8Array(64).fill(byte))
 }
 
-describe('QRLVM', () => {
+describe('VM', () => {
   it('owns the execution primitives without creating a local chain', () => {
-    const stateManager = new stateQrl.QRLStateManager()
-    const evm = new evmQrl.QRLEVM({ stateManager })
-    const vm = new qrl.QRLVM({ stateManager, evm })
+    const stateManager = new stateQrl.StateManager()
+    const evm = new evmQrl.EVM({ stateManager })
+    const vm = new qrl.VM({ stateManager, evm })
 
     assert.strictEqual(vm.stateManager, stateManager)
     assert.strictEqual(vm.evm, evm)
@@ -22,13 +22,13 @@ describe('QRLVM', () => {
   })
 
   it('executes transactions directly against its state manager', async () => {
-    const vm = new qrl.QRLVM({ context: { chainId: 1n } })
+    const vm = new qrl.VM({ context: { chainId: 1n } })
     const sender = address(1)
     const receiver = address(2)
     await vm.stateManager.setBalance(sender, 1000n)
 
     const result = await vm.runTx({
-      tx: new txQrl.QRLDynamicFeeTransaction({
+      tx: new txQrl.DynamicFeeTransaction({
         chainId: 1n,
         nonce: 0n,
         gasTipCap: 0n,

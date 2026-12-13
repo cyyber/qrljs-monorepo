@@ -11,12 +11,12 @@ const A3_HASH = `0x${'258c58f2703b6aa7c62a1db41be38288988c3d7e385e23272182c02549
 const B4_HASH = `0x${'f2ec8d7838a9c5ffb03e2dbeb0be74323a16733602343e2d284a6cb16f43207c'}${'1d459552908363191c47ef33d21e9810ad38e1c9a8095eb8e44630ea6e2355ad'}`
 
 function child(
-  parent: blockQrl.QRLBlock,
+  parent: blockQrl.Block,
   extra: string,
   seconds: bigint,
-  header: blockQrl.QRLBlockHeaderData = {},
-): blockQrl.QRLBlock {
-  return new blockQrl.QRLBlock({
+  header: blockQrl.BlockHeaderData = {},
+): blockQrl.Block {
+  return new blockQrl.Block({
     header: {
       parentHash: parent.hash(),
       number: parent.header.number + 1n,
@@ -31,14 +31,14 @@ function child(
 }
 
 async function setup(options: { validateBlocks?: boolean } = {}) {
-  const blockchain = await qrl.createQRLBlockchain({
+  const blockchain = await qrl.createBlockchain({
     genesis: {
       timestamp: 1000n,
       extraData: new TextEncoder().encode('qrl'),
       gasLimit: 10_000_000n,
       baseFee: 1_000_000_000n,
       alloc: {
-        [utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(1)).toString()]: { balance: 5n },
+        [utilQrl.Address.fromBytes(new Uint8Array(64).fill(1)).toString()]: { balance: 5n },
       },
     },
     ...options,
@@ -85,7 +85,7 @@ async function code(action: () => Promise<unknown>): Promise<string> {
   return assert.fail('Expected to be refused')
 }
 
-describe('QRLBlockchain', () => {
+describe('Blockchain', () => {
   it('takes blocks and chooses its head as go-qrl does', async () => {
     const { blockchain, genesis, a1, a2, a3, b2, b3, b4, chain } = await setup()
     assert.strictEqual(bytesToHex(a1.hash()), A1_HASH)
@@ -192,7 +192,7 @@ describe('QRLBlockchain', () => {
       'UNKNOWN_ANCESTOR',
     )
 
-    const refused: Array<[blockQrl.QRLBlockHeaderData, string]> = [
+    const refused: Array<[blockQrl.BlockHeaderData, string]> = [
       [{ timestamp: a1.header.timestamp }, 'INVALID_TIMESTAMP'],
       [{ extraData: new Uint8Array(33) }, 'EXTRA_DATA_TOO_LONG'],
       [{ gasLimit: 20_000_001n }, 'GAS_LIMIT_TOO_HIGH'],
@@ -214,15 +214,15 @@ describe('QRLBlockchain', () => {
   it('checks the body of a block it does not have, after its header', async () => {
     const { blockchain, a1, a2 } = await setup()
     await blockchain.putBlock(a1)
-    const withdrawal = new blockQrl.QRLWithdrawal({
+    const withdrawal = new blockQrl.Withdrawal({
       index: 1n,
       validatorIndex: 2n,
-      address: utilQrl.QRLAddress.fromBytes(new Uint8Array(64).fill(3)),
+      address: utilQrl.Address.fromBytes(new Uint8Array(64).fill(3)),
       amount: 4n,
     })
 
     // The header of a2 with a body that is not its own.
-    const tampered = new blockQrl.QRLBlock({ header: a2.header, withdrawals: [withdrawal] })
+    const tampered = new blockQrl.Block({ header: a2.header, withdrawals: [withdrawal] })
     assert.deepEqual(tampered.hash(), a2.hash())
     assert.strictEqual(
       await code(() => blockchain.validateBlock(tampered)),
@@ -232,7 +232,7 @@ describe('QRLBlockchain', () => {
     assert.isFalse(await blockchain.hasBlock(a2.hash()))
 
     // The header is looked at first.
-    const late = new blockQrl.QRLBlock({
+    const late = new blockQrl.Block({
       header: child(a1, 'a', 0n).header,
       withdrawals: [withdrawal],
     })

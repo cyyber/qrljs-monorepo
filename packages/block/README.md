@@ -7,8 +7,8 @@ QRL block, header, receipt, log, bloom, and local transaction/receipt root helpe
 ```ts
 import { qrl } from '@theqrl/block'
 
-const header = new qrl.QRLBlockHeader({ number: 1n })
-const block = new qrl.QRLBlock({ header })
+const header = new qrl.BlockHeader({ number: 1n })
+const block = new qrl.Block({ header })
 ```
 
 ## Development

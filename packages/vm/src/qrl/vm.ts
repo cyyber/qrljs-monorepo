@@ -1,43 +1,41 @@
 import { qrl as evmQrl } from '@theqrl/evm'
 import { qrl as stateQrl } from '@theqrl/statemanager'
 
-import { type QRLRunTxContext } from './context.ts'
-import { qrlRunBlockError } from './errors.ts'
+import { type RunTxContext } from './context.ts'
+import { runBlockError } from './errors.ts'
 import {
-  type QRLInsertChainBlockchain,
-  type QRLInsertChainOptions,
-  insertQRLChain,
-  resetQRLCanonicalHead,
-  setQRLCanonicalHead,
+  type InsertChainBlockchain,
+  type InsertChainOptions,
+  insertChain,
+  resetCanonicalHead,
+  setCanonicalHead,
 } from './insertChain.ts'
-import { type QRLRunBlockBlockchain, type QRLRunBlockOptions, runQRLBlock } from './runBlock.ts'
-import { type QRLRunTxOptions, runQRLTx } from './runTx.ts'
+import { type RunBlockBlockchain, type RunBlockOptions, runBlock } from './runBlock.ts'
+import { type RunTxOptions, runTx } from './runTx.ts'
 
-export interface QRLVMOptions {
-  stateManager?: stateQrl.QRLStateManager
-  evm?: evmQrl.QRLEVM
-  context?: QRLRunTxContext
+export interface VMOptions {
+  stateManager?: stateQrl.StateManager
+  evm?: evmQrl.EVM
+  context?: RunTxContext
   /** The blockchain the blocks the VM runs are taken into. */
-  blockchain?: QRLRunBlockBlockchain
+  blockchain?: RunBlockBlockchain
 }
 
-export class QRLVM {
-  public readonly stateManager: stateQrl.QRLStateManager
-  public readonly evm: evmQrl.QRLEVM
-  public readonly blockchain?: QRLRunBlockBlockchain
-  private readonly context?: QRLRunTxContext
+export class VM {
+  public readonly stateManager: stateQrl.StateManager
+  public readonly evm: evmQrl.EVM
+  public readonly blockchain?: RunBlockBlockchain
+  private readonly context?: RunTxContext
 
-  public constructor(options: QRLVMOptions = {}) {
-    this.stateManager = options.stateManager ?? new stateQrl.QRLStateManager()
-    this.evm = options.evm ?? new evmQrl.QRLEVM({ stateManager: this.stateManager })
+  public constructor(options: VMOptions = {}) {
+    this.stateManager = options.stateManager ?? new stateQrl.StateManager()
+    this.evm = options.evm ?? new evmQrl.EVM({ stateManager: this.stateManager })
     this.context = options.context
     this.blockchain = options.blockchain
   }
 
-  public runTx(
-    options: Omit<QRLRunTxOptions, 'stateManager' | 'evm'>,
-  ): ReturnType<typeof runQRLTx> {
-    return runQRLTx({
+  public runTx(options: Omit<RunTxOptions, 'stateManager' | 'evm'>): ReturnType<typeof runTx> {
+    return runTx({
       ...options,
       stateManager: this.stateManager,
       evm: this.evm,
@@ -51,9 +49,9 @@ export class QRLVM {
    * none is given.
    */
   public runBlock(
-    options: Omit<QRLRunBlockOptions, 'stateManager' | 'evm' | 'chainId'> & { chainId?: bigint },
-  ): ReturnType<typeof runQRLBlock> {
-    return runQRLBlock({
+    options: Omit<RunBlockOptions, 'stateManager' | 'evm' | 'chainId'> & { chainId?: bigint },
+  ): ReturnType<typeof runBlock> {
+    return runBlock({
       ...options,
       blockchain: options.blockchain ?? this.blockchain,
       chainId: options.chainId ?? this.context?.chainId ?? 1n,
@@ -67,12 +65,12 @@ export class QRLVM {
    * of the chain. After it, the state of the VM is that of the head.
    */
   public insertChain(
-    blocks: QRLInsertChainOptions['blocks'],
-    options: Pick<QRLInsertChainOptions, 'senders' | 'signer' | 'setHead'> & {
+    blocks: InsertChainOptions['blocks'],
+    options: Pick<InsertChainOptions, 'senders' | 'signer' | 'setHead'> & {
       chainId?: bigint
     } = {},
-  ): ReturnType<typeof insertQRLChain> {
-    return insertQRLChain({
+  ): ReturnType<typeof insertChain> {
+    return insertChain({
       ...options,
       blocks,
       blockchain: this.chain(),
@@ -84,12 +82,12 @@ export class QRLVM {
 
   /** Makes a block of the blockchain of the VM its head, and the state of the VM that of the block. */
   public setCanonicalHead(hash: Uint8Array): Promise<void> {
-    return setQRLCanonicalHead({ hash, blockchain: this.chain(), stateManager: this.stateManager })
+    return setCanonicalHead({ hash, blockchain: this.chain(), stateManager: this.stateManager })
   }
 
   /** Goes back to the block of the canonical chain with a number, and to its state. */
   public resetCanonicalHead(number: bigint): Promise<void> {
-    return resetQRLCanonicalHead({
+    return resetCanonicalHead({
       number,
       blockchain: this.chain(),
       stateManager: this.stateManager,
@@ -97,8 +95,8 @@ export class QRLVM {
   }
 
   // The blockchain of the VM, if it is one that blocks can be taken into.
-  private chain(): QRLInsertChainBlockchain {
-    const blockchain = this.blockchain as Partial<QRLInsertChainBlockchain> | undefined
+  private chain(): InsertChainBlockchain {
+    const blockchain = this.blockchain as Partial<InsertChainBlockchain> | undefined
     if (
       typeof blockchain?.putBlock !== 'function' ||
       typeof blockchain.getBlock !== 'function' ||
@@ -107,11 +105,8 @@ export class QRLVM {
       typeof blockchain.setCanonicalHead !== 'function' ||
       typeof blockchain.resetCanonicalHead !== 'function'
     ) {
-      throw qrlRunBlockError(
-        'NO_BLOCKCHAIN',
-        'QRL VM has no blockchain that blocks can be taken into',
-      )
+      throw runBlockError('NO_BLOCKCHAIN', 'QRL VM has no blockchain that blocks can be taken into')
     }
-    return blockchain as QRLInsertChainBlockchain
+    return blockchain as InsertChainBlockchain
   }
 }
