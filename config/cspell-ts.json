@@ -614,6 +614,7 @@
     "QRLEVM",
     "QRLJSON",
     "QRLLocal",
+    "QRLMLDSA",
     "QRLS",
     "QRLVM",
     "QRVM",
@@ -622,6 +623,11 @@
     "impls",
     "QRLJS",
     "QRLJSEVM",
-    "theqrl"
+    "theqrl",
+    "Keypair",
+    "zeroize",
+    "zeroized",
+    "ZEROIZED",
+    "ZOND"
   ]
 }

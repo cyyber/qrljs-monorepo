@@ -14,3 +14,18 @@ export interface QRLSigner {
   verify(tx: QRLDynamicFeeTransaction): boolean | Promise<boolean>
   sender(tx: QRLDynamicFeeTransaction): qrl.QRLAddress | Promise<qrl.QRLAddress>
 }
+
+/** A key, a descriptor or a signature that go-qrl refuses, with the reason as its code. */
+export class QRLSigningError extends Error {
+  public readonly code: string
+
+  public constructor(code: string, message: string) {
+    super(message)
+    this.name = 'QRLSigningError'
+    this.code = code
+  }
+}
+
+export function qrlSigningError(code: string, message: string): QRLSigningError {
+  return new QRLSigningError(code, message)
+}
