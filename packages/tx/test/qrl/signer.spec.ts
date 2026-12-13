@@ -1,0 +1,250 @@
+import { bytesToHex, qrl as qrlUtil } from '@theqrl/util'
+import { assert, describe, it } from 'vitest'
+
+import { qrl } from '../../src/index.ts'
+
+// The wallet of the seed 01 02 .. 30, and a transaction, as they were given
+// to go-qrl: the hashes and the sender are those go-qrl has for them.
+const SEED = Uint8Array.from({ length: 48 }, (_, i) => i + 1)
+const ADDRESS = `0x${'82f78b319474280f1a3c9937c6160d0842588f4707a32594ca396ef7000b5f24'}${'864a7d72e74054643f1447f6165e4d49c6a54b6bd7fdf3e907f4182e3b4447c3'}`
+// The transaction of chain 1, for the signer of chain 1.
+const SIGNING_HASH = `0x${'046e49f42e0f2a5b621b108361965e10b6c5e24b309c9761b748aca8c10e8ad4'}${'073ae41f28704bc2ab2cb8f5d5d3c996555ac437ca924c0bfc96fb9914c496fa'}`
+const SIGNED_HASH = `0x${'7df99dd9c16f84f8f0a11e8d80394031bc04b762207aac1f4cbfead076ae0e20'}${'faf233ac207f31816adc23084ba0340da12ef98681e7db1d2a7c9390f042fe18'}`
+// The transaction that names no chain, for the signer of chain 5.
+const SIGNING_HASH_5 = `0x${'60c32ab73da1830de76933b9839a8ad5c2d4cf5a3e64af175602468f1f70f98b'}${'aaa9724fef086ca69274775f86612b48978e23c0fc76e14653816a8fad0cfd7c'}`
+const SIGNED_HASH_5 = `0x${'696ea359ec860fe96ac6013514ed5c4435ade944c299469973fc17a927e937e1'}${'913d08d45e63dcfc6c7ba8648415fac8663f1716cdc366555ec07ab213f6f6bc'}`
+
+const wallet = qrl.QRLMLDSA87Wallet.fromSeed(SEED)
+// go-qrl was asked for deterministic signatures, to have them made again here.
+const deterministic: qrl.QRLWallet = {
+  descriptor: wallet.descriptor,
+  publicKey: wallet.publicKey,
+  getAddress: () => wallet.getAddress(),
+  sign: (digest) => wallet.sign(digest, { deterministic: true }),
+}
+
+function unsignedData(chainId = 1n): qrl.QRLDynamicFeeTxData {
+  return {
+    chainId,
+    nonce: 7n,
+    gasTipCap: 2n,
+    gasFeeCap: 100n,
+    gasLimit: 21000n,
+    to: new Uint8Array(64).fill(0x0d),
+    value: 5n,
+    data: new TextEncoder().encode('qrl'),
+    accessList: [
+      {
+        address: qrlUtil.QRLAddress.fromBytes(new Uint8Array(64).fill(0x0a)),
+        storageKeys: [new Uint8Array(64).fill(0x01)],
+      },
+    ],
+  }
+}
+
+function code(action: () => unknown): string {
+  try {
+    action()
+  } catch (error) {
+    assert.instanceOf(error, qrl.QRLSigningError)
+    return (error as qrl.QRLSigningError).code
+  }
+  return assert.fail('Expected to be refused')
+}
+
+describe('QRLTxSigner', () => {
+  it('gives the hash go-qrl signs', () => {
+    const tx = new qrl.QRLDynamicFeeTransaction(unsignedData())
+    const signer = qrl.createQRLTxSigner(1n)
+    const none = new Uint8Array(0)
+
+    assert.strictEqual(signer.chainId, 1n)
+    assert.strictEqual(bytesToHex(signer.hash(tx, wallet.descriptor, none)), SIGNING_HASH)
+    // The hash is of the chain of the signer, not of the one the transaction names.
+    const unnamed = new qrl.QRLDynamicFeeTransaction(unsignedData(0n))
+    assert.strictEqual(bytesToHex(signer.hash(unnamed, wallet.descriptor, none)), SIGNING_HASH)
+    assert.strictEqual(
+      bytesToHex(qrl.createQRLTxSigner(5n).hash(unnamed, wallet.descriptor, none)),
+      SIGNING_HASH_5,
+    )
+    // It is of the descriptor and the extra parameters it is given, not of
+    // those of the transaction.
+    assert.notStrictEqual(bytesToHex(signer.hash(tx, new Uint8Array(3), none)), SIGNING_HASH)
+    assert.notStrictEqual(
+      bytesToHex(signer.hash(tx, wallet.descriptor, new Uint8Array(1))),
+      SIGNING_HASH,
+    )
+    const described = new qrl.QRLDynamicFeeTransaction({
+      ...unsignedData(),
+      descriptor: wallet.descriptor,
+    })
+    assert.strictEqual(bytesToHex(described.getMessageToSign()), SIGNING_HASH)
+
+    assert.strictEqual(
+      code(() => qrl.createQRLTxSigner(-1n)),
+      'INVALID_CHAIN_ID',
+    )
+  })
+
+  it('signs a transaction as go-qrl does', () => {
+    const tx = new qrl.QRLDynamicFeeTransaction(unsignedData())
+    const signer = qrl.createQRLTxSigner(1n)
+
+    const signed = qrl.signQRLTx(tx, signer, deterministic)
+    assert.strictEqual(bytesToHex(signed.hash()), SIGNED_HASH)
+    assert.deepEqual(signed.descriptor, wallet.descriptor)
+    assert.deepEqual(signed.publicKey, wallet.publicKey)
+    assert.strictEqual(signed.signature.length, qrl.QRL_MLDSA87_SIGNATURE_BYTES)
+    assert.strictEqual(signed.extraParams.length, 0)
+    // The transaction that was signed is as it was.
+    assert.strictEqual(tx.signature.length, 0)
+
+    // A transaction that names no chain is signed for the chain of the signer.
+    const unnamed = new qrl.QRLDynamicFeeTransaction(unsignedData(0n))
+    const forFive = qrl.signQRLTx(unnamed, qrl.createQRLTxSigner(5n), deterministic)
+    assert.strictEqual(forFive.chainId, 5n)
+    assert.strictEqual(bytesToHex(forFive.hash()), SIGNED_HASH_5)
+    // One of another chain is refused.
+    const ofTwo = new qrl.QRLDynamicFeeTransaction(unsignedData(2n))
+    assert.strictEqual(
+      code(() => qrl.signQRLTx(ofTwo, signer, wallet)),
+      'INVALID_CHAIN_ID',
+    )
+
+    // As go-qrl signs, a transaction is not signed twice with one signature.
+    const first = qrl.signQRLTx(tx, signer, wallet)
+    const second = qrl.signQRLTx(tx, signer, wallet)
+    assert.notDeepEqual(first.signature, second.signature)
+    assert.notStrictEqual(bytesToHex(first.hash()), SIGNED_HASH)
+    assert.strictEqual(bytesToHex(signer.sender(first).toBytes()), ADDRESS)
+    assert.strictEqual(bytesToHex(signer.sender(second).toBytes()), ADDRESS)
+
+    // What a wallet hands over is checked.
+    const short: qrl.QRLWallet = { ...deterministic, sign: () => new Uint8Array(4626) }
+    assert.strictEqual(
+      code(() => qrl.signQRLTx(tx, signer, short)),
+      'INVALID_SIGNATURE',
+    )
+    const keyless: qrl.QRLWallet = { ...deterministic, publicKey: new Uint8Array(0) }
+    assert.strictEqual(
+      code(() => qrl.signQRLTx(tx, signer, keyless)),
+      'INVALID_PUBLIC_KEY_SIZE',
+    )
+  })
+
+  it('derives the sender go-qrl derives', () => {
+    const signer = qrl.createQRLTxSigner(1n)
+    const signed = qrl.signQRLTx(
+      new qrl.QRLDynamicFeeTransaction(unsignedData()),
+      signer,
+      deterministic,
+    )
+
+    assert.strictEqual(bytesToHex(signer.sender(signed).toBytes()), ADDRESS)
+    assert.isTrue(signer.verify(signed))
+    // As it comes off the wire.
+    const decoded = qrl.QRLDynamicFeeTransaction.fromSerialized(signed.serialize())
+    assert.strictEqual(bytesToHex(signer.sender(decoded).toBytes()), ADDRESS)
+
+    const forFive = qrl.signQRLTx(
+      new qrl.QRLDynamicFeeTransaction(unsignedData(0n)),
+      qrl.createQRLTxSigner(5n),
+      deterministic,
+    )
+    assert.strictEqual(bytesToHex(qrl.createQRLTxSigner(5n).sender(forFive).toBytes()), ADDRESS)
+    assert.isFalse(signer.verify(forFive))
+  })
+
+  it('refuses what go-qrl refuses, in its order', () => {
+    const signer = qrl.createQRLTxSigner(1n)
+    const signed = qrl.signQRLTx(
+      new qrl.QRLDynamicFeeTransaction(unsignedData()),
+      signer,
+      deterministic,
+    )
+    const fields = (): qrl.QRLDynamicFeeTxData => ({
+      ...unsignedData(),
+      descriptor: signed.descriptor,
+      extraParams: signed.extraParams,
+      signature: signed.signature,
+      publicKey: signed.publicKey,
+    })
+    const refusal = (
+      changes: Partial<qrl.QRLDynamicFeeTxData>,
+      by: qrl.QRLTxSigner = signer,
+    ): string => {
+      const tx = new qrl.QRLDynamicFeeTransaction({ ...fields(), ...changes })
+      assert.isFalse(by.verify(tx))
+      return code(() => by.sender(tx))
+    }
+    const flipped = (bytes: Uint8Array, at: number): Uint8Array => {
+      const copy = new Uint8Array(bytes)
+      copy[at] ^= 1
+      return copy
+    }
+    const weak = new Uint8Array(2592)
+    const other = qrl.QRLMLDSA87Wallet.fromSeed(new Uint8Array(48))
+
+    // Each of the checks, in the order go-qrl makes them.
+    assert.strictEqual(refusal({}, qrl.createQRLTxSigner(2n)), 'INVALID_CHAIN_ID')
+    assert.strictEqual(refusal({ chainId: 2n }), 'INVALID_CHAIN_ID')
+    assert.strictEqual(refusal({ extraParams: new Uint8Array(1) }), 'EXTRA_PARAMS_NOT_SUPPORTED')
+    for (const type of [0, 2, 255]) {
+      const descriptor = new Uint8Array([type, 0, 0])
+      assert.strictEqual(refusal({ descriptor }), 'UNSUPPORTED_WALLET_TYPE')
+    }
+    assert.strictEqual(refusal({ signature: signed.signature.subarray(1) }), 'INVALID_SIGNATURE')
+    assert.strictEqual(refusal({ signature: new Uint8Array(4628) }), 'INVALID_SIGNATURE')
+    assert.strictEqual(
+      refusal({ publicKey: signed.publicKey.subarray(1) }),
+      'INVALID_PUBLIC_KEY_SIZE',
+    )
+    assert.strictEqual(refusal({ publicKey: new Uint8Array(2593) }), 'INVALID_PUBLIC_KEY_SIZE')
+    assert.strictEqual(refusal({ publicKey: weak }), 'WEAK_PUBLIC_KEY')
+    assert.strictEqual(refusal({ descriptor: new Uint8Array([1, 1, 0]) }), 'INVALID_DESCRIPTOR')
+    assert.strictEqual(refusal({ descriptor: new Uint8Array([1, 0, 1]) }), 'INVALID_DESCRIPTOR')
+    assert.strictEqual(refusal({ signature: flipped(signed.signature, 100) }), 'INVALID_SIGNATURE')
+    assert.strictEqual(refusal({ publicKey: flipped(signed.publicKey, 100) }), 'INVALID_SIGNATURE')
+    assert.strictEqual(refusal({ publicKey: other.publicKey }), 'INVALID_SIGNATURE')
+    // The signature is over every field of the transaction.
+    assert.strictEqual(refusal({ nonce: 8n }), 'INVALID_SIGNATURE')
+    assert.strictEqual(refusal({ gasTipCap: 3n }), 'INVALID_SIGNATURE')
+    assert.strictEqual(refusal({ gasFeeCap: 101n }), 'INVALID_SIGNATURE')
+    assert.strictEqual(refusal({ gasLimit: 21001n }), 'INVALID_SIGNATURE')
+    assert.strictEqual(refusal({ to: undefined }), 'INVALID_SIGNATURE')
+    assert.strictEqual(refusal({ value: 6n }), 'INVALID_SIGNATURE')
+    assert.strictEqual(refusal({ data: new Uint8Array(0) }), 'INVALID_SIGNATURE')
+    assert.strictEqual(refusal({ accessList: [] }), 'INVALID_SIGNATURE')
+
+    // A transaction that fails more than one check is refused by the first.
+    assert.strictEqual(
+      refusal({ extraParams: new Uint8Array(1) }, qrl.createQRLTxSigner(2n)),
+      'INVALID_CHAIN_ID',
+    )
+    assert.strictEqual(
+      refusal({ extraParams: new Uint8Array(1), descriptor: new Uint8Array(3) }),
+      'EXTRA_PARAMS_NOT_SUPPORTED',
+    )
+    assert.strictEqual(
+      refusal({ descriptor: new Uint8Array(3), signature: new Uint8Array(0) }),
+      'UNSUPPORTED_WALLET_TYPE',
+    )
+    assert.strictEqual(
+      refusal({ signature: new Uint8Array(0), publicKey: weak }),
+      'INVALID_SIGNATURE',
+    )
+    assert.strictEqual(
+      refusal({ signature: new Uint8Array(0), descriptor: new Uint8Array([1, 0, 9]) }),
+      'INVALID_SIGNATURE',
+    )
+    assert.strictEqual(
+      refusal({ publicKey: weak, descriptor: new Uint8Array([1, 0, 9]) }),
+      'WEAK_PUBLIC_KEY',
+    )
+    // A transaction that is not signed has no sender.
+    assert.strictEqual(
+      code(() => signer.sender(new qrl.QRLDynamicFeeTransaction(unsignedData()))),
+      'UNSUPPORTED_WALLET_TYPE',
+    )
+  })
+})
