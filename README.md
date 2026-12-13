@@ -17,8 +17,8 @@ been removed from the workspace. Package names and internal imports use the QRL 
 | ------- | ------- |
 | [`@theqrl/block`](./packages/block) | QRL block, header, log, receipt, and root helpers. |
 | [`@theqrl/blockchain`](./packages/blockchain) | QRL blockchain: the blocks of a chain, its head, and the rules a block is taken by. |
-| [`@theqrl/qrvm`](./packages/qrvm) | QRVM bytecode interpreter and execution primitives. |
 | [`@theqrl/mpt`](./packages/mpt) | Minimal deterministic trie-root helper used by QRL local execution. |
+| [`@theqrl/qrvm`](./packages/qrvm) | QRVM bytecode interpreter and execution primitives. |
 | [`@theqrl/rlp`](./packages/rlp) | RLP encoder/decoder retained as a generic serialization helper. |
 | [`@theqrl/statemanager`](./packages/statemanager) | In-memory QRL account, storage, and genesis state manager. |
 | [`@theqrl/tx`](./packages/tx) | QRL transaction construction, serialization, and signing helpers. |
@@ -66,14 +66,19 @@ graph TD
   util --> tx
   util --> block
   util --> statemanager
+  util --> blockchain
   util --> qrvm
   util --> vm
   rlp --> mpt
   rlp --> tx
   rlp --> block
+  rlp --> statemanager
   mpt --> block
+  mpt --> statemanager
   tx --> block
   tx --> vm
+  block --> blockchain
+  statemanager --> blockchain
   statemanager --> qrvm
   statemanager --> vm
   qrvm --> vm
