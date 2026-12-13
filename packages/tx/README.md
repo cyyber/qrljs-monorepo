@@ -46,6 +46,17 @@ const signed = tx.sign(wallet)
 signer.sender(signed).equals(wallet.getAddress()) // true
 ```
 
+A new wallet is generated of a random seed, as go-qrl generates one. Its seed
+is the only way back to its keys, so it has to be kept:
+
+```ts
+const wallet = qrl.QRLMLDSA87Wallet.generate()
+
+// The descriptor and the seed after it, 51 bytes: what go-qrl keeps for an
+// account, and what `tx.sign` and `fromExtendedSeed` take.
+const extendedSeed = wallet.getExtendedSeed()
+```
+
 As in go-qrl, two signatures of one transaction differ, unless a deterministic
 one is asked for. A signature that was made elsewhere is put on a transaction
 with `withAuthValues`:

@@ -1,7 +1,7 @@
 import { keccak_512 } from '@noble/hashes/sha3.js'
 import { cryptoSignVerify } from '@theqrl/mldsa87'
 import { bytesToHex, hexToBytes } from '@theqrl/util'
-import { assert, describe, it } from 'vitest'
+import { assert, describe, it, vi } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
@@ -149,6 +149,66 @@ describe('QRLMLDSA87Wallet', () => {
       code(() => qrl.qrlAddressFromPublicKey(new Uint8Array(2592), new Uint8Array(3))),
       'INVALID_DESCRIPTOR',
     )
+  })
+
+  it('generates a wallet of a random seed, as go-qrl does', () => {
+    const wallet = qrl.QRLMLDSA87Wallet.generate()
+    assert.deepEqual(wallet.descriptor, new Uint8Array([1, 0, 0]))
+    assert.strictEqual(wallet.publicKey.length, qrl.QRL_MLDSA87_PUBLIC_KEY_BYTES)
+
+    // Its seed is one of a wallet of ML-DSA-87, and gives the wallet again.
+    const extended = wallet.getExtendedSeed()
+    assert.strictEqual(extended.length, qrl.QRL_EXTENDED_SEED_BYTES)
+    assert.deepEqual(extended.subarray(0, 3), wallet.descriptor)
+    assert.isTrue(extended.subarray(3).some((byte) => byte !== 0))
+    const again = qrl.QRLMLDSA87Wallet.fromExtendedSeed(extended)
+    assert.deepEqual(again.publicKey, wallet.publicKey)
+    assert.isTrue(again.getAddress().equals(wallet.getAddress()))
+    assert.isTrue(
+      qrl.QRLMLDSA87Wallet.fromSeed(extended.subarray(3)).getAddress().equals(wallet.getAddress()),
+    )
+
+    // It signs as any wallet does.
+    const signature = wallet.sign(DIGEST)
+    const context = qrl.qrlSigningContext(wallet.descriptor)
+    assert.isTrue(cryptoSignVerify(signature, DIGEST, wallet.publicKey, context))
+    const tx = new qrl.QRLDynamicFeeTransaction({
+      chainId: 1n,
+      nonce: 0n,
+      gasTipCap: 1n,
+      gasFeeCap: 2n,
+      gasLimit: 21000n,
+    })
+    const signer = qrl.createQRLTxSigner(1n)
+    assert.isTrue(signer.sender(tx.sign(wallet)).equals(wallet.getAddress()))
+    assert.isTrue(signer.sender(tx.sign(extended)).equals(wallet.getAddress()))
+
+    // No two are the same.
+    const other = qrl.QRLMLDSA87Wallet.generate()
+    assert.notDeepEqual(other.getExtendedSeed(), extended)
+    assert.notDeepEqual(other.publicKey, wallet.publicKey)
+    assert.isFalse(other.getAddress().equals(wallet.getAddress()))
+
+    // The random bytes are the seed: with those of the seed go-qrl was
+    // given, the wallet is the one go-qrl makes of it.
+    const asked: Uint8Array[] = []
+    const random = vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation((array) => {
+      const bytes = array as unknown as Uint8Array
+      bytes.set(SEED)
+      asked.push(bytes)
+      return array
+    })
+    try {
+      const known = qrl.QRLMLDSA87Wallet.generate()
+      assert.strictEqual(bytesToHex(known.getAddress().toBytes()), ADDRESS)
+      assert.strictEqual(bytesToHex(keccak_512(known.publicKey)), PUBLIC_KEY_HASH)
+      assert.strictEqual(bytesToHex(known.getExtendedSeed()), EXTENDED_SEED)
+    } finally {
+      random.mockRestore()
+    }
+    // 48 bytes were asked for, once, and are not left behind.
+    assert.strictEqual(asked.length, 1)
+    assert.deepEqual(asked[0], new Uint8Array(qrl.QRL_SEED_BYTES))
   })
 
   it('has no keys after they are overwritten', () => {

@@ -1,5 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { shake256 } from '@noble/hashes/sha3.js'
+import { randomBytes } from '@noble/hashes/utils.js'
 import {
   CryptoSecretKeyBytes,
   cryptoSignKeypair,
@@ -111,6 +112,19 @@ export class QRLMLDSA87Wallet implements QRLWallet {
     const keySeed = sha256(this.seed)
     cryptoSignKeypair(keySeed, this.publicKey, this.secretKey)
     keySeed.fill(0)
+  }
+
+  /**
+   * A new wallet, as go-qrl generates one: of a seed of 48 random bytes.
+   * The seed is the only way back to its keys, and getExtendedSeed gives it.
+   */
+  public static generate(): QRLMLDSA87Wallet {
+    const seed = randomBytes(QRL_SEED_BYTES)
+    try {
+      return new QRLMLDSA87Wallet(seed)
+    } finally {
+      seed.fill(0)
+    }
   }
 
   /** The wallet of a seed of 48 bytes. */
