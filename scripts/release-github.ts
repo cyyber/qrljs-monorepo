@@ -28,6 +28,7 @@ import * as readline from 'readline'
 // Active packages from README.md (same as release.ts)
 const ACTIVE_PACKAGES = [
   'block',
+  'blockchain',
   'mpt',
   'qrvm',
   'rlp',
