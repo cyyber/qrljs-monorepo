@@ -1,6 +1,7 @@
 import { qrl as blockQrl } from '@theqrl/block'
 import { qrl as chainQrl } from '@theqrl/blockchain'
 import { qrl as stateQrl } from '@theqrl/statemanager'
+import { qrl as txQrl } from '@theqrl/tx'
 import { bytesToHex, hexToBytes, qrl as utilQrl } from '@theqrl/util'
 import { assert, describe, it } from 'vitest'
 
@@ -220,6 +221,116 @@ describe('insertQRLChain', () => {
       'WITHDRAWALS_ROOT_MISMATCH',
     )
     assert.strictEqual(await chain(), 'a2 | genesis a1 a2 | 7000000000 0 0')
+  })
+
+  it('derives the senders of the transactions of a block from their signatures', async () => {
+    // A block with two transfers of the wallet of the seed 01 02 .. 30, as
+    // go-qrl built it and took it: the hashes, the roots and the balances
+    // are those go-qrl has.
+    const wallet = txQrl.QRLMLDSA87Wallet.fromSeed(Uint8Array.from({ length: 48 }, (_, i) => i + 1))
+    // go-qrl was asked for deterministic signatures, to have them made again here.
+    const deterministic: txQrl.QRLWallet = {
+      descriptor: wallet.descriptor,
+      publicKey: wallet.publicKey,
+      getAddress: () => wallet.getAddress(),
+      sign: (digest) => wallet.sign(digest, { deterministic: true }),
+    }
+    const from = wallet.getAddress()
+    const alloc = { [from.toString()]: { balance: 10n ** 18n } }
+    const blockchain = await chainQrl.createQRLBlockchain({
+      genesis: {
+        timestamp: 1000n,
+        extraData: new TextEncoder().encode('qrl'),
+        gasLimit: 10_000_000n,
+        baseFee: 1_000_000_000n,
+        alloc,
+      },
+    })
+    const genesis = blockchain.genesisBlock
+    assert.strictEqual(
+      bytesToHex(genesis.hash()),
+      `0x${'c9367be7020ac7cee5c3d41b63398d7395f6dd4cc1cbbcc7e9bba1faa749debd'}${'c7c17803420291c44b9dec9d6e70d4fd529e49827d1d939632c661614975a266'}`,
+    )
+    const stateManager = new stateQrl.QRLStateManager()
+    await stateManager.applyGenesisState(alloc)
+    const vm = new qrl.QRLVM({ stateManager, blockchain, context: { chainId: 1n } })
+
+    const signer = txQrl.createQRLTxSigner(1n)
+    const transfer = (nonce: bigint, value: bigint) =>
+      txQrl.signQRLTx(
+        new txQrl.QRLDynamicFeeTransaction({
+          chainId: 1n,
+          nonce,
+          gasTipCap: 2n,
+          gasFeeCap: 2_000_000_000n,
+          gasLimit: 21000n,
+          to: address(0x0d),
+          value,
+        }),
+        signer,
+        deterministic,
+      )
+    const block = async (transactions: txQrl.QRLDynamicFeeTransaction[]) =>
+      new blockQrl.QRLBlock({
+        header: {
+          parentHash: genesis.hash(),
+          number: 1n,
+          gasLimit: genesis.header.gasLimit,
+          gasUsed: 42000n,
+          timestamp: genesis.header.timestamp + 10n,
+          extraData: new TextEncoder().encode('s'),
+          coinbase: address(0x0c),
+          baseFee: genesis.header.calcNextBaseFee(),
+          stateRoot: hexToBytes(
+            `0x${'64091b79eab556315e1730f03034b20d1a34b2b3f78bf85d6f12f34df6befc50'}${'ce181eb28bbad08c5d1b4f59800c56f669646413ae8ac8e2d7f9024682109674'}`,
+          ),
+          receiptsRoot: hexToBytes(
+            `0x${'b37715c7e4a96abd1e2b4dfe42cd1bd3508a29e5e4282387912c6105baeeebd8'}${'58817b58bbb72e42999daf954fa837ffc989f7b700e95602106e4255f0d4af41'}`,
+          ),
+          transactionsRoot: await blockQrl.genQRLTransactionsRoot(transactions),
+          withdrawalsRoot: await blockQrl.genQRLWithdrawalsRoot([]),
+        },
+        transactions,
+        withdrawals: [],
+      })
+    const transfers = [transfer(0n, 5n), transfer(1n, 7n)]
+    const signed = await block(transfers)
+    assert.strictEqual(
+      bytesToHex(signed.hash()),
+      `0x${'4f09c472849add457e404937f370b4161e311c6de4ec6885554f2b1ae8137087'}${'fe25951c17af0981f30242abca074a5364c95385131400b497d04c819b1eb681'}`,
+    )
+
+    // A signature that is not one over its transaction: go-qrl does not
+    // apply the transaction, and refuses the block.
+    const signature = new Uint8Array(transfers[1].signature)
+    signature[100] ^= 1
+    const changed = await block([
+      transfers[0],
+      new txQrl.QRLDynamicFeeTransaction({ ...transfers[1], signature }),
+    ])
+    let refused: qrl.QRLRunBlockError | undefined
+    try {
+      await vm.insertChain([changed])
+    } catch (error) {
+      refused = error as qrl.QRLRunBlockError
+    }
+    assert.strictEqual(refused?.code, 'INVALID_TRANSACTION')
+    assert.strictEqual(refused?.txIndex, 1)
+    const cause = refused?.cause as qrl.QRLRunTxError
+    assert.strictEqual(cause.code, 'INVALID_SENDER')
+    assert.strictEqual((cause.cause as txQrl.QRLSigningError).code, 'INVALID_SIGNATURE')
+    assert.deepEqual((await blockchain.getCanonicalHeadBlock()).hash(), genesis.hash())
+    assert.strictEqual(await stateManager.getNonce(from), 0n)
+
+    // No senders are given: the block is taken, as go-qrl takes it, and
+    // leaves the state its header has.
+    const [result] = await vm.insertChain([signed])
+    assert.strictEqual(result?.gasUsed, 42000n)
+    assert.deepEqual((await blockchain.getCanonicalHeadBlock()).hash(), signed.hash())
+    assert.strictEqual(await stateManager.getNonce(from), 2n)
+    assert.strictEqual(await stateManager.getBalance(from), 999963249999915988n)
+    assert.strictEqual(await stateManager.getBalance(address(0x0d)), 12n)
+    assert.strictEqual(await stateManager.getBalance(address(0x0c)), 84000n)
   })
 
   it('refuses a block on a parent whose state is not kept', async () => {

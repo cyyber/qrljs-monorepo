@@ -1,6 +1,6 @@
 import { qrl as evmQrl } from '@theqrl/evm'
 import type { qrl as stateQrl } from '@theqrl/statemanager'
-import type { qrl as txQrl } from '@theqrl/tx'
+import { qrl as txQrl } from '@theqrl/tx'
 import { qrl } from '@theqrl/util'
 
 import { createQRLContractAddress } from './address.ts'
@@ -13,7 +13,14 @@ export interface QRLRunTxOptions {
   tx: txQrl.QRLDynamicFeeTransaction
   stateManager: stateQrl.QRLStateManager
   evm?: evmQrl.QRLEVM
+  /**
+   * The sender of the transaction. Given, the signature of the transaction
+   * is not looked at. Without it the sender is derived from the signature
+   * as go-qrl does, and a transaction without a signature of its own is
+   * refused.
+   */
   sender?: qrl.QRLAddress
+  /** Derives the sender in place of the signer of go-qrl for the chain of the context. */
   signer?: txQrl.QRLSigner
   context?: QRLRunTxContext
   skipBalance?: boolean
@@ -32,9 +39,11 @@ const QRL_MAX_NONCE = (1n << 64n) - 1n
 export async function runQRLTx(options: QRLRunTxOptions): Promise<QRLRunTxResult> {
   const { tx, stateManager } = options
   const context = normalizeContext(options.context)
-  const sender = await resolveSender(options)
 
+  // go-qrl finds a transaction of another chain when it derives its sender,
+  // before it checks anything else.
   validateChainId(tx, context)
+  const sender = await resolveSender(options, context)
 
   // The checks are made in the order go-qrl makes them: a transaction that
   // fails more than one is refused with the error of the first.
@@ -230,14 +239,23 @@ function effectiveQrlGasTip(
   return effectiveGasPrice - context.baseFee
 }
 
-async function resolveSender(options: QRLRunTxOptions): Promise<qrl.QRLAddress> {
+async function resolveSender(
+  options: QRLRunTxOptions,
+  context: NormalizedQRLRunTxContext,
+): Promise<qrl.QRLAddress> {
   if (options.sender !== undefined) {
     return options.sender
   }
-  if (options.signer !== undefined) {
-    return options.signer.sender(options.tx)
+  const signer = options.signer ?? txQrl.createQRLTxSigner(context.chainId)
+  try {
+    return await signer.sender(options.tx)
+  } catch (error) {
+    throw qrlRunTxError(
+      'INVALID_SENDER',
+      `QRL transaction has no sender: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    )
   }
-  throw qrlRunTxError('MISSING_SENDER', 'QRL transaction execution requires sender or signer')
 }
 
 function normalizeContext(context: QRLRunTxContext = { chainId: 1n }): NormalizedQRLRunTxContext {

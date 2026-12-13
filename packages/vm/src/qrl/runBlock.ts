@@ -37,9 +37,14 @@ export interface QRLRunBlockOptions {
    * find it: the header of the block is checked against it.
    */
   parent?: blockQrl.QRLBlockHeader
-  /** The senders of the transactions of the block, in their order. */
+  /**
+   * The senders of the transactions of the block, in their order. Given,
+   * the signatures of the transactions are not looked at. Without them the
+   * sender of each transaction is derived from its signature as go-qrl
+   * does, and a block with a transaction that has none of its own is refused.
+   */
   senders?: readonly qrl.QRLAddress[]
-  /** Gives the sender of a transaction, where the senders are not given. */
+  /** Derives the senders in place of the signer of go-qrl for the chain. */
   signer?: txQrl.QRLSigner
   /**
    * The hashes BLOCKHASH can answer with, by block number, beside those of

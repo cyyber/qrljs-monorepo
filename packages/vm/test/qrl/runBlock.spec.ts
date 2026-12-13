@@ -292,8 +292,10 @@ describe('runQRLBlock', () => {
     const unsigned = await refusal(async () =>
       qrl.runQRLBlock({ block: await goBlock(), stateManager, ...UNCHECKED, senders: undefined }),
     )
+    // Without senders, each is derived from the signature of its transaction:
+    // these have none.
     assert.strictEqual(unsigned.txIndex, 0)
-    assert.strictEqual((unsigned.cause as qrl.QRLRunTxError).code, 'MISSING_SENDER')
+    assert.strictEqual((unsigned.cause as qrl.QRLRunTxError).code, 'INVALID_SENDER')
 
     const short = await refusal(async () =>
       qrl.runQRLBlock({

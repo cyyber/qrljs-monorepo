@@ -29,9 +29,13 @@ export interface QRLInsertChainOptions extends QRLChainOptions {
   evm?: evmQrl.QRLEVM
   /** The chain the blocks are of. */
   chainId: bigint
-  /** The senders of the transactions of each block, in the order of the blocks. */
+  /**
+   * The senders of the transactions of each block, in the order of the
+   * blocks. Without them the sender of each transaction is derived from
+   * its signature, as go-qrl does.
+   */
   senders?: readonly (readonly qrl.QRLAddress[])[]
-  /** Gives the sender of a transaction, where the senders are not given. */
+  /** Derives the senders in place of the signer of go-qrl for the chain. */
   signer?: txQrl.QRLSigner
   /**
    * Whether a block that is taken becomes the head of the chain. It does,

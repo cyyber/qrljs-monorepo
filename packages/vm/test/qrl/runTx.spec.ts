@@ -36,13 +36,14 @@ async function assertRejects(action: () => Promise<unknown>, code?: string): Pro
 }
 
 describe('runQRLTx', () => {
-  it('rejects missing sender, wrong chain id, bad nonce, and insufficient funds', async () => {
+  it('rejects an unsigned transaction, wrong chain id, bad nonce, and insufficient funds', async () => {
     const stateManager = new stateQrl.QRLStateManager()
     const sender = address(1)
 
+    // A transaction that is not signed has no sender, unless it is given one.
     await assertRejects(
       () => qrl.runQRLTx({ tx: tx(), stateManager, context: { chainId: 1n } }),
-      'MISSING_SENDER',
+      'INVALID_SENDER',
     )
     await assertRejects(
       () => qrl.runQRLTx({ tx: tx(), stateManager, sender, context: { chainId: 2n } }),
@@ -70,6 +71,97 @@ describe('runQRLTx', () => {
         }),
       'INSUFFICIENT_FUNDS',
     )
+  })
+
+  it('derives the sender of a transaction from its signature as go-qrl does', async () => {
+    const wallet = txQrl.QRLMLDSA87Wallet.fromSeed(Uint8Array.from({ length: 48 }, (_, i) => i + 1))
+    const signer = txQrl.createQRLTxSigner(1n)
+    const from = wallet.getAddress()
+    const funded = async (): Promise<stateQrl.QRLStateManager> => {
+      const stateManager = new stateQrl.QRLStateManager()
+      await stateManager.setBalance(from, 1_000_000n)
+      return stateManager
+    }
+    const refusal = async (action: () => Promise<unknown>): Promise<qrl.QRLRunTxError> => {
+      try {
+        await action()
+      } catch (error) {
+        assert.instanceOf(error, qrl.QRLRunTxError)
+        return error as qrl.QRLRunTxError
+      }
+      return assert.fail('Expected the transaction to be refused')
+    }
+    const context = { chainId: 1n }
+    const signed = txQrl.signQRLTx(tx({ gasFeeCap: 1n, value: 5n }), signer, wallet)
+
+    // Neither a sender nor a signer is given: the sender is the wallet.
+    const stateManager = await funded()
+    const result = await qrl.runQRLTx({ tx: signed, stateManager, context })
+    assert.strictEqual(result.gasUsed, 21000n)
+    assert.strictEqual(await stateManager.getNonce(from), 1n)
+    // No base fee and no tip: the gas costs nothing.
+    assert.strictEqual(await stateManager.getBalance(from), 1_000_000n - 5n)
+    assert.strictEqual(await stateManager.getBalance(address(2)), 5n)
+
+    // A transaction that was changed after it was signed has no sender, and
+    // one of another wallet has not the funds of this one.
+    const changed = new txQrl.QRLDynamicFeeTransaction({ ...signed, value: 6n })
+    const unsigned = await refusal(async () =>
+      qrl.runQRLTx({ tx: changed, stateManager: await funded(), context }),
+    )
+    assert.strictEqual(unsigned.code, 'INVALID_SENDER')
+    assert.strictEqual((unsigned.cause as txQrl.QRLSigningError).code, 'INVALID_SIGNATURE')
+    const other = txQrl.signQRLTx(
+      tx({ gasFeeCap: 1n }),
+      signer,
+      txQrl.QRLMLDSA87Wallet.fromSeed(new Uint8Array(48)),
+    )
+    const poor = await refusal(async () =>
+      qrl.runQRLTx({ tx: other, stateManager: await funded(), context }),
+    )
+    assert.strictEqual(poor.code, 'INSUFFICIENT_FUNDS')
+
+    // The chain of a transaction is checked before its signature, as in go-qrl.
+    const ofTwo = txQrl.signQRLTx(tx({ chainId: 2n }), txQrl.createQRLTxSigner(2n), wallet)
+    const otherChain = await refusal(async () =>
+      qrl.runQRLTx({ tx: ofTwo, stateManager: await funded(), context }),
+    )
+    assert.strictEqual(otherChain.code, 'WRONG_CHAIN_ID')
+    const unsignedOfTwo = await refusal(async () =>
+      qrl.runQRLTx({ tx: tx({ chainId: 2n }), stateManager: await funded(), context }),
+    )
+    assert.strictEqual(unsignedOfTwo.code, 'WRONG_CHAIN_ID')
+
+    // A sender that is given is the sender: the signature is not looked at.
+    const given = await funded()
+    await given.setBalance(address(7), 1_000_000n)
+    await qrl.runQRLTx({ tx: changed, stateManager: given, context, sender: address(7) })
+    assert.strictEqual(await given.getNonce(address(7)), 1n)
+    assert.strictEqual(await given.getNonce(from), 0n)
+
+    // A signer that is given derives the sender in place of that of go-qrl.
+    const own = await funded()
+    await own.setBalance(address(8), 1_000_000n)
+    const toEight: txQrl.QRLSigner = {
+      chainId: 1n,
+      hash: (transaction, descriptor, extraParams) =>
+        signer.hash(transaction, descriptor, extraParams),
+      verify: () => true,
+      sender: () => address(8),
+    }
+    await qrl.runQRLTx({ tx: signed, stateManager: own, context, signer: toEight })
+    assert.strictEqual(await own.getNonce(address(8)), 1n)
+    const failing: txQrl.QRLSigner = {
+      ...toEight,
+      sender: () => {
+        throw new Error('no')
+      },
+    }
+    const refused = await refusal(() =>
+      qrl.runQRLTx({ tx: signed, stateManager: own, context, signer: failing }),
+    )
+    assert.strictEqual(refused.code, 'INVALID_SENDER')
+    assert.strictEqual((refused.cause as Error).message, 'no')
   })
 
   it('refuses a transaction with the error go-qrl gives first', async () => {
