@@ -28,14 +28,27 @@ interface QRLStateLayer {
   touched: Set<string>
 }
 
+/** How many states go-qrl keeps in memory to go back to, if it is not told to keep them all. */
+export const QRL_STATE_ROOTS_KEPT = 128
+
 export interface QRLStateManagerOptions {
   genesis?: QRLGenesisState
+  /**
+   * How many states are kept to go back to with setStateRoot: the ones a
+   * state root was taken of last. As many as go-qrl keeps in memory, if not
+   * given. Infinity keeps them all, and 0 none.
+   */
+  stateRootsKept?: number
 }
 
 export class QRLStateManager {
   private readonly stack: QRLStateLayer[] = [emptyLayer()]
+  /** The states that are kept, by their root: the one a root was taken of longest ago first. */
+  private readonly keptStates = new Map<string, QRLStateLayer>()
+  private readonly stateRootsKept: number
 
   public constructor(options: QRLStateManagerOptions = {}) {
+    this.stateRootsKept = options.stateRootsKept ?? QRL_STATE_ROOTS_KEPT
     if (options.genesis !== undefined) {
       this.applyGenesisStateSync(options.genesis)
     }
@@ -209,7 +222,32 @@ export class QRLStateManager {
       await trie.put(keccak_512(address.toBytes()), encodeStateAccount(stateAccount))
     }
 
-    return trie.root()
+    const root = trie.root()
+    this.keepState(root, layer)
+    return root
+  }
+
+  /** Whether the state with a root is kept, to go back to. */
+  public async hasStateRoot(root: Uint8Array): Promise<boolean> {
+    return this.keptStates.has(bytesToHex(root))
+  }
+
+  /**
+   * Goes back to the state with a root: one a state root was taken of, and
+   * that is still kept. As go-qrl runs a block on the state of its parent,
+   * which is not always the state it has run last.
+   */
+  public async setStateRoot(root: Uint8Array): Promise<void> {
+    if (this.stack.length > 1) {
+      throw QRLJSErrorWithoutCode('Cannot set the QRL state root with an active checkpoint')
+    }
+    const state = this.keptStates.get(bytesToHex(root))
+    if (state === undefined) {
+      throw QRLJSErrorWithoutCode(
+        `QRL state manager does not have the state of root ${bytesToHex(root)}`,
+      )
+    }
+    this.stack[0] = copyLayer(state)
   }
 
   /**
@@ -256,12 +294,33 @@ export class QRLStateManager {
   }
 
   public shallowCopy(): QRLStateManager {
-    const copy = new QRLStateManager()
+    const copy = new QRLStateManager({ stateRootsKept: this.stateRootsKept })
     copy.stack.length = 0
     for (const layer of this.stack) {
       copy.stack.push(copyLayer(layer))
     }
+    // A kept state is not changed, so the copy can have the same ones.
+    for (const [root, state] of this.keptStates) {
+      copy.keptStates.set(root, state)
+    }
     return copy
+  }
+
+  private keepState(root: Uint8Array, layer: QRLStateLayer): void {
+    if (this.stateRootsKept <= 0) {
+      return
+    }
+    const key = bytesToHex(root)
+    const state = this.keptStates.get(key) ?? copyLayer(layer)
+    // The state a root was taken of last is the one dropped last.
+    this.keptStates.delete(key)
+    this.keptStates.set(key, state)
+    for (const oldest of this.keptStates.keys()) {
+      if (this.keptStates.size <= this.stateRootsKept) {
+        break
+      }
+      this.keptStates.delete(oldest)
+    }
   }
 
   private getAccountSync(address: qrl.QRLAddress): QRLAccount | undefined {

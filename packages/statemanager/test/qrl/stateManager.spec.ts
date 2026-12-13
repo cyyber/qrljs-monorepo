@@ -121,6 +121,104 @@ describe('QRLStateManager', () => {
     assert.isFalse(await rooted.accountExists(empty))
   })
 
+  it('goes back to the state of a root', async () => {
+    const slot = new Uint8Array(64).fill(1)
+    const value = new Uint8Array(64).fill(2)
+    const state = new stateQrl.QRLStateManager()
+    await state.setBalance(address(1), 5n)
+    await state.putStorage(address(1), slot, value)
+    const first = await state.getStateRoot()
+
+    await state.setBalance(address(1), 7n)
+    await state.setBalance(address(2), 1n)
+    await state.putCode(address(2), new Uint8Array([0xfe]))
+    await state.clearStorage(address(1))
+    const second = await state.getStateRoot()
+    assert.notDeepEqual(first, second)
+    assert.isTrue(await state.hasStateRoot(first))
+    assert.isTrue(await state.hasStateRoot(second))
+    assert.isFalse(await state.hasStateRoot(new Uint8Array(64)))
+
+    await state.setStateRoot(first)
+    assert.strictEqual(await state.getBalance(address(1)), 5n)
+    assert.deepEqual(await state.getStorage(address(1), slot), value)
+    assert.isFalse(await state.accountExists(address(2)))
+    assert.strictEqual(await state.getCodeSize(address(2)), 0)
+    assert.deepEqual(await state.getStateRoot(), first)
+
+    // What is done to the state after is not done to the one that is kept.
+    await state.setBalance(address(1), 9n)
+    await state.setStateRoot(second)
+    assert.strictEqual(await state.getBalance(address(1)), 7n)
+    assert.deepEqual(await state.getCode(address(2)), new Uint8Array([0xfe]))
+    await state.setStateRoot(first)
+    assert.strictEqual(await state.getBalance(address(1)), 5n)
+
+    // A state that no root was taken of is not kept,
+    await state.setBalance(address(1), 9n)
+    await state.setStateRoot(first)
+    assert.strictEqual(await state.getBalance(address(1)), 5n)
+    // and there is no going back to an unknown one, or with a checkpoint open.
+    let message = ''
+    await state.setStateRoot(new Uint8Array(64)).catch((error: Error) => {
+      message = error.message
+    })
+    assert.include(message, 'does not have the state')
+    await state.checkpoint()
+    message = ''
+    await state.setStateRoot(second).catch((error: Error) => {
+      message = error.message
+    })
+    assert.include(message, 'active checkpoint')
+    await state.revert()
+
+    // A copy has the states that are kept.
+    const copy = state.shallowCopy()
+    await copy.setStateRoot(second)
+    assert.strictEqual(await copy.getBalance(address(1)), 7n)
+    assert.strictEqual(await state.getBalance(address(1)), 5n)
+  })
+
+  it('keeps the states a root was taken of last', async () => {
+    assert.strictEqual(stateQrl.QRL_STATE_ROOTS_KEPT, 128)
+    const roots = async (state: stateQrl.QRLStateManager, count: number) => {
+      const taken: Uint8Array[] = []
+      for (let balance = 1n; balance <= BigInt(count); balance++) {
+        await state.setBalance(address(1), balance)
+        taken.push(await state.getStateRoot())
+      }
+      return taken
+    }
+    const kept = async (state: stateQrl.QRLStateManager, taken: Uint8Array[]) => {
+      const numbers: number[] = []
+      for (const [index, root] of taken.entries()) {
+        if (await state.hasStateRoot(root)) {
+          numbers.push(index + 1)
+        }
+      }
+      return numbers
+    }
+
+    const two = new stateQrl.QRLStateManager({ stateRootsKept: 2 })
+    const taken = await roots(two, 4)
+    assert.deepEqual(await kept(two, taken), [3, 4])
+    // Taking the root of a state again keeps it longer.
+    await two.setStateRoot(taken[2])
+    await two.getStateRoot()
+    await two.setBalance(address(1), 5n)
+    await two.getStateRoot()
+    assert.deepEqual(await kept(two, taken), [3])
+
+    const none = new stateQrl.QRLStateManager({ stateRootsKept: 0 })
+    assert.deepEqual(await kept(none, await roots(none, 3)), [])
+
+    const usual = new stateQrl.QRLStateManager()
+    assert.deepEqual((await kept(usual, await roots(usual, 130)))[0], 3)
+
+    const all = new stateQrl.QRLStateManager({ stateRootsKept: Number.POSITIVE_INFINITY })
+    assert.strictEqual((await kept(all, await roots(all, 130))).length, 130)
+  })
+
   it('stores code defensively and updates the account code hash', async () => {
     const state = new stateQrl.QRLStateManager()
     const addr = address(3)
