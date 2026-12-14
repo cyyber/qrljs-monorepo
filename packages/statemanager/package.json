@@ -50,5 +50,8 @@
     "@theqrl/rlp": "^10.1.2",
     "@theqrl/util": "^10.1.2"
   },
-  "devDependencies": {}
+  "devDependencies": {},
+  "publishConfig": {
+    "access": "public"
+  }
 }

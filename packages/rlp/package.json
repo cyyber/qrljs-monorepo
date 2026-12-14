@@ -61,5 +61,8 @@
   "devDependencies": {
     "@types/benchmark": "^2.1.5",
     "benchmark": "^2.1.4"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
