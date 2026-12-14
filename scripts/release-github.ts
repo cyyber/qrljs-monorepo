@@ -38,7 +38,7 @@ const ACTIVE_PACKAGES = [
   'vm',
 ]
 
-const REPO_OWNER = 'adamtka42'
+const REPO_OWNER = 'theQRL'
 const REPO_NAME = 'qrljs-monorepo'
 const TARGET_BRANCH = 'qrl-adaptation'
 
