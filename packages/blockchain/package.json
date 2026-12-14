@@ -3,13 +3,13 @@
   "version": "10.1.2",
   "description": "QRL blockchain: the blocks of a chain, its head, and the rules a block is taken by",
   "keywords": ["qrl", "blockchain"],
-  "homepage": "https://github.com/adamtka42/qrljs-monorepo/tree/qrl-adaptation/packages/blockchain#readme",
+  "homepage": "https://github.com/theQRL/qrljs-monorepo/tree/qrl-adaptation/packages/blockchain#readme",
   "bugs": {
-    "url": "https://github.com/adamtka42/qrljs-monorepo/issues"
+    "url": "https://github.com/theQRL/qrljs-monorepo/issues"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/adamtka42/qrljs-monorepo.git",
+    "url": "https://github.com/theQRL/qrljs-monorepo.git",
     "directory": "packages/blockchain"
   },
   "license": "MPL-2.0",

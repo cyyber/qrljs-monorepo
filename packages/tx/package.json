@@ -3,13 +3,13 @@
   "version": "10.1.2",
   "description": "QRL transaction construction, serialization, and signing helpers",
   "keywords": ["qrl", "transactions"],
-  "homepage": "https://github.com/adamtka42/qrljs-monorepo/tree/qrl-adaptation/packages/tx#readme",
+  "homepage": "https://github.com/theQRL/qrljs-monorepo/tree/qrl-adaptation/packages/tx#readme",
   "bugs": {
-    "url": "https://github.com/adamtka42/qrljs-monorepo/issues"
+    "url": "https://github.com/theQRL/qrljs-monorepo/issues"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/adamtka42/qrljs-monorepo.git",
+    "url": "https://github.com/theQRL/qrljs-monorepo.git",
     "directory": "packages/tx"
   },
   "license": "MPL-2.0",

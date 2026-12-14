@@ -3,13 +3,13 @@
   "version": "10.1.2",
   "description": "QRVM bytecode interpreter and execution primitives",
   "keywords": ["qrl", "qrvm", "vm", "bytecode", "typescript"],
-  "homepage": "https://github.com/adamtka42/qrljs-monorepo/tree/qrl-adaptation/packages/qrvm#readme",
+  "homepage": "https://github.com/theQRL/qrljs-monorepo/tree/qrl-adaptation/packages/qrvm#readme",
   "bugs": {
-    "url": "https://github.com/adamtka42/qrljs-monorepo/issues"
+    "url": "https://github.com/theQRL/qrljs-monorepo/issues"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/adamtka42/qrljs-monorepo.git",
+    "url": "https://github.com/theQRL/qrljs-monorepo.git",
     "directory": "packages/qrvm"
   },
   "license": "MPL-2.0",
