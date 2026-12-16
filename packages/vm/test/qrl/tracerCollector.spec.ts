@@ -124,6 +124,95 @@ describe('structLog collector truncation', () => {
     }
   })
 
+  it('takes the cost and the error of the step a frame fails at as they are told', () => {
+    const step = (pc: number, depth: number, gasLeft: bigint) => ({
+      pc,
+      opcode: 0x01,
+      depth,
+      code: new Uint8Array([0x01]),
+      gasLeft,
+      stack: () => [],
+      memory: () => new Uint8Array(0),
+    })
+    const collector = createRawStructLogCollector({ disableStack: true })
+    collector.listener.step!(step(0, 0, 100n))
+    collector.listener.step!(step(2, 0, 97n))
+    collector.listener.enterFrame!({
+      kind: 'call',
+      depth: 1,
+      from: address(1),
+      target: address(2),
+      input: new Uint8Array(0),
+      value: 0n,
+      gasLimit: 50n,
+    })
+    collector.listener.step!(step(0, 1, 50n))
+    collector.listener.step!(step(1, 1, 47n))
+    // The callee fails as an instruction runs: go-qrl has its cost, and no error.
+    collector.listener.fault!({ pc: 1, opcode: 0x01, depth: 1, gasCost: 8n })
+    collector.listener.exitFrame!({ returnValue: new Uint8Array(0), gasUsed: 50n })
+    collector.listener.step!(step(3, 0, 40n))
+    // The caller fails for lack of gas, at an instruction it cannot pay for.
+    collector.listener.fault!({
+      pc: 3,
+      opcode: 0x01,
+      depth: 0,
+      gasCost: 22100n,
+      error: 'out of gas',
+    })
+
+    const trace = collector.finish({ gasLimit: 100n, gasUsed: 100n })
+
+    assert.deepEqual(
+      trace.map((log) => [log.depth, log.pc, log.gasCost, log.error]),
+      [
+        [0, 0, 3n, undefined],
+        [0, 2, 57n, undefined],
+        [1, 0, 3n, undefined],
+        [1, 1, 8n, undefined],
+        [0, 3, 22100n, 'out of gas'],
+      ],
+    )
+    assert.notProperty(trace[3], 'error')
+  })
+
+  it('keeps the fault of a step the limit left out from the steps it kept', () => {
+    const collector = createRawStructLogCollector({ disableStack: true, limit: 1 })
+    for (const [pc, gasLeft] of [
+      [0, 100n],
+      [2, 97n],
+    ] as const) {
+      collector.listener.step!({
+        pc,
+        opcode: 0x01,
+        depth: 0,
+        code: new Uint8Array([0x01]),
+        gasLeft,
+        stack: () => [],
+        memory: () => new Uint8Array(0),
+      })
+    }
+    collector.listener.fault!({
+      pc: 2,
+      opcode: 0x01,
+      depth: 0,
+      gasCost: 22100n,
+      error: 'out of gas',
+    })
+
+    assert.deepEqual(collector.finish({ gasLimit: 100n, gasUsed: 100n }), [
+      {
+        pc: 0,
+        opcode: 0x01,
+        depth: 0,
+        gasLeft: 100n,
+        gasCost: 3n,
+        stack: undefined,
+        memory: undefined,
+      },
+    ])
+  })
+
   it('stops reading stack and memory once the limit is reached', () => {
     const counters = { stackReads: 0, memoryReads: 0 }
     const trace = runFeed({ enableMemory: true, limit: 2 }, counters)

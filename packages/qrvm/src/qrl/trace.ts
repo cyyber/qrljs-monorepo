@@ -44,6 +44,31 @@ export interface TraceStep {
   memory: () => Uint8Array
 }
 
+/**
+ * The step a frame fails at, as go-qrl's struct logger has it. A frame that
+ * reverts does not fail at a step in this sense, and neither does one that
+ * fails after its last instruction, as a creation that cannot pay for the
+ * code it returned.
+ */
+export interface TraceFault {
+  pc: number
+  opcode: number
+  /** Depth of the failing frame (root frame is 0). */
+  depth: number
+  /**
+   * What go-qrl has as the cost of the instruction. Where the instruction
+   * fails for lack of gas, this is what it would have cost, as far as go-qrl
+   * works that out before it fails.
+   */
+  gasCost: bigint
+  /**
+   * go-qrl's words for the failure, where it puts them on the step: when
+   * the instruction fails before it runs, for lack of stack items or of gas.
+   * One that fails while it runs has no error on its step.
+   */
+  error?: string
+}
+
 export interface TracePrecompile {
   /** Depth of the precompile frame (root frame is 0). */
   depth: number
@@ -60,5 +85,7 @@ export interface TraceListener {
   enterFrame?(frame: TraceFrameEnter): void
   exitFrame?(frame: TraceFrameExit): void
   step?(step: TraceStep): void
+  /** Called after the step of the failing instruction, before its frame exits. */
+  fault?(fault: TraceFault): void
   precompile?(frame: TracePrecompile): void
 }

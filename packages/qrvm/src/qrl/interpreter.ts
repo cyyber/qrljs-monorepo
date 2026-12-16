@@ -4,7 +4,8 @@ import { qrl } from '@theqrl/util'
 import type { TraceListener } from './trace.ts'
 
 import { AccessList } from './accessList.ts'
-import { VMError, VMRevert } from './errors.ts'
+import { VMError, VMGasOverflow, VMOutOfGas, VMRevert } from './errors.ts'
+import { faultOf } from './fault.ts'
 import {
   CALL_CREATE_DEPTH,
   GAS,
@@ -24,6 +25,14 @@ import { type ExecutionLog, type ExecutionResult } from './result.ts'
 import { Stack } from './stack.ts'
 import { TransientStorage } from './transientStorage.ts'
 import { Uint512 } from './uint512.ts'
+
+// What an account costs on top of a warm one when it is not warm yet.
+const COLD_ACCOUNT_ACCESS_GAS = GAS.coldAccountAccess - GAS.warmStorageRead
+// Number.MAX_SAFE_INTEGER.
+const MAX_SAFE_INTEGER = 0x1fffffffffffffn
+// The most memory go-qrl can count in whole words of 64 bytes with 64 bits:
+// 2^64 - 64.
+const MAX_MEMORY_SIZE = 0xffffffffffffffc0n
 
 export interface WarmStorageAccess {
   address: qrl.Address
@@ -94,6 +103,15 @@ export class Interpreter {
     const jumpdests = collectJumpdests(code)
     let pc = 0
     let gasUsed = 0n
+    // Where the instruction that is running began, for a listener that is
+    // told of the step a frame fails at.
+    const tellsFault = this.traceListener?.fault !== undefined
+    let stepPc = -1
+    let stepOpcode = 0
+    let stepGasUsed = 0n
+    let stepStackLength = 0
+    // The gas a call hands over, until the callee has run.
+    let gasHandedOver = 0n
 
     const gasRefundSnapshot = this.gasState.gasRefund
     const transientSnapshot = this.gasState.transientStorage.snapshot()
@@ -119,6 +137,12 @@ export class Interpreter {
         // a step like any other: it is traced and it is what ends the frame.
         const opcode = pc < code.length ? code[pc] : 0x00
         pc++
+        if (tellsFault) {
+          stepPc = opcodePc
+          stepOpcode = opcode
+          stepGasUsed = gasUsed
+          stepStackLength = stack.length()
+        }
         if (this.traceListener?.step !== undefined) {
           try {
             this.traceListener.step({
@@ -338,11 +362,17 @@ export class Interpreter {
             const memOffsetWord = stack.pop()
             const codeOffset = toDataOffset(stack.pop())
             const { offset: memOffset, size } = toMemoryRange(memOffsetWord, stack.pop())
-            gasUsed = this.chargeAccountAccess(gasUsed, message.gasLimit, address)
-            gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
-              copySizeBytes: size,
-              memoryTargetBytes: memoryTarget(memOffset, size),
-            })
+            // As in go-qrl, an account that is not warm yet is part of what the
+            // copy costs: all of it is paid at once, or none of it.
+            gasUsed = consumeGas(
+              gasUsed,
+              message.gasLimit,
+              dynamicGas(opcode, {
+                copySizeBytes: size,
+                memoryTargetBytes: memoryTarget(memOffset, size),
+                memoryCurrentBytes: memory.length(),
+              }) + this.accountAccessGas(address),
+            )
             memory.set(
               memOffset,
               size,
@@ -355,13 +385,15 @@ export class Interpreter {
             break
           case 0x3e: {
             const memOffsetWord = stack.pop()
-            // Unlike call data and code, return data cannot be read past its end.
-            const dataOffset = toSafeNumber(stack.pop())
+            const dataOffsetWord = stack.pop()
             const { offset: memOffset, size } = toMemoryRange(memOffsetWord, stack.pop())
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               copySizeBytes: size,
               memoryTargetBytes: memoryTarget(memOffset, size),
             })
+            // Unlike call data and code, return data cannot be read past its end.
+            // As in go-qrl, that is found as the copy runs: after it is paid for.
+            const dataOffset = toSafeNumber(dataOffsetWord)
             memory.set(memOffset, size, readReturnData(returnData, dataOffset, size))
             break
           }
@@ -418,7 +450,7 @@ export class Interpreter {
             stack.pop()
             break
           case 0x51: {
-            const offset = toSafeNumber(stack.peek())
+            const offset = toMemoryOffset(stack.peek(), 64)
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               memoryTargetBytes: memoryTarget(offset, 64),
             })
@@ -426,7 +458,7 @@ export class Interpreter {
             break
           }
           case 0x52: {
-            const offset = toSafeNumber(stack.pop())
+            const offset = toMemoryOffset(stack.pop(), 64)
             const value = stack.pop()
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               memoryTargetBytes: memoryTarget(offset, 64),
@@ -435,7 +467,7 @@ export class Interpreter {
             break
           }
           case 0x53: {
-            const offset = toSafeNumber(stack.pop())
+            const offset = toMemoryOffset(stack.pop(), 1)
             const value = stack.pop()
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               memoryTargetBytes: memoryTarget(offset, 1),
@@ -452,9 +484,6 @@ export class Interpreter {
             break
           }
           case 0x55: {
-            if (message.isStatic) {
-              throw new VMError('QRL static execution cannot write storage')
-            }
             const key = stack.pop().toBytes64()
             const value = stack.pop().toBytes64()
             const warmAccess = this.gasState.accessList.hasSlot(message.to, key)
@@ -471,6 +500,11 @@ export class Interpreter {
               warmAccess,
             })
             gasUsed = consumeGas(gasUsed, message.gasLimit, gasCost)
+            // As in go-qrl, a static frame fails as the store runs: after it
+            // is paid for.
+            if (message.isStatic) {
+              throw new VMError('QRL static execution cannot write storage')
+            }
             this.gasState.accessList.addSlot(message.to, key)
             this.gasState.gasRefund += refundDelta
             await this.stateManager.putStorage(message.to, key, value)
@@ -519,15 +553,21 @@ export class Interpreter {
             break
           }
           case 0x5e: {
-            const dst = stack.pop()
-            const src = stack.pop()
-            const size = toSafeNumber(stack.pop())
-            if (size === 0) {
+            const dst = stack.pop().toBigInt()
+            const src = stack.pop().toBigInt()
+            const sizeBytes = stack.pop().toBigInt()
+            if (sizeBytes === 0n) {
               // An empty copy touches no memory, whatever its offsets are.
               break
             }
-            const dstOffset = toSafeNumber(dst)
-            const srcOffset = toSafeNumber(src)
+            if (sizeBytes > MAX_SAFE_INTEGER || dst > MAX_SAFE_INTEGER || src > MAX_SAFE_INTEGER) {
+              // As in go-qrl, the copy needs memory as far as the further of
+              // its two ranges.
+              throw memoryRangeError(dst > src ? dst : src, sizeBytes)
+            }
+            const size = Number(sizeBytes)
+            const dstOffset = Number(dst)
+            const srcOffset = Number(src)
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               copySizeBytes: size,
               memoryTargetBytes: memoryTarget(Math.max(dstOffset, srcOffset), size),
@@ -545,12 +585,17 @@ export class Interpreter {
           case 0xc3:
           case 0xc4: {
             const topicCount = opcode - 0xc0
-            const logRecord = popLog(stack, topicCount, message.to, message.isStatic)
+            const logRecord = popLog(stack, topicCount, message.to)
             gasUsed = chargeDynamicGas(gasUsed, message.gasLimit, opcode, memory, {
               logDataSizeBytes: logRecord.dataSize,
               logTopicCount: topicCount,
               memoryTargetBytes: memoryTarget(logRecord.offset, logRecord.dataSize),
             })
+            // As in go-qrl, a static frame fails as the log is made: after it
+            // is paid for.
+            if (message.isStatic) {
+              throw new VMError('QRL static execution cannot emit logs')
+            }
             logs.push({
               address: logRecord.address,
               topics: logRecord.topics,
@@ -604,6 +649,7 @@ export class Interpreter {
               gasRemaining(message.gasLimit, gasUsed),
               callGasCost,
               args.gasLimit,
+              warmAccess ? 0n : COLD_ACCOUNT_ACCESS_GAS,
             )
             // A transfer of value gives the callee a stipend on top of the gas
             // the caller forwards and pays for.
@@ -611,6 +657,10 @@ export class Interpreter {
             gasUsed = consumeGas(gasUsed, message.gasLimit, callGasCost)
             expandCallMemory(memory, args)
             this.markWarmAccount(args.target)
+            // go-qrl counts the gas a call hands over as part of what the call
+            // costs, which a trace has of a call that fails before its callee
+            // runs: one that sends value from a static frame.
+            gasHandedOver = forwardedGas
             const result = await this.runNestedCall({
               kind: 'call',
               target: args.target,
@@ -620,6 +670,7 @@ export class Interpreter {
               isStatic: message.isStatic,
               message,
             })
+            gasHandedOver = 0n
             // The caller gets back all the callee left, of the stipend too.
             gasUsed += forwardedGas - result.gasRemaining
             returnData = copyCallReturnData(memory, args.outOffset, args.outSize, result)
@@ -644,6 +695,7 @@ export class Interpreter {
               gasRemaining(message.gasLimit, gasUsed),
               callGasCost,
               args.gasLimit,
+              warmAccess ? 0n : COLD_ACCOUNT_ACCESS_GAS,
             )
             gasUsed = consumeGas(gasUsed, message.gasLimit, callGasCost)
             expandCallMemory(memory, args)
@@ -710,6 +762,7 @@ export class Interpreter {
               gasRemaining(message.gasLimit, gasUsed),
               callGasCost,
               args.gasLimit,
+              warmAccess ? 0n : COLD_ACCOUNT_ACCESS_GAS,
             )
             gasUsed = consumeGas(gasUsed, message.gasLimit, callGasCost)
             expandCallMemory(memory, args)
@@ -768,6 +821,25 @@ export class Interpreter {
       const exceptionError =
         error instanceof VMError ? error : new VMError((error as Error).message)
       const reverted = error instanceof VMRevert
+      if (this.traceListener?.fault !== undefined && !reverted && stepPc !== -1) {
+        try {
+          this.traceListener.fault({
+            pc: stepPc,
+            opcode: stepOpcode,
+            depth: message.depth,
+            ...faultOf({
+              opcode: stepOpcode,
+              error: exceptionError,
+              gasLeft: message.gasLimit - stepGasUsed,
+              gasPaid: gasUsed - stepGasUsed,
+              gasHandedOver,
+              stackLength: stepStackLength,
+            }),
+          })
+        } catch {
+          // Tracing must never affect execution.
+        }
+      }
       return {
         returnValue: reverted ? error.returnValue : new Uint8Array(0),
         gasUsed: reverted ? gasUsed : message.gasLimit,
@@ -780,12 +852,15 @@ export class Interpreter {
   }
 
   private chargeAccountAccess(gasUsed: bigint, gasLimit: bigint, address: qrl.Address): bigint {
+    const cost = this.accountAccessGas(address)
+    return cost === 0n ? gasUsed : consumeGas(gasUsed, gasLimit, cost)
+  }
+
+  // What an account costs on top when it is not warm yet, which it then is.
+  private accountAccessGas(address: qrl.Address): bigint {
     const warmAccess = this.isWarmAccount(address)
     this.markWarmAccount(address)
-    if (warmAccess) {
-      return gasUsed
-    }
-    return consumeGas(gasUsed, gasLimit, GAS.coldAccountAccess - GAS.warmStorageRead)
+    return warmAccess ? 0n : COLD_ACCOUNT_ACCESS_GAS
   }
 
   private isWarmAccount(address: qrl.Address): boolean {
@@ -1300,7 +1375,7 @@ function chargeDynamicGas(
 function consumeGas(gasUsed: bigint, gasLimit: bigint, gasCost: bigint): bigint {
   const nextGasUsed = gasUsed + gasCost
   if (nextGasUsed > gasLimit) {
-    throw new VMError('QRL out of gas')
+    throw new VMOutOfGas(gasCost)
   }
   return nextGasUsed
 }
@@ -1338,7 +1413,8 @@ function ternary(stack: Stack, op: (a: Uint512, b: Uint512, c: Uint512) => Uint5
 // Init code over the limit fails the creating frame, not only the creation.
 function assertInitCodeSize(size: number): void {
   if (size > MAX_INIT_CODE_SIZE) {
-    throw new VMError('QRL init code size exceeds limit')
+    // go-qrl finds this as it works out the cost, and fails for lack of gas.
+    throw new VMOutOfGas(0n, 'QRL init code size exceeds limit')
   }
 }
 
@@ -1378,8 +1454,7 @@ function popCallArgs(stack: Stack): {
   const gasLimit = stack.pop().toBigInt()
   const target = qrl.Address.fromBytes(stack.pop().toBytes64())
   const value = stack.pop().toBigInt()
-  const input = toMemoryRange(stack.pop(), stack.pop())
-  const output = toMemoryRange(stack.pop(), stack.pop())
+  const { input, output } = popCallMemory(stack)
   return {
     gasLimit,
     target,
@@ -1401,8 +1476,7 @@ function popStaticCallArgs(stack: Stack): {
 } {
   const gasLimit = stack.pop().toBigInt()
   const target = qrl.Address.fromBytes(stack.pop().toBytes64())
-  const input = toMemoryRange(stack.pop(), stack.pop())
-  const output = toMemoryRange(stack.pop(), stack.pop())
+  const { input, output } = popCallMemory(stack)
   return {
     gasLimit,
     target,
@@ -1411,6 +1485,29 @@ function popStaticCallArgs(stack: Stack): {
     outOffset: output.offset,
     outSize: output.size,
   }
+}
+
+// The memory a call reads its input from and writes its output to. As in
+// go-qrl, a range that 64 bits cannot hold fails the call as such, though the
+// other range be one that is only too much to pay for.
+function popCallMemory(stack: Stack): {
+  input: { offset: number; size: number }
+  output: { offset: number; size: number }
+} {
+  const inOffset = stack.pop()
+  const inSize = stack.pop()
+  const outOffset = stack.pop()
+  const outSize = stack.pop()
+  let input: { offset: number; size: number }
+  try {
+    input = toMemoryRange(inOffset, inSize)
+  } catch (error) {
+    if (error instanceof VMOutOfGas && memoryOverflows(outOffset.toBigInt(), outSize.toBigInt())) {
+      throw memoryRangeError(outOffset.toBigInt(), outSize.toBigInt())
+    }
+    throw error
+  }
+  return { input, output: toMemoryRange(outOffset, outSize) }
 }
 
 // The output region is part of memory even when the callee returns less
@@ -1442,11 +1539,7 @@ function popLog(
   stack: Stack,
   topicCount: number,
   address: qrl.Address,
-  isStatic: boolean,
 ): ExecutionLog & { offset: number; dataSize: number } {
-  if (isStatic) {
-    throw new VMError('QRL static execution cannot emit logs')
-  }
   const { offset, size: dataSize } = toMemoryRange(stack.pop(), stack.pop())
   const topics: Uint8Array[] = []
   for (let i = 0; i < topicCount; i++) {
@@ -1484,11 +1577,40 @@ function toSafeNumber(value: Uint512): number {
 // A range of memory, from its offset and size on the stack. An empty range
 // touches no memory, so its offset can be any word.
 function toMemoryRange(offset: Uint512, size: Uint512): { offset: number; size: number } {
-  const sizeBytes = toSafeNumber(size)
-  if (sizeBytes === 0) {
+  const sizeBytes = size.toBigInt()
+  if (sizeBytes === 0n) {
     return { offset: 0, size: 0 }
   }
-  return { offset: toSafeNumber(offset), size: sizeBytes }
+  const offsetBytes = offset.toBigInt()
+  if (sizeBytes > MAX_SAFE_INTEGER || offsetBytes > MAX_SAFE_INTEGER) {
+    throw memoryRangeError(offsetBytes, sizeBytes)
+  }
+  return { offset: Number(offsetBytes), size: Number(sizeBytes) }
+}
+
+// Where in memory a range of a fixed size begins.
+function toMemoryOffset(offset: Uint512, size: number): number {
+  const offsetBytes = offset.toBigInt()
+  if (offsetBytes > MAX_SAFE_INTEGER) {
+    throw memoryRangeError(offsetBytes, BigInt(size))
+  }
+  return Number(offsetBytes)
+}
+
+// A range of memory that is too far or too long to count here. go-qrl fails
+// on it before the instruction runs: with an overflow if 64 bits cannot hold
+// the size the memory would have in whole words, and else for lack of gas,
+// since it cannot cost that much memory.
+function memoryRangeError(offset: bigint, size: bigint): VMError {
+  const unsafe = size > MAX_SAFE_INTEGER ? size : offset
+  const message = `QRL value exceeds safe JS integer=${unsafe.toString()}`
+  return memoryOverflows(offset, size) ? new VMGasOverflow(message) : new VMOutOfGas(0n, message)
+}
+
+// Whether 64 bits cannot hold the size memory would have, in whole words, to
+// take in a range. An empty range needs no memory.
+function memoryOverflows(offset: bigint, size: bigint): boolean {
+  return size !== 0n && offset + size > MAX_MEMORY_SIZE
 }
 
 // An offset into call data or code, which read as zeros past their end
