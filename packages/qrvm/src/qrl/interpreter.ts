@@ -100,9 +100,25 @@ export class Interpreter {
     const accessSnapshot = this.gasState.accessList.snapshot()
     await this.stateManager.checkpoint()
     try {
-      while (pc < code.length) {
+      // As in go-qrl, code that is empty is not run, so it has no step.
+      if (code.length === 0) {
+        await this.stateManager.commit()
+        return success(
+          stack,
+          message.gasLimit,
+          gasUsed,
+          this.gasState.gasRefund,
+          new Uint8Array(0),
+          logs,
+        )
+      }
+
+      for (;;) {
         const opcodePc = pc
-        const opcode = code[pc++]
+        // As in go-qrl, code that runs off its end reads a STOP there, which is
+        // a step like any other: it is traced and it is what ends the frame.
+        const opcode = pc < code.length ? code[pc] : 0x00
+        pc++
         if (this.traceListener?.step !== undefined) {
           try {
             this.traceListener.step({
@@ -744,16 +760,6 @@ export class Interpreter {
             throw new VMError(`Unsupported QRL opcode=0x${opcode.toString(16).padStart(2, '0')}`)
         }
       }
-
-      await this.stateManager.commit()
-      return success(
-        stack,
-        message.gasLimit,
-        gasUsed,
-        this.gasState.gasRefund,
-        new Uint8Array(0),
-        logs,
-      )
     } catch (error) {
       await this.stateManager.revert()
       this.gasState.gasRefund = gasRefundSnapshot

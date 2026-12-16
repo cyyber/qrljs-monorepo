@@ -95,6 +95,87 @@ describe('QRL trace listener', () => {
     )
   })
 
+  it('emits the STOP that ends code which runs off its end', async () => {
+    const { steps, listener } = recordingListener()
+    const qrvm = new qrl.QRVM({
+      stateManager: new stateQrl.StateManager(),
+      traceListener: listener,
+    })
+
+    // PUSH1 0x2a; PUSH0; MSTORE
+    const result = await qrvm.runCode({
+      to: address(1),
+      code: new Uint8Array([0x60, 0x2a, 0x5f, 0x52]),
+    })
+
+    assert.isUndefined(result.exceptionError)
+    assert.deepEqual(steps, [
+      { pc: 0, opcode: 0x60, depth: 0 },
+      { pc: 2, opcode: 0x5f, depth: 0 },
+      { pc: 3, opcode: 0x52, depth: 0 },
+      { pc: 4, opcode: 0x00, depth: 0 },
+    ])
+  })
+
+  it('emits that STOP where a cut-off PUSH leaves the program counter', async () => {
+    const { steps, listener } = recordingListener()
+    const qrvm = new qrl.QRVM({
+      stateManager: new stateQrl.StateManager(),
+      traceListener: listener,
+    })
+
+    // PUSH2 with one of its two bytes
+    const result = await qrvm.runCode({ to: address(1), code: new Uint8Array([0x61, 0x01]) })
+
+    assert.isUndefined(result.exceptionError)
+    assert.deepEqual(steps, [
+      { pc: 0, opcode: 0x61, depth: 0 },
+      { pc: 3, opcode: 0x00, depth: 0 },
+    ])
+  })
+
+  it('emits that STOP in a nested frame, and no step for code that is empty', async () => {
+    const stateManager = new stateQrl.StateManager()
+    const callee = address(5)
+    // PUSH0
+    await stateManager.putCode(callee, new Uint8Array([0x5f]))
+    const nested = recordingListener()
+    const withCode = await new qrl.QRVM({ stateManager, traceListener: nested.listener }).runCode({
+      to: address(6),
+      code: new Uint8Array(callCode(callee)),
+    })
+
+    assert.isUndefined(withCode.exceptionError)
+    assert.deepEqual(
+      nested.steps.filter((step) => step.depth === 1),
+      [
+        { pc: 0, opcode: 0x5f, depth: 1 },
+        { pc: 1, opcode: 0x00, depth: 1 },
+      ],
+    )
+
+    const toEmpty = recordingListener()
+    const withoutCode = await new qrl.QRVM({
+      stateManager: new stateQrl.StateManager(),
+      traceListener: toEmpty.listener,
+    }).runCode({ to: address(6), code: new Uint8Array(callCode(callee)) })
+
+    assert.isUndefined(withoutCode.exceptionError)
+    assert.deepEqual(
+      toEmpty.steps.filter((step) => step.depth === 1),
+      [],
+    )
+
+    const empty = recordingListener()
+    const noCode = await new qrl.QRVM({
+      stateManager: new stateQrl.StateManager(),
+      traceListener: empty.listener,
+    }).runCode({ to: address(6), code: new Uint8Array(0) })
+
+    assert.isUndefined(noCode.exceptionError)
+    assert.deepEqual(empty.steps, [])
+  })
+
   it('emits enter/exit frames around a nested call', async () => {
     const stateManager = new stateQrl.StateManager()
     const callee = address(5)
