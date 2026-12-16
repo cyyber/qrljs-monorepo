@@ -15,11 +15,13 @@ export interface RawStructLog {
   depth: number
   gasLeft: bigint
   gasCost: bigint
+  /** go-qrl's words for the failure of a frame, at the step it fails at. */
+  error?: string
   stack?: bigint[]
   memory?: Uint8Array
 }
 
-interface CollectedStep extends Omit<RawStructLog, 'gasCost'> {}
+interface CollectedStep extends Omit<RawStructLog, 'gasCost' | 'error'> {}
 
 interface OpenFrame {
   gasLimit?: bigint
@@ -32,7 +34,8 @@ interface OpenFrame {
  * Collects raw execution steps from the interpreter step and frame hooks.
  * `gasCost` is derived by differencing the gas remaining of consecutive steps
  * within the same frame; the frame's final step gets its exact cost from the
- * frame's gas accounting.
+ * frame's gas accounting, or from what the interpreter tells of the step a
+ * frame fails at.
  */
 export function createRawStructLogCollector(config: TraceConfig = {}) {
   const steps: CollectedStep[] = []
@@ -40,6 +43,8 @@ export function createRawStructLogCollector(config: TraceConfig = {}) {
   const includeMemory = config.enableMemory === true
   // Exact cost of each frame's final step, keyed by step index.
   const finalStepCost = new Map<number, bigint>()
+  // go-qrl's words for the failure at a frame's final step, keyed likewise.
+  const finalStepError = new Map<number, string>()
   // Root frame is synthesized by the tracer user; nested frames arrive via
   // the enter/exit hooks. Indexed by raw depth.
   const frameStack: OpenFrame[] = [{}]
@@ -79,6 +84,17 @@ export function createRawStructLogCollector(config: TraceConfig = {}) {
         memory: includeMemory ? step.memory() : undefined,
       })
     },
+    fault: (fault) => {
+      const frame = frameStack[fault.depth]
+      // A frame the limit cut off fails at a step that was not kept.
+      if (frame?.lastStepIndex === undefined || frame.truncated === true) {
+        return
+      }
+      finalStepCost.set(frame.lastStepIndex, fault.gasCost)
+      if (fault.error !== undefined) {
+        finalStepError.set(frame.lastStepIndex, fault.error)
+      }
+    },
     enterFrame: (frame) => {
       frameStack.push({ gasLimit: frame.gasLimit })
     },
@@ -86,6 +102,7 @@ export function createRawStructLogCollector(config: TraceConfig = {}) {
       const open = frameStack.pop()
       if (
         open?.lastStepIndex !== undefined &&
+        !finalStepCost.has(open.lastStepIndex) &&
         open.truncated !== true &&
         open.gasLimit !== undefined &&
         frame.gasUsed <= open.gasLimit
@@ -100,6 +117,7 @@ export function createRawStructLogCollector(config: TraceConfig = {}) {
     const root = frameStack[0]
     if (
       root?.lastStepIndex !== undefined &&
+      !finalStepCost.has(root.lastStepIndex) &&
       root.truncated !== true &&
       rootExecutionGas !== undefined &&
       rootExecutionGas.gasUsed <= rootExecutionGas.gasLimit
@@ -136,9 +154,11 @@ export function createRawStructLogCollector(config: TraceConfig = {}) {
         }
       }
 
+      const error = finalStepError.get(index)
       return {
         ...step,
         gasCost,
+        ...(error !== undefined ? { error } : {}),
       }
     })
   }

@@ -1,4 +1,4 @@
-import { VMError } from './errors.ts'
+import { VMError, VMOutOfGas } from './errors.ts'
 import { WORD_BYTES } from './uint512.ts'
 
 export const GAS = {
@@ -39,7 +39,9 @@ export const GAS = {
   sstoreClearsScheduleRefundEip3529: 4800n,
 } as const
 
-export const MAX_MEMORY_GAS_SIZE = 0x1fffffffe0n
+// The most memory go-qrl puts a cost on: 2^32 - 1 words of 64 bytes, the most
+// whose number, squared, still fits in 64 bits.
+export const MAX_MEMORY_GAS_SIZE = 0x3fffffffc0n
 export const CALL_CREATE_DEPTH = 1024
 export const MAX_CODE_SIZE = 24576
 export const MAX_INIT_CODE_SIZE = 49152
@@ -203,7 +205,8 @@ export function memoryTotalGas(sizeBytes: bigint | number): bigint {
     return 0n
   }
   if (size > MAX_MEMORY_GAS_SIZE) {
-    throw new VMError('QRL memory gas size overflow: ' + size.toString())
+    // go-qrl cannot cost this much memory, and fails for lack of gas.
+    throw new VMOutOfGas(0n, 'QRL memory gas size overflow: ' + size.toString())
   }
 
   const words = wordGas(size)
@@ -280,7 +283,8 @@ export function sLoadDynamicGas(warmAccess: boolean): bigint {
 
 export function sStoreDynamicGas(options: SStoreDynamicGasOptions): SStoreDynamicGasResult {
   if (options.gasRemaining <= GAS.sstoreSentryEip2200) {
-    throw new VMError('QRL SSTORE sentry gas not met')
+    // go-qrl fails here for lack of gas, before it has a cost for the store.
+    throw new VMOutOfGas(0n, 'QRL SSTORE sentry gas not met')
   }
 
   const accessCost = options.warmAccess ? 0n : GAS.coldSload
@@ -350,13 +354,42 @@ export function callDynamicGas(options: CallDynamicGasOptions): bigint {
   return gas
 }
 
-export function childCallGas(availableGas: bigint, base: bigint, requestedGas: bigint): bigint {
+/**
+ * The gas a call hands over. `coldAccessGas` is the part of `base` that an
+ * account pays for which is not warm yet: it only tells what a trace has as
+ * the cost of a call that the gas does not pay for.
+ */
+export function childCallGas(
+  availableGas: bigint,
+  base: bigint,
+  requestedGas: bigint,
+  coldAccessGas = 0n,
+): bigint {
   if (base > availableGas) {
-    throw new VMError('QRL out of gas')
+    throw new VMOutOfGas(unpaidCallGas(availableGas, base, requestedGas, coldAccessGas))
   }
   const allocatableGas = availableGas - base
   const eip150Gas = allocatableGas - allocatableGas / 64n
   return requestedGas < eip150Gas ? requestedGas : eip150Gas
+}
+
+// What go-qrl has as the cost of a call it cannot pay for. It charges for an
+// account that is not warm first, and has no cost if that fails. Then it
+// works out the gas to hand over in 64 bits, where taking more than there is
+// wraps around: so that the gas which was asked for comes out as handed
+// over, and is part of the cost.
+function unpaidCallGas(
+  availableGas: bigint,
+  base: bigint,
+  requestedGas: bigint,
+  coldAccessGas: bigint,
+): bigint {
+  if (coldAccessGas > availableGas) {
+    return 0n
+  }
+  const wrapped = BigInt.asUintN(64, availableGas - base)
+  const allButOne64th = wrapped - wrapped / 64n
+  return base + (requestedGas < allButOne64th ? requestedGas : allButOne64th)
 }
 
 function maxMemoryTarget(
