@@ -89,6 +89,38 @@ describe('QRL precompiles', () => {
     )
   })
 
+  it('routes SHA512 through address 0x08 and charges per 64-byte word', async () => {
+    const address = precompileAddress(8)
+    const qrvm = new qrl.QRVM()
+    const result = await qrvm.runCode({
+      code: callPrecompileCode(address, new TextEncoder().encode('abc'), 64, 72),
+    })
+
+    assert.isUndefined(result.exceptionError)
+    assert.strictEqual(
+      bytesToHex(result.returnValue),
+      '0xddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f',
+    )
+    assert.strictEqual(
+      bytesToHex(qrl.runPrecompile(address, new Uint8Array(0), 60n, 0n).returnValue),
+      '0xcf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e',
+    )
+
+    for (const [size, gas] of [
+      [0, 60n],
+      [1, 72n],
+      [64, 72n],
+      [65, 84n],
+      [128, 84n],
+    ] as const) {
+      const input = new Uint8Array(size)
+      assert.strictEqual(qrl.precompileGas(address, input), gas)
+      const outOfGas = qrl.runPrecompile(address, input, gas - 1n, 0n)
+      assert.isDefined(outOfGas.exceptionError)
+      assert.strictEqual(outOfGas.gasRemaining, 0n)
+    }
+  })
+
   it('routes identity/dataCopy through address 0x04', async () => {
     const qrvm = new qrl.QRVM()
     const input = fromHex('00112233445566778899aabbccddeeff')
@@ -112,6 +144,15 @@ describe('QRL precompiles', () => {
       assert.strictEqual(result.gasUsed, BigInt(test.Gas))
       assert.strictEqual(bytesToHex(result.returnValue), `0x${test.Expected}`)
     }
+  })
+
+  it('pads short deposit data with zeros and ignores trailing bytes', () => {
+    const address = precompileAddress(1)
+    const input = fromHex(fixture('depositroot')[0].Input)
+    const root = (data: Uint8Array) => qrl.runPrecompile(address, data, 18000n, 0n).returnValue
+    const short = input.subarray(0, input.length - 1)
+    assert.deepEqual(root(short), root(Uint8Array.from([...short, 0])))
+    assert.deepEqual(root(input), root(Uint8Array.from([...input, 0x01])))
   })
 
   it('matches go-qrl ML-DSA-87 verify vectors at address 0x03', () => {
@@ -176,11 +217,11 @@ describe('QRL precompiles', () => {
 
     assert.deepEqual(
       addresses.map((address) => bytesToHex(address.toBytes())),
-      [1, 2, 3, 4, 5, 6, 7].map((id) => bytesToHex(precompileAddress(id).toBytes())),
+      [1, 2, 3, 4, 5, 6, 7, 8].map((id) => bytesToHex(precompileAddress(id).toBytes())),
     )
     assert.isTrue(addresses.every((address) => qrl.isPrecompile(address)))
     assert.isFalse(qrl.isPrecompile(precompileAddress(0)))
-    assert.isFalse(qrl.isPrecompile(precompileAddress(8)))
+    assert.isFalse(qrl.isPrecompile(precompileAddress(9)))
   })
 
   it('reduces a zero exponent modulo one to zero as go-qrl does', () => {

@@ -1,6 +1,6 @@
 import { qrl as blockQrl } from '@theqrl/block'
 import { bytesToHex, hexToBytes, qrl as utilQrl } from '@theqrl/util'
-import { assert, describe, it } from 'vitest'
+import { assert, describe, expect, it } from 'vitest'
 
 import { qrl } from '../../src/index.ts'
 
@@ -50,6 +50,18 @@ describe('QRL genesis block', () => {
     const free = qrl.createGenesisBlock({ baseFee: 0n }, stateRoot)
     assert.strictEqual(free.header.baseFee, 0n)
     assert.notStrictEqual(bytesToHex(free.hash()), EMPTY_GENESIS_HASH)
+  })
+
+  it('checks supplied allocations even with a known genesis state root', async () => {
+    const alloc = {
+      [utilQrl.Address.zero().toString()]: { balance: 105_000_000n * 10n ** 18n + 1n },
+    }
+    const genesisStateRoot = hexToBytes(GENESIS_STATE_ROOT)
+    assert.throws(() => qrl.createGenesisBlock({ alloc }, genesisStateRoot), /exceeds 105000000/)
+    await expect(qrl.createBlockchain({ genesis: { alloc }, genesisStateRoot })).rejects.toThrow(
+      /exceeds 105000000/,
+    )
+    await expect(qrl.genGenesisStateRoot(alloc)).rejects.toThrow(/exceeds 105000000/)
   })
 
   it('starts a blockchain', async () => {

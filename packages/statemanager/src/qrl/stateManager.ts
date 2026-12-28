@@ -10,7 +10,8 @@ import {
   qrl,
 } from '@theqrl/util'
 import { Account, normalizeBalance, normalizeNonce } from './account.ts'
-import type { GenesisState } from './genesis.ts'
+import { STORAGE_KEY_BYTES, STORAGE_VALUE_BYTES } from './constants.ts'
+import type { GenesisAccount, GenesisState } from './genesis.ts'
 import {
   assertStorageKey,
   assertStorageValue,
@@ -334,34 +335,30 @@ export class StateManager {
   }
 
   private applyGenesisStateSync(genesis: GenesisState): void {
-    for (const [addressInput, account] of Object.entries(genesis)) {
-      const address = qrl.Address.fromString(addressInput)
-      const balance = account.balance === undefined ? 0n : parseGenesisBigInt(account.balance)
-      const nonce = account.nonce ?? 0n
-
-      this.putAccountSync(address, new Account({ balance, nonce }))
-
-      if (account.code !== undefined) {
-        const code = parseGenesisBytes(account.code)
-        this.topLayer().code.set(addressKey(address), code)
-        this.putAccountSync(
-          address,
-          this.getOrCreateAccount(address).with({ codeHash: keccak_512(code) }),
-        )
+    // Stage the import so a rejected balance, nonce or storage slot cannot
+    // leave a partially initialized state behind.
+    const layer = copyLayer(this.topLayer())
+    for (const [key, account] of genesisAccounts(genesis, layer.accounts)) {
+      const code = account.code === undefined ? undefined : parseGenesisBytes(account.code)
+      const storage = new Map<string, Uint8Array>()
+      for (const [slot, value] of Object.entries(account.storage ?? {})) {
+        const slotBytes = parseGenesisStorage(slot, STORAGE_KEY_BYTES)
+        storage.set(storageKey(slotBytes), parseGenesisStorage(value, STORAGE_VALUE_BYTES))
       }
-
-      for (const [key, value] of Object.entries(account.storage ?? {})) {
-        const storageKeyBytes = parseGenesisBytes(key)
-        const storageValueBytes = parseGenesisBytes(value)
-        assertStorageKey(storageKeyBytes)
-        assertStorageValue(storageValueBytes)
-
-        const accountStorage =
-          this.topLayer().storage.get(addressKey(address)) ?? new Map<string, Uint8Array>()
-        accountStorage.set(storageKey(storageKeyBytes), storageValueBytes)
-        this.topLayer().storage.set(addressKey(address), accountStorage)
-      }
+      layer.accounts.set(
+        key,
+        new Account({
+          balance: account.balance,
+          nonce: account.nonce,
+          codeHash: code === undefined ? undefined : keccak_512(code),
+        }),
+      )
+      if (code === undefined) layer.code.delete(key)
+      else layer.code.set(key, code)
+      if (storage.size === 0) layer.storage.delete(key)
+      else layer.storage.set(key, storage)
     }
+    this.stack[this.stack.length - 1] = layer
   }
 }
 
@@ -405,14 +402,60 @@ function storageKey(key: Uint8Array): string {
   return bytesToHex(key)
 }
 
+const MAX_GENESIS_PLANCK = 105_000_000n * 10n ** 18n
+
+/** Check an execution allocation even when its state root is already known. */
+export function validateGenesisSupply(genesis: GenesisState): void {
+  genesisAccounts(genesis)
+}
+
+function genesisAccounts(
+  genesis: GenesisState,
+  existing?: ReadonlyMap<string, Account | undefined>,
+) {
+  // As in go-qrl's address-keyed allocation, count only the final entry for
+  // each address, including when two spellings differ only in case.
+  const accounts = new Map<string, GenesisAccount & { balance: bigint }>()
+  for (const [input, account] of Object.entries(genesis)) {
+    const key = addressKey(qrl.Address.fromString(input))
+    const balance = account.balance === undefined ? 0n : parseGenesisBigInt(account.balance)
+    accounts.set(key, { ...account, balance })
+  }
+
+  let total = 0n
+  if (existing !== undefined) {
+    for (const [key, account] of existing) {
+      if (account !== undefined && !accounts.has(key)) total += account.balance
+    }
+  }
+  for (const account of accounts.values()) total += account.balance
+  if (total > MAX_GENESIS_PLANCK) {
+    throw QRLJSErrorWithoutCode('genesis allocation exceeds 105000000 quanta')
+  }
+  return accounts
+}
+
+// Genesis JSON permits shorter hex words. Runtime storage remains exactly 64 bytes.
+function parseGenesisStorage(value: Uint8Array | string, width: number): Uint8Array {
+  if (value instanceof Uint8Array) {
+    if (value.length !== width) throw QRLJSErrorWithoutCode('Invalid QRL genesis storage length')
+    return new Uint8Array(value)
+  }
+  const hex = value.startsWith('0x') ? value.slice(2) : value
+  if (hex.length > width * 2 || hex.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(hex)) {
+    throw QRLJSErrorWithoutCode(`Invalid QRL genesis storage word=${value}`)
+  }
+  return hexToBytes(`0x${hex.padStart(width * 2, '0')}`)
+}
+
 function parseGenesisBigInt(value: bigint | string): bigint {
   if (typeof value === 'bigint') {
     return normalizeBalance(value)
   }
-  if (/^0x[0-9a-fA-F]+$/.test(value)) {
+  if (typeof value === 'string' && /^0x[0-9a-fA-F]+$/.test(value)) {
     return normalizeBalance(BigInt(value))
   }
-  if (/^[0-9]+$/.test(value)) {
+  if (typeof value === 'string' && /^[0-9]+$/.test(value)) {
     return normalizeBalance(BigInt(value))
   }
   throw QRLJSErrorWithoutCode(`Invalid QRL genesis bigint=${value}`)

@@ -758,14 +758,14 @@ describe('runTx', () => {
     const sender = address(1)
     const receiver = address(2)
     await stateManager.setBalance(sender, 100000n)
-    // BALANCE of each of the addresses 1 to 7, of the coinbase and of the
-    // sender, and then of address 8, which is the only cold one.
+    // BALANCE of each of the addresses 1 to 8, of the coinbase and of the
+    // sender, and then of address 9, which is the only cold one.
     await stateManager.putCode(
       receiver,
       new Uint8Array([
-        ...[1, 2, 3, 4, 5, 6, 7].flatMap((id) => [0x60, id, 0x31, 0x50]),
+        ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((id) => [0x60, id, 0x31, 0x50]),
         ...[0x41, 0x31, 0x50, 0x32, 0x31, 0x50],
-        ...[0x60, 0x08, 0x31, 0x60, 0x00, 0x52, 0x60, 0x40, 0x60, 0x00, 0xf3],
+        ...[0x60, 0x09, 0x31, 0x60, 0x00, 0x52, 0x60, 0x40, 0x60, 0x00, 0xf3],
       ]),
     )
 
@@ -778,7 +778,7 @@ describe('runTx', () => {
 
     // The gas go-qrl uses for this transaction.
     assert.strictEqual(result.status, 1)
-    assert.strictEqual(result.gasUsed, 24561n)
+    assert.strictEqual(result.gasUsed, 24666n)
   })
 
   it('pre-warms the addresses of the access list as go-qrl does', async () => {

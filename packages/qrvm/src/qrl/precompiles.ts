@@ -1,4 +1,4 @@
-import { sha256 } from '@noble/hashes/sha2.js'
+import { sha256, sha512 } from '@noble/hashes/sha2.js'
 import { shake256 } from '@noble/hashes/sha3.js'
 import {
   cryptoSignVerify,
@@ -25,6 +25,7 @@ const PRECOMPILE_IDENTITY = 0x04
 const PRECOMPILE_BIG_MODEXP = 0x05
 const PRECOMPILE_SHAKE256 = 0x06
 const PRECOMPILE_XMSS_VERIFY = 0x07
+const PRECOMPILE_SHA512 = 0x08
 const PRECOMPILE_IDS = [
   PRECOMPILE_DEPOSIT_ROOT,
   PRECOMPILE_SHA256,
@@ -33,10 +34,13 @@ const PRECOMPILE_IDS = [
   PRECOMPILE_BIG_MODEXP,
   PRECOMPILE_SHAKE256,
   PRECOMPILE_XMSS_VERIFY,
+  PRECOMPILE_SHA512,
 ]
 
 const SHA256_BASE_GAS = 60n
 const SHA256_PER_WORD_GAS = 12n
+const SHA512_BASE_GAS = 60n
+const SHA512_PER_WORD_GAS = 12n
 const IDENTITY_BASE_GAS = 15n
 const IDENTITY_PER_WORD_GAS = 3n
 const SHAKE256_BASE_GAS = 240n
@@ -66,7 +70,8 @@ const BIG_MODEXP_MIN_GAS = 500n
 const BIG_MODEXP_MAX_LENGTH = 1024n
 const UINT64_MAX = 2n ** 64n - 1n
 
-const ZERO_CHUNK = new Uint8Array(32)
+const SSZ_CHUNK_BYTES = sha512.outputLen
+const ZERO_CHUNK = new Uint8Array(SSZ_CHUNK_BYTES)
 
 export function isPrecompile(address: qrl.Address): boolean {
   return PRECOMPILE_IDS.includes(precompileId(address))
@@ -136,6 +141,8 @@ export function precompileGas(address: qrl.Address, input: Uint8Array): bigint {
       return wordGas(input.length) * SHAKE256_PER_WORD_GAS + SHAKE256_BASE_GAS
     case PRECOMPILE_XMSS_VERIFY:
       return xmssVerifyGas(input)
+    case PRECOMPILE_SHA512:
+      return wordGas(input.length) * SHA512_PER_WORD_GAS + SHA512_BASE_GAS
     default:
       throw new VMError('Unsupported QRL precompile')
   }
@@ -158,6 +165,8 @@ function precompileOutput(address: qrl.Address, input: Uint8Array): Uint8Array {
       return shake256(input, { dkLen: SHAKE256_OUTPUT_BYTES })
     case PRECOMPILE_XMSS_VERIFY:
       return xmssVerify(input)
+    case PRECOMPILE_SHA512:
+      return Uint8Array.from(sha512(input))
     default:
       throw new VMError('Unsupported QRL precompile')
   }
@@ -249,11 +258,6 @@ function modPow(baseInput: bigint, exponentInput: bigint, modulus: bigint): bigi
   return result
 }
 
-// The SSZ hash tree root of the deposit data. As in go-qrl, the input is its
-// fields concatenated without padding, in SSZ field order:
-//
-//   pubkey(2592) || withdrawal_recipient(64) || amount(8, little-endian) ||
-//   randao_commitment(64) || signature(4627)
 /**
  * Verifies an ML-DSA-87 signature over a 64-byte message representative, as
  * go-qrl's mldsa87Verify does. The output is the word 1 when the signature
@@ -348,6 +352,11 @@ function trueWord(): Uint8Array {
   return word
 }
 
+// The SHA-512 SSZ root of the deposit data. As in go-qrl, the input is its
+// fields concatenated without padding in SSZ field order.
+//
+//   pubkey(2592) || withdrawal_recipient(64) || amount(8, little-endian) ||
+//   randao_commitment(64) || signature(4627)
 function depositRoot(input: Uint8Array): Uint8Array {
   const publicKey = getData(input, 0, 2592)
   const withdrawalRecipient = getData(input, 2592, 64)
@@ -357,27 +366,25 @@ function depositRoot(input: Uint8Array): Uint8Array {
 
   return merkleize([
     merkleize(chunks(publicKey)),
-    merkleize(chunks(withdrawalRecipient)),
-    amountChunk(amount),
-    merkleize(chunks(randaoCommitment)),
+    withdrawalRecipient,
+    getData(amount, 0, SSZ_CHUNK_BYTES),
+    randaoCommitment,
     merkleize(chunks(signature)),
   ])
 }
 
 function chunks(bytes: Uint8Array): Uint8Array[] {
   const out: Uint8Array[] = []
-  for (let offset = 0; offset < bytes.length; offset += 32) {
-    const chunk = new Uint8Array(32)
-    chunk.set(bytes.slice(offset, offset + 32))
-    out.push(chunk)
+  for (let offset = 0; offset < bytes.length; offset += SSZ_CHUNK_BYTES) {
+    out.push(getData(bytes, offset, SSZ_CHUNK_BYTES))
   }
-  return out.length === 0 ? [new Uint8Array(32)] : out
+  return out.length === 0 ? [ZERO_CHUNK] : out
 }
 
 function merkleize(leavesInput: Uint8Array[]): Uint8Array {
   let leaves: Uint8Array<ArrayBufferLike>[] = leavesInput.map((leaf) => {
-    if (leaf.length !== 32) {
-      throw new VMError('QRL depositroot SSZ leaf must be 32 bytes')
+    if (leaf.length !== SSZ_CHUNK_BYTES) {
+      throw new VMError('QRL depositroot SSZ leaf must be 64 bytes')
     }
     return new Uint8Array(leaf)
   })
@@ -387,20 +394,17 @@ function merkleize(leavesInput: Uint8Array[]): Uint8Array {
     leaves.push(ZERO_CHUNK)
   }
 
+  const pair = new Uint8Array(2 * SSZ_CHUNK_BYTES)
   while (leaves.length > 1) {
     const next: Uint8Array<ArrayBufferLike>[] = []
     for (let i = 0; i < leaves.length; i += 2) {
-      next.push(Uint8Array.from(sha256(concat32(leaves[i], leaves[i + 1]))))
+      pair.set(leaves[i])
+      pair.set(leaves[i + 1], SSZ_CHUNK_BYTES)
+      next.push(sha512(pair))
     }
     leaves = next
   }
   return leaves[0]
-}
-
-function amountChunk(amountBytes: Uint8Array): Uint8Array {
-  const chunk = new Uint8Array(32)
-  chunk.set(amountBytes.slice(0, 8))
-  return chunk
 }
 
 function nextPowerOfTwo(value: number): number {
@@ -409,13 +413,6 @@ function nextPowerOfTwo(value: number): number {
     power *= 2
   }
   return power
-}
-
-function concat32(left: Uint8Array, right: Uint8Array): Uint8Array {
-  const out = new Uint8Array(64)
-  out.set(left)
-  out.set(right, 32)
-  return out
 }
 
 function getData(

@@ -41,6 +41,7 @@ export async function genGenesisStateRoot(alloc: stateQrl.GenesisState = {}): Pr
  * of its accounts: a block without transactions and withdrawals.
  */
 export function createGenesisBlock(genesis: GenesisData, stateRoot: Uint8Array): blockQrl.Block {
+  if (genesis.alloc !== undefined) stateQrl.validateGenesisSupply(genesis.alloc)
   return new blockQrl.Block({
     header: {
       parentHash: genesis.parentHash,
